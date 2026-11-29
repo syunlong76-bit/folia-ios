@@ -30,6 +30,80 @@ struct DiaryStickerPlacement99: Codable, Equatable, Identifiable {
     var id: String { name }
 }
 
+/// (109) 照片贴图落点（样板 PhotoLayer 口径）：与贴纸落点
+/// 同一坐标场——fx/fy 为画布宽高的分数、scale 缩放、
+/// rotation 旋转（弧度，与 DiaryStickerPlacement99 同制）。
+/// 媒体本体存沙盒文件（DiaryPhotoMedia109），条目只存引用
+/// 文件名与呈现参数：mediaName（图片 JPEG / 视频原样拷贝）、
+/// posterName（视频封面帧 JPEG，图片为 nil）、isVideo、
+/// caption 题注、aspect 媒体宽高比（w/h）、tape 胶带色序
+/// （0–3 四色轮换）。
+struct DiaryPhotoPlacement109: Codable, Equatable, Identifiable {
+    var id: String
+    var mediaName: String
+    var posterName: String?
+    var isVideo: Bool
+    var caption: String
+    var aspect: Double
+    var tape: Int
+    var fx: Double
+    var fy: Double
+    var scale: Double
+    var rotation: Double
+}
+
+/// (109) 照片贴图媒体仓：Documents/DiaryMedia109/ 下的本地
+/// 文件（图片存 JPEG、视频从相册临时文件原样拷贝、视频封面
+/// 帧存 JPEG）。条目 JSON 只存文件名，媒体不进 JSON 本体。
+enum DiaryPhotoMedia109 {
+
+    static var directory: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("DiaryMedia109", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static func url(for name: String) -> URL { directory.appendingPathComponent(name) }
+
+    static func image(for name: String) -> UIImage? {
+        UIImage(contentsOfFile: url(for: name).path)
+    }
+
+    /// 存一张图（条目照片或视频封面帧），返回文件名。
+    @discardableResult
+    static func saveImage(_ image: UIImage, quality: CGFloat = 0.85) -> String? {
+        guard let data = image.jpegData(compressionQuality: quality) else { return nil }
+        let name = UUID().uuidString + ".jpg"
+        do {
+            try data.write(to: url(for: name), options: .atomic)
+            return name
+        } catch { return nil }
+    }
+
+    /// 拷贝视频文件进仓（相册回调的临时文件随时会被清，
+    /// 必须同步拷走），返回文件名（保留原扩展名）。
+    @discardableResult
+    static func saveVideoCopy(from tempURL: URL) -> String? {
+        let ext = tempURL.pathExtension.isEmpty ? "mov" : tempURL.pathExtension
+        let name = UUID().uuidString + "." + ext
+        do {
+            try FileManager.default.copyItem(at: tempURL, to: url(for: name))
+            return name
+        } catch { return nil }
+    }
+
+    static func delete(_ name: String?) {
+        guard let name else { return }
+        try? FileManager.default.removeItem(at: url(for: name))
+    }
+
+    static func deleteAll(of photo: DiaryPhotoPlacement109) {
+        delete(photo.mediaName)
+        delete(photo.posterName)
+    }
+}
+
 struct DiaryEntry99: Codable, Identifiable, Equatable {
     var id: String
     /// 本地日历日键 yyyy-MM-dd。
@@ -56,6 +130,12 @@ struct DiaryEntry99: Codable, Identifiable, Equatable {
     /// (102) 第 2 项：「允许扫码访问」——控制打印页是否
     /// 印二维码与访客页可见性；旧档缺键回落 true。
     var scanAllowed: Bool = true
+    /// (109) 照片贴图落点（与 placements 同坐标场）；
+    /// 旧档无此键时解码回落空数组。
+    var photos: [DiaryPhotoPlacement109] = []
+    /// (109) 条目标签（样板 TAG_POOL 多选＋chip 行）；
+    /// 旧档无此键时解码回落空数组。
+    var tags: [String] = []
 }
 
 extension DiaryEntry99 {
@@ -63,6 +143,7 @@ extension DiaryEntry99 {
         case id, dateKey, createdAt, text, mood, stickerNames, placements
         case songId, songTitle, songArtist, songArtwork, fromDraft
         case fontName, scanAllowed
+        case photos, tags
     }
 
     /// 旧档兼容解码：placements 缺键回落空数组，其余键与
@@ -84,6 +165,9 @@ extension DiaryEntry99 {
         fromDraft = try c.decode(Bool.self, forKey: .fromDraft)
         fontName = try c.decodeIfPresent(String.self, forKey: .fontName)
         scanAllowed = try c.decodeIfPresent(Bool.self, forKey: .scanAllowed) ?? true
+        photos = try c.decodeIfPresent(
+            [DiaryPhotoPlacement109].self, forKey: .photos) ?? []
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -102,6 +186,8 @@ extension DiaryEntry99 {
         try c.encode(fromDraft, forKey: .fromDraft)
         try c.encodeIfPresent(fontName, forKey: .fontName)
         try c.encode(scanAllowed, forKey: .scanAllowed)
+        try c.encode(photos, forKey: .photos)
+        try c.encode(tags, forKey: .tags)
     }
 }
 
@@ -202,7 +288,10 @@ final class DiaryStore99: ObservableObject {
     func addEntry(text: String, mood: String?, stickerNames: [String],
                   placements: [DiaryStickerPlacement99] = [],
                   song: DiarySong90?,
-                  fontName: String? = nil) -> DiaryEntry99 {
+                  fontName: String? = nil,
+                  scanAllowed: Bool = true,
+                  photos: [DiaryPhotoPlacement109] = [],
+                  tags: [String] = []) -> DiaryEntry99 {
         let entry = DiaryEntry99(
             id: UUID().uuidString,
             dateKey: Self.dateKey(for: Date()),
@@ -210,7 +299,8 @@ final class DiaryStore99: ObservableObject {
             text: text, mood: mood, stickerNames: stickerNames,
             placements: placements,
             songId: song?.id, songTitle: song?.title, songArtist: song?.artist,
-            songArtwork: song?.artwork, fromDraft: false, fontName: fontName)
+            songArtwork: song?.artwork, fromDraft: false, fontName: fontName,
+            scanAllowed: scanAllowed, photos: photos, tags: tags)
         entries.insert(entry, at: 0)
         editorAutosave = ""
         save()
@@ -240,6 +330,11 @@ final class DiaryStore99: ObservableObject {
     }
 
     func purgeEntry(id: String) {
+        // (109) 彻底删除连带清照片贴图媒体文件（回收站
+        // 阶段不清，恢复条目时贴图须完好）。
+        if let entry = trashed.first(where: { $0.id == id }) {
+            for photo in entry.photos { DiaryPhotoMedia109.deleteAll(of: photo) }
+        }
         trashed.removeAll { $0.id == id }
         save()
     }
