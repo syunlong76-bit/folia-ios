@@ -147,17 +147,33 @@ final class LyricRepository {
     /// （QQ/酷狗来源 100% 无歌词）、local_ 先白发两轮远端请
     /// 求才轮到本地兜底。ncm_ 与裸 id 走网易云链。
     private func fetch(songId: String) async -> Entry {
-        if songId.hasPrefix("kg_") { return await fetchKugouEntry(songId: songId) }
-        if songId.hasPrefix("qq_") { return await fetchQQEntry(songId: songId) }
+        // (110) F：kg_/qq_ 前缀在分发层就短路——这两家没有
+        // /lyric/new 逐字通路（客户端只接了行级腿），「逐字
+        // 没走」对它们是结构事实而非故障，落痕明示防误判。
+        if songId.hasPrefix("kg_") {
+            Breadcrumbs.log("p110 lyric new track=\(songId) sent=0 skip=platformRoute")
+            return await fetchKugouEntry(songId: songId)
+        }
+        if songId.hasPrefix("qq_") {
+            Breadcrumbs.log("p110 lyric new track=\(songId) sent=0 skip=platformRoute")
+            return await fetchQQEntry(songId: songId)
+        }
         if songId.hasPrefix("local_") { return fetchLocalEntry(songId: songId) }
         return await fetchNeteaseEntry(songId: songId)
     }
 
     /// EdgeOne 双腿结果（bundle 优先、text 回落、双腿皆败）。
+    /// (110) F：bundle 携带通路诊断（HTTP 状态/响应字节/命中
+    /// 节点），供 fetchNeteaseEntry 在解析后与逐字行数同行落
+    /// `p110 lyric new`——失败侧诊断在 fetchEdgeOneLyric 内即
+    /// 时落痕（失败时无解析行数可等）。
     private struct RemoteBundle {
         let lrc: String
         let yrc: String?
         let nolyric: Bool
+        let httpStatus: Int
+        let responseBytes: Int
+        let node: Int
     }
 
     private enum RemoteLyricResult {
@@ -174,7 +190,16 @@ final class LyricRepository {
     /// 结果，短 TTL），不再被 5 分钟负缓存钉死。
     private static func fetchEdgeOneLyric(songId: String) async -> RemoteLyricResult {
         for attempt in 0...1 {
-            if let bundle = try? await EdgeOneAPIClient.shared.fetchLyricBundle(songId: songId) {
+            // (110) F / DS 第 4 条排序 (a)：bundle 腿改走观测版
+            // 取数——旧 `try? fetchLyricBundle` 把 HTTP 状态/
+            // 超时/解码失败全吞成 nil，失败时零落痕，「/lyric/
+            // new 为何没走」永远定不了性。本版：成功诊断随
+            // RemoteBundle 带回、由消费方与解析行数同行落痕；
+            // 失败在此即时落 `p110 lyric new … fail=<枚举>`＋
+            // 回退点落痕，与成功行互斥出现即可定通路。
+            let observed = await EdgeOneAPIClient.shared
+                .fetchLyricBundleObserved110(songId: songId)
+            if let bundle = observed.bundle {
                 // (110) F：逐字通路判别落痕——bundle 腿命中时
                 // yrc 原文长度直接判「源无 YRC」还是「解析丢
                 // 失」（(108) 全会话 yrc=no 的定性缺口在此补）。
@@ -183,12 +208,20 @@ final class LyricRepository {
                     + " yrcLen=\(bundle.yrc?.count ?? -1)"
                     + " nolyric=\(bundle.nolyric ? 1 : 0)")
                 return .bundle(RemoteBundle(
-                    lrc: bundle.lrc, yrc: bundle.yrc, nolyric: bundle.nolyric))
+                    lrc: bundle.lrc, yrc: bundle.yrc, nolyric: bundle.nolyric,
+                    httpStatus: observed.status,
+                    responseBytes: observed.bytes, node: observed.node))
             }
+            let reason = observed.failure ?? "unknown"
+            Breadcrumbs.log("p110 lyric new track=\(songId) sent=1"
+                + " status=\(observed.status) bytes=\(observed.bytes)"
+                + " fail=\(reason) attempt=\(attempt + 1)")
+            Breadcrumbs.log("p110 lyric fallback track=\(songId)"
+                + " point=bundle->text reason=\(reason)")
             if let text = try? await EdgeOneAPIClient.shared.fetchLyricText(songId: songId) {
-                // (110) F：bundle 腿抛错才落 text 腿（仅行级
-                // /lyric）——若 (108) 全会话走的是此腿，yrc=no
-                // 的根因即 bundle 腿失败（解码/函数端），本行
+                // (110) F：bundle 腿失败才落 text 腿（仅行级
+                // /lyric）——若全会话走的是此腿，yrc=no 的根
+                // 因即 bundle 腿失败（见上 fail 枚举），本行
                 // 与 leg=bundle 互斥出现即可定性。
                 Breadcrumbs.log("p110 lyric leg=text track=\(songId) len=\(text.count)")
                 return .text(text)
@@ -196,6 +229,9 @@ final class LyricRepository {
             if attempt == 0 {
                 Breadcrumbs.log("lyric.retry track=\(songId)")
                 try? await Task.sleep(nanoseconds: 600_000_000)
+            } else {
+                Breadcrumbs.log("p110 lyric fallback track=\(songId)"
+                    + " point=text->failed reason=\(reason)")
             }
         }
         return .failed
@@ -226,6 +262,9 @@ final class LyricRepository {
             lrcText = local.text
             source = "local"
             flip = local.isWordTimed ? "yrc" : "lrc"
+            // (110) F：短路点 ①——localFirst 且本地钩子命中
+            // 时远端链整段不发，/lyric/new 请求从未发起。
+            Breadcrumbs.log("p110 lyric new track=\(songId) sent=0 skip=localFirst")
             Breadcrumbs.log("lyric62.local hit track=\(songId) lines=\(parsed.count)")
         } else if let custom = customHit {
             // (62) WB §4.9：自定义歌词 API 基址非空时先试它，
@@ -234,12 +273,26 @@ final class LyricRepository {
             lrcText = custom.text
             source = "custom-api"
             flip = "lrc"
+            // (110) F：短路点 ②——自定义歌词 API 命中时同理
+            // 不发 /lyric/new（其响应只有行级形状）。
+            Breadcrumbs.log("p110 lyric new track=\(songId) sent=0 skip=customAPI")
             Breadcrumbs.log("lyric62.customAPI hit track=\(songId) lines=\(parsed.count)")
         } else if let remote = remoteHit, case .bundle(let bundle) = remote {
             bundleNolyric = bundle.nolyric
             lrcText = bundle.lrc
             let lrcLines = LyricParsing.parseLRC(bundle.lrc)
             let yrcLines = bundle.yrc.map(LyricParsing.parseYRC) ?? []
+            // (110) F / DS 第 4 条：/lyric/new 成功侧定性行——
+            // 状态/字节/节点（观测版带回）＋双表解析行数同行
+            // 落痕：yrc 原文非空但 yrcLines=0 = 解析丢弃；
+            // yrcLines>0 但终表 wordSrc=uniform = 合并/设置层
+            // 丢弃（autoBest 门在本行 autoBest 字段、keepWords
+            // 丢戳在出口另有口径）；两行皆 0 = 源头无词。
+            Breadcrumbs.log("p110 lyric new track=\(songId) sent=1"
+                + " status=\(bundle.httpStatus) bytes=\(bundle.responseBytes)"
+                + " node=\(bundle.node) lrcLines=\(lrcLines.count)"
+                + " yrcLines=\(yrcLines.count)"
+                + " autoBest=\(SettingsStore.autoBestLyricEnabled ? 1 : 0)")
             // (62) WB §4.6：自动最佳歌词关时不合并 YRC、恒行级。
             if !SettingsStore.autoBestLyricEnabled {
                 parsed = lrcLines
@@ -301,6 +354,10 @@ final class LyricRepository {
         }
         // (62) WB §4.6：歌词过滤正则（出口按行剔除）。
         parsed = LyricFilter62.apply66(to: parsed)
+        // (110) F：兜底过滤（bad-time / align-fail 两规则，
+        // 见 applyGarbageFilter110）——置于 AI 分词之前，伪
+        // 影行不进估算铺开也不耗分词额度。
+        parsed = Self.applyGarbageFilter110(parsed, songId: songId)
         // (62) WB §4.6 / D9：AI 分词——开且端点已配置时给无
         // 戳行补词戳（上限 60 行防长曲阻塞）；未配置时如实落
         // 面包屑，走现有均分＋跨曲标定，不冒充 AI。
@@ -434,6 +491,9 @@ final class LyricRepository {
             lines = lines.map { LyricLineData(time: $0.time, text: $0.text, words: nil) }
         }
         lines = LyricFilter62.apply66(to: lines)
+        // (110) F：兜底过滤（酷狗腿——base64 回退原文/源 LRC
+        // 自带 hash 行的疑似伪影在此收口，规则见网易云腿注释）。
+        lines = Self.applyGarbageFilter110(lines, songId: songId)
         let ratio = Self.singingCalibration(for: lines)
             ?? (SingingRatioPool.median() ?? 0.8)
         // (110) F：原文/解析落痕（酷狗 content 为 base64 解
@@ -474,6 +534,8 @@ final class LyricRepository {
             lines = lines.map { LyricLineData(time: $0.time, text: $0.text, words: nil) }
         }
         lines = LyricFilter62.apply66(to: lines)
+        // (110) F：兜底过滤（QQ 腿，同两规则）。
+        lines = Self.applyGarbageFilter110(lines, songId: songId)
         let ratio = Self.singingCalibration(for: lines)
             ?? (SingingRatioPool.median() ?? 0.8)
         Breadcrumbs.log("lrc source track=\(songId) lines=\(lines.count)"
@@ -492,22 +554,96 @@ final class LyricRepository {
                      estimatedBytes: Self.estimateBytes(lines: lines, lrcText: lrcText))
     }
 
+    /// (110) F 兜底过滤（DS 第 4 条排序的最后一步，保守口径）：
+    /// 只按两条规则剔除「将进入本地估算逐字铺开」的行——
+    /// ①时间标签无效（解析后 time 非有限/为负：[nan:nan] 形
+    /// 坏戳能过 Double 解析、污染排序与均分跨度）；②音节对
+    /// 齐失败（无任何音节文字、每个空白分词都是单字符、且行
+    /// 内混有数字/符号——「+ E 5 # 8 P L =」形源侧伪影的签
+    /// 名）。**绝不按纯 ASCII/拉丁过滤**：含 CJK/谚文/假名
+    /// 任一音节文字的行白名单保留；拉丁行只要有一个 ≥2 连
+    /// 续字母的分词（真英文/罗马音歌词恒有）即保留；全单字
+    /// 母但无数字/符号的行（如叠唱 "I I I"）同样保留。命中
+    /// 逐行落痕（行内容截 60 字＋规则名）。
+    private static func applyGarbageFilter110(_ lines: [LyricLineData],
+                                              songId: String) -> [LyricLineData] {
+        lines.filter { line in
+            if !line.time.isFinite || line.time < 0 {
+                Breadcrumbs.log("p110 lyric filter track=\(songId) rule=bad-time"
+                    + " text=\(String(line.text.prefix(60)))")
+                return false
+            }
+            if lineHasSyllabicScript110(line.text) { return true }
+            let tokens = line.text.split(whereSeparator: { $0.isWhitespace })
+            let hasWordToken = tokens.contains { token in
+                var run = 0
+                for ch in token {
+                    if ch.isLetter {
+                        run += 1
+                        if run >= 2 { return true }
+                    } else {
+                        run = 0
+                    }
+                }
+                return false
+            }
+            if hasWordToken { return true }
+            let hasDigitOrSymbol = line.text.unicodeScalars.contains {
+                CharacterSet.decimalDigits.contains($0)
+                    || CharacterSet.symbols.contains($0)
+                    || CharacterSet.punctuationCharacters.contains($0)
+            }
+            if tokens.count >= 3, hasDigitOrSymbol {
+                Breadcrumbs.log("p110 lyric filter track=\(songId) rule=align-fail"
+                    + " text=\(String(line.text.prefix(60)))")
+                return false
+            }
+            return true
+        }
+    }
+
+    /// 音节文字白名单：CJK 表意/扩展、谚文字节与字母、假名
+    /// ——含任一即整行保留（单字成音节的文字不走拉丁分词判据）。
+    private static func lineHasSyllabicScript110(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            switch scalar.value {
+            case 0x1100...0x11FF, 0x3040...0x30FF, 0x3400...0x4DBF,
+                 0x4E00...0x9FFF, 0xAC00...0xD7AF:
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
     /// (110) F：歌词原文＋解析行落痕收口——(108) 图一副行
     /// 乱码「+ E 5 # 8 P L =」的定性缺口（旧日志从不落原
-    /// 文，源自带/解析错位/渲染层三方无从判）。落源头原
-    /// 文前 200 字（换行转义）＋解析后前 3 行文本（各截
-    /// 48 字）。判读：原文有该串＝源自带；原文无、解析行
-    /// 有＝解析错位；两者皆无＝渲染层另查（下轮按此分工）。
+    /// 文，源自带/解析错位/渲染层三方无从判）。两段落痕：
+    /// ①`p110 lyric raw` 源头原文前 200 字（换行转义）；
+    /// ②`p110 lyric cmp` 原始返回前 5 行原文与解析后前 5
+    /// 行逐行并排（每行截 60 字；两列各自取头部 5 行、不
+    /// 按下标对齐——解析会丢名单/空行并按时间重排，对齐
+    /// 关系看内容本身）。判读：cmp 的 raw 列出现该串＝源
+    /// 侧自带（酷狗腿 raw 为 base64 解码后文本，解码失败
+    /// 回退时 raw 列即 base64 原串、一眼可辨）；raw 列无、
+    /// parsed 列有＝解析错位；两列皆无＝渲染层另查。乱码
+    /// 若不在头部 5 行，raw 列至少能判源文件头形态（名单
+    /// 行/hash 行/base64 串），配合 filter 落痕定位命中行。
     private static func logLyricProbe110(songId: String, source: String,
                                          lrcText: String,
                                          lines: [LyricLineData]) {
         let rawHead = String(lrcText.prefix(200))
             .replacingOccurrences(of: "\n", with: "⏎")
-        let parsedHead = lines.prefix(3)
-            .map { String($0.text.prefix(48)) }
-            .joined(separator: " ¦ ")
         Breadcrumbs.log("p110 lyric raw track=\(songId) src=\(source) head=\(rawHead)")
-        Breadcrumbs.log("p110 lyric parsed track=\(songId) lines=\(parsedHead)")
+        let rawLines = lrcText.components(separatedBy: "\n")
+        Breadcrumbs.log("p110 lyric cmp track=\(songId) src=\(source)"
+            + " rawLines=\(rawLines.count) parsedLines=\(lines.count)")
+        for i in 0..<5 {
+            let raw = i < rawLines.count ? String(rawLines[i].prefix(60)) : "-"
+            let parsed = i < lines.count ? String(lines[i].text.prefix(60)) : "-"
+            Breadcrumbs.log("p110 lyric cmp track=\(songId) i=\(i)"
+                + " raw=\(raw) || parsed=\(parsed)")
+        }
     }
 
     /// 本地取词（3.7 (64)）：local_ 只走本地源（伴随文件＋内
@@ -532,6 +668,8 @@ final class LyricRepository {
             flip = "lrc"
         }
         parsed = LyricFilter62.apply66(to: parsed)
+        // (110) F：兜底过滤（本地腿，同两规则）。
+        parsed = Self.applyGarbageFilter110(parsed, songId: songId)
         let ratio = Self.singingCalibration(for: parsed)
             ?? (SingingRatioPool.median() ?? 0.8)
         Breadcrumbs.log("lrc source track=\(songId) lines=\(parsed.count)"

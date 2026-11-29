@@ -395,6 +395,104 @@ final class EdgeOneAPIClient {
                 resp.nolyric ?? false)
     }
 
+    /// (110) F / DS 第 4 条：/lyric/new 通路观测结果——现行
+    /// requestJSON 把 HTTP 状态/响应字节/失败形态全吞进 throws，
+    /// bundle 腿失败时仓库只能 `try?` 得到 nil，日志定不了
+    /// 「请求没发/被拒/超时/解码失败」。本结构把四项原样带回。
+    struct LyricNewFetch110 {
+        /// 解码成功的 bundle（lrc/yrc/nolyric）；任一节点失败
+        /// 或解码失败为 nil。
+        let bundle: (lrc: String, yrc: String?, nolyric: Bool)?
+        /// 命中节点 HTTP 状态；全节点失败 = 最后一次的状态，
+        /// 无响应（超时/网络错）= -1。
+        let status: Int
+        /// 命中响应字节数；失败 = 0。
+        let bytes: Int
+        /// 命中节点下标（0 主 / 1 备）；失败 = -1。
+        let node: Int
+        /// 失败原因枚举：http / timeout / network / decode；
+        /// 成功 = nil。
+        let failure: String?
+    }
+
+    /// (110) F：观测版 /lyric/new 取数——节点故障转移顺序与
+    /// requestData 逐字同口径（锁定节点优先、失败切备、命中
+    /// 回锁），但不抛错：状态/字节/失败枚举随结果回带，供仓
+    /// 库落 `p110 lyric new` 定通路。解码形状与 fetchLyricBundle
+    /// 同一 DTO（NeteaseLyricNewResponse），两路结果必须一致。
+    func fetchLyricBundleObserved110(songId: String) async -> LyricNewFetch110 {
+        let rawId = songId.replacingOccurrences(of: "ncm_", with: "")
+        guard let pair = Self.nodes(for: .netease) else {
+            return LyricNewFetch110(bundle: nil, status: -1, bytes: 0,
+                                    node: -1, failure: "network")
+        }
+        let bases = [pair.primary, pair.backup]
+        let startIndex = activeNodeIndex[.netease] ?? 0
+        var lastStatus = -1
+        var lastFailure: String? = "network"
+        for attempt in 0..<bases.count {
+            let index = (startIndex + attempt) % bases.count
+            let observed = await fetchOnceObserved110(
+                baseURL: bases[index], path: "/lyric/new",
+                queryItems: [URLQueryItem(name: "id", value: rawId)])
+            guard let data = observed.data, observed.failure == nil else {
+                lastStatus = observed.status
+                lastFailure = observed.failure ?? "network"
+                continue
+            }
+            activeNodeIndex[.netease] = index
+            guard let resp = try? JSONDecoder().decode(
+                NeteaseLyricNewResponse.self, from: data) else {
+                return LyricNewFetch110(bundle: nil, status: observed.status,
+                                        bytes: data.count, node: index,
+                                        failure: "decode")
+            }
+            let yrc = resp.yrc?.lyric
+            return LyricNewFetch110(
+                bundle: (resp.lrc?.lyric ?? "",
+                         (yrc?.isEmpty == false) ? yrc : nil,
+                         resp.nolyric ?? false),
+                status: observed.status, bytes: data.count,
+                node: index, failure: nil)
+        }
+        return LyricNewFetch110(bundle: nil, status: lastStatus, bytes: 0,
+                                node: -1, failure: lastFailure)
+    }
+
+    /// (110) F：fetchOnce 的观测孪生——URL 拼装与请求头逐字
+    /// 同口径，但把结果分类回带（非 2xx = http、URLError 超时
+    /// = timeout、其余网络错 = network），不抛错。
+    private func fetchOnceObserved110(
+        baseURL: URL,
+        path: String,
+        queryItems: [URLQueryItem]
+    ) async -> (data: Data?, status: Int, failure: String?) {
+        guard var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
+            return (nil, -1, "network")
+        }
+        if !queryItems.isEmpty { components.queryItems = queryItems }
+        guard let finalURL = components.url else {
+            return (nil, -1, "network")
+        }
+        var request = URLRequest(url: finalURL)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let httpResp = response as? HTTPURLResponse else {
+                return (nil, -1, "network")
+            }
+            guard (200...299).contains(httpResp.statusCode) else {
+                return (nil, httpResp.statusCode, "http")
+            }
+            return (data, httpResp.statusCode, nil)
+        } catch let error as URLError {
+            return (nil, -1, error.code == .timedOut ? "timeout" : "network")
+        } catch {
+            return (nil, -1, "network")
+        }
+    }
+
     /// 酷狗歌词两步链（3.7 (64)，审计 R-1）：GET /search/lyric?hash=
     /// 取候选（id + accesskey），再 GET /lyric?id=&accesskey=&fmt=lrc
     /// &charset=utf8 取 content（base64 LRC，解码失败时按原文用，
