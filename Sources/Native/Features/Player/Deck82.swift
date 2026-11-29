@@ -977,7 +977,8 @@ enum DeckAnimStrip113 {
                 ? Int((CACurrentMediaTime() - prop.beginTime) * 1000)
                 : -1
             let kp = prop.keyPath ?? "-"
-            let to = String(describing: prop.toValue)
+            let to = (prop as? CABasicAnimation)
+                .map { String(describing: $0.toValue) } ?? "-"
             let fill = prop.fillMode.rawValue
             let roc = prop.isRemovedOnCompletion ? 1 : 0
             var line = prefix + ":kp=" + kp
