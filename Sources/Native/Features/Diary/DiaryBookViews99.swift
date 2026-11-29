@@ -37,6 +37,15 @@ enum DiaryPaper99 {
             ? UIColor(red: 0.62, green: 0.59, blue: 0.53, alpha: 1)
             : UIColor(red: 0.55, green: 0.52, blue: 0.44, alpha: 1) }) }
     static let accent = Color(red: 0.85, green: 0.62, blue: 0.15)
+    /// (107) 第 8 项：纸面分隔线（样板 --rule 的原生口径，
+    /// 与条目页格线同为淡墨一档，纸面行之间只许发丝线
+    /// 分隔、不许悬浮卡片）。
+    static var rule: Color { ink.opacity(0.12) }
+    /// (107) 第 8 项：样板 font-song / font-kai 的原生字
+    /// 体（面板标题/行文走 Songti、空态走 Kaiti，与条目
+    /// 页日期行的宋体层级同源）。
+    static func song(_ size: CGFloat) -> Font { .custom("Songti SC", size: size) }
+    static func kai(_ size: CGFloat) -> Font { .custom("Kaiti SC", size: size) }
 }
 
 // MARK: - 封面加载（复用 NativeCoverLoader，与 DiaryViewController90 同口径）
@@ -369,13 +378,22 @@ struct DiaryBookRootView99: View {
             DiaryPaper99.paper.ignoresSafeArea()
             VStack(spacing: 0) {
                 HStack {
+                    // (107) 第 8 项：面板头照样板 OverlayShell
+                    // ——宋体 18 半粗标题＋圆形关闭钮（纸面
+                    // 卡色底，与书页头关闭钮同款）。
                     Text(panelTitle104(panel))
-                        .font(.system(size: 16, weight: .bold))
+                        .font(DiaryPaper99.song(18))
+                        .fontWeight(.semibold)
                         .foregroundColor(DiaryPaper99.ink)
                     Spacer()
-                    Button("关闭") { panel104 = nil }
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(DiaryPaper99.accent)
+                    Button { panel104 = nil } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(DiaryPaper99.card))
+                            .foregroundColor(DiaryPaper99.ink)
+                    }
+                    .accessibilityLabel("关闭\(panelTitle104(panel))")
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
@@ -640,9 +658,12 @@ struct DiaryDraftPage104: View {
                         .fill(DiaryPaper99.accent.opacity(0.12)))
             }
             .frame(height: 32)
+            // (107) 第 8 项：听歌清单改纸面行——行间只以
+            // 发丝线（rule）分隔、不再成卡；计数标行右，
+            // 与条目页同为 24 页边距、32 格线语言。
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(plays, id: \.track.id) { play in
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(plays.enumerated()), id: \.element.track.id) { idx, play in
                         HStack(spacing: 10) {
                             DiaryCoverView99(
                                 raw: play.track.artworkURL?.absoluteString,
@@ -662,31 +683,58 @@ struct DiaryDraftPage104: View {
                                 .font(.system(size: 12))
                                 .foregroundColor(DiaryPaper99.dim)
                         }
+                        .padding(.vertical, 8)
+                        if idx < plays.count - 1 {
+                            Rectangle()
+                                .fill(DiaryPaper99.rule)
+                                .frame(height: 1)
+                        }
                     }
-                    Text(store.draftText(plays: plays))
-                        .font(.system(size: 12.5))
-                        .foregroundColor(DiaryPaper99.dim)
-                        .padding(.top, 4)
+                    // 草稿正文落在格线纸面上（条目页同款
+                    // 32pt 格线），不再是悬浮说明文字。
+                    ZStack(alignment: .topLeading) {
+                        DiaryRuledLines104()
+                        Text(store.draftText(plays: plays))
+                            .font(.system(size: 13))
+                            .foregroundColor(DiaryPaper99.ink.opacity(0.85))
+                            .lineSpacing(32 - UIFont.systemFont(ofSize: 13).lineHeight)
+                            .padding(.top, 5)
+                    }
+                    .frame(minHeight: 96, alignment: .topLeading)
+                    .padding(.top, 16)
                 }
-                .padding(.top, 20)
+                .padding(.top, 12)
             }
+            // (107) 第 8 项：底部三钮照样板 DiaryPage 草稿
+            // 钮式落纸面下沿——主钮墨底纸字胶囊、次钮格线
+            // 描边胶囊，均为宋体 14。
             HStack(spacing: 10) {
-                Button("存进日记本") { _ = store.confirmTodayDraft() }
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(.horizontal, 16).padding(.vertical, 9)
-                    .background(Capsule().fill(DiaryPaper99.accent))
-                    .foregroundColor(.white)
+                Button("存进日记本") {
+                    Breadcrumbs.log("p107 diary draft act=confirm")
+                    _ = store.confirmTodayDraft()
+                }
+                .font(DiaryPaper99.song(14))
+                .fontWeight(.semibold)
+                .padding(.horizontal, 16).padding(.vertical, 9)
+                .background(Capsule().fill(DiaryPaper99.ink))
+                .foregroundColor(DiaryPaper99.paper)
                 Button("编辑并确认") {
+                    Breadcrumbs.log("p107 diary draft act=edit")
                     let top = plays.first.map { DiarySong90(track: $0.track) }
                     onConfirmEdit(store.draftText(plays: plays), top)
                 }
-                .font(.system(size: 14, weight: .semibold))
+                .font(DiaryPaper99.song(14))
                 .padding(.horizontal, 16).padding(.vertical, 9)
-                .background(Capsule().stroke(DiaryPaper99.accent, lineWidth: 1.2))
-                .foregroundColor(DiaryPaper99.accent)
-                Button("丢弃", action: onDiscard)
-                    .font(.system(size: 14))
-                    .foregroundColor(DiaryPaper99.dim)
+                .background(Capsule().stroke(DiaryPaper99.ink.opacity(0.25), lineWidth: 1))
+                .foregroundColor(DiaryPaper99.dim)
+                Button("丢弃") {
+                    Breadcrumbs.log("p107 diary draft act=discard")
+                    onDiscard()
+                }
+                .font(DiaryPaper99.song(14))
+                .padding(.horizontal, 16).padding(.vertical, 9)
+                .background(Capsule().stroke(DiaryPaper99.ink.opacity(0.25), lineWidth: 1))
+                .foregroundColor(DiaryPaper99.dim)
                 Spacer()
             }
             .padding(.top, 12)
@@ -694,67 +742,7 @@ struct DiaryDraftPage104: View {
         .padding(.horizontal, 24)
         .padding(.top, 26)
         .padding(.bottom, 16)
-    }
-}
-
-// MARK: - 页 0：今日草稿
-
-struct DiaryDraftPage99: View {
-    @ObservedObject var store: DiaryStore99
-    let onConfirmEdit: (String, DiarySong90?) -> Void
-
-    var body: some View {
-        let plays = store.todayPlays()
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("今日草稿").font(.system(size: 17, weight: .bold)).foregroundColor(DiaryPaper99.ink)
-                if store.todayDraftConfirmed {
-                    Label("今日草稿已确认入册，去时间轴看看。", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 13)).foregroundColor(DiaryPaper99.dim)
-                } else if plays.isEmpty {
-                    Text("今天还没有播放记录。听几首歌，这里会自动生成今日草稿。")
-                        .font(.system(size: 13)).foregroundColor(DiaryPaper99.dim)
-                } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(plays, id: \.track.id) { play in
-                            HStack(spacing: 10) {
-                                DiaryCoverView99(raw: play.track.artworkURL?.absoluteString, size: 40)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(play.track.title).font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundColor(DiaryPaper99.ink).lineLimit(1)
-                                    Text(play.track.artist).font(.system(size: 11.5))
-                                        .foregroundColor(DiaryPaper99.dim).lineLimit(1)
-                                }
-                                Spacer()
-                                Text("\(play.playsToday) 次").font(.system(size: 12))
-                                    .foregroundColor(DiaryPaper99.dim)
-                            }
-                        }
-                        Text(store.draftText(plays: plays))
-                            .font(.system(size: 12.5)).foregroundColor(DiaryPaper99.dim)
-                    }
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(DiaryPaper99.card))
-                    HStack(spacing: 10) {
-                        Button("编辑并确认") {
-                            let top = plays.first.map { DiarySong90(track: $0.track) }
-                            onConfirmEdit(store.draftText(plays: plays), top)
-                        }
-                        .font(.system(size: 14, weight: .semibold))
-                        .padding(.horizontal, 16).padding(.vertical, 9)
-                        .background(Capsule().stroke(DiaryPaper99.accent, lineWidth: 1.2))
-                        .foregroundColor(DiaryPaper99.accent)
-                        Button("直接确认") { _ = store.confirmTodayDraft() }
-                            .font(.system(size: 14, weight: .semibold))
-                            .padding(.horizontal, 16).padding(.vertical, 9)
-                            .background(Capsule().fill(DiaryPaper99.accent))
-                            .foregroundColor(.white)
-                    }
-                }
-                Spacer(minLength: 8)
-            }
-            .padding(18)
-        }
+        .onAppear { Breadcrumbs.log("p107 diary face=draft skin=book") }
     }
 }
 
@@ -813,37 +801,154 @@ struct DiaryEntryCard99: View {
     }
 }
 
+// MARK: - (107) 纸面行（时间轴/日历/歌曲聚合共用）
+
+/// 样板 Panels 的行式排布落到纸面：日期作行首标示
+/// （宋体 14、定宽 56）、标题宋体 15、副行 12 淡墨
+/// （♪ 歌名 · 歌手），行间只以发丝线分隔——无卡片
+/// 底、无圆角悬浮、无贴纸/落点预览盒（旧
+/// DiaryEntryCard99 的卡面元素全撤）。心情 chip 只在
+/// 时间轴出（样板 TimelinePanel 原样如此；情绪不上
+/// 书页的口径不变，面板内呈现以样板为准）。
+struct DiaryPaperRow107: View {
+    let entry: DiaryEntry99
+    var showsDate = true
+    var showsMood = false
+
+    private var dayLabel: String {
+        let parts = entry.dateKey.split(separator: "-")
+        guard parts.count == 3, let m = Int(parts[1]), let d = Int(parts[2])
+        else { return entry.dateKey }
+        return "\(m)月\(d)日"
+    }
+
+    /// 原生条目无 title 字段：标题取正文首行，无正文时
+    /// 取歌名，再无则「无题」（样板 title→songTitle→
+    /// 无题的回落序，不造假数据）。
+    private var titleText: String {
+        let firstLine = entry.text
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .first.map(String.init) ?? ""
+        if !firstLine.isEmpty { return firstLine }
+        return entry.songTitle ?? "无题"
+    }
+
+    private var subtitleText: String? {
+        guard let title = entry.songTitle else { return nil }
+        if title != titleText { return "♪ \(title) · \(entry.songArtist ?? "")" }
+        let artist = entry.songArtist ?? ""
+        return artist.isEmpty ? nil : artist
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if showsDate {
+                Text(dayLabel)
+                    .font(DiaryPaper99.song(14))
+                    .foregroundColor(DiaryPaper99.ink)
+                    .frame(width: 56, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleText)
+                    .font(DiaryPaper99.song(15))
+                    .foregroundColor(DiaryPaper99.ink)
+                    .lineLimit(1)
+                if let subtitleText {
+                    Text(subtitleText)
+                        .font(.system(size: 12))
+                        .foregroundColor(DiaryPaper99.dim)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            if showsMood, let mood = entry.mood {
+                Text(mood)
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(DiaryPaper99.accent.opacity(0.15)))
+                    .foregroundColor(DiaryPaper99.accent)
+            }
+            if entry.fromDraft {
+                Text("草稿")
+                    .font(.system(size: 12))
+                    .foregroundColor(DiaryPaper99.dim)
+            }
+        }
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
+    }
+}
+
 // MARK: - 页 1：时间轴
 
+/// (107) 第 8 项：从卡片列表改成书页上的时间流——按
+/// 月分组（store.entriesByDay() 的日组在视图侧并月，
+/// 数据通路不动），月作页眉式标示（宋体 14、字距、
+/// 淡墨），条目以纸面行排布（DiaryPaperRow107）。
 struct DiaryTimelinePage99: View {
     @ObservedObject var store: DiaryStore99
     let onSelect: (DiaryEntry99) -> Void
+
+    private var monthGroups: [(month: String, items: [DiaryEntry99])] {
+        var order: [String] = []
+        var map: [String: [DiaryEntry99]] = [:]
+        for group in store.entriesByDay() {
+            let month = String(group.day.prefix(7))
+            if map[month] == nil { order.append(month) }
+            map[month, default: []].append(contentsOf: group.items)
+        }
+        return order.map { (month: $0, items: map[$0] ?? []) }
+    }
+
+    private func monthLabel(_ month: String) -> String {
+        let parts = month.split(separator: "-")
+        guard parts.count == 2, let m = Int(parts[1]) else { return month }
+        return "\(parts[0]) 年 \(m) 月"
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("时间轴").font(.system(size: 17, weight: .bold)).foregroundColor(DiaryPaper99.ink)
+            VStack(alignment: .leading, spacing: 0) {
                 if store.entries.isEmpty {
-                    Text("还没有日记。用「记一笔」写下第一篇吧。")
-                        .font(.system(size: 13)).foregroundColor(DiaryPaper99.dim)
+                    Text("还没有日记。")
+                        .font(DiaryPaper99.kai(15))
+                        .foregroundColor(DiaryPaper99.dim)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 64)
                 }
-                ForEach(store.entriesByDay(), id: \.day) { group in
-                    VStack(alignment: .leading, spacing: 9) {
-                        Text(group.day).font(.system(size: 12.5, weight: .semibold))
-                            .foregroundColor(DiaryPaper99.dim)
-                        ForEach(group.items) { entry in
-                            DiaryEntryCard99(entry: entry)
-                                .onTapGesture { onSelect(entry) }
+                let groups = monthGroups
+                ForEach(Array(groups.enumerated()), id: \.element.month) { gi, group in
+                    Text(monthLabel(group.month))
+                        .font(DiaryPaper99.song(14))
+                        .tracking(1.5)
+                        .foregroundColor(DiaryPaper99.dim)
+                        .padding(.top, gi == 0 ? 4 : 24)
+                        .padding(.bottom, 2)
+                    ForEach(Array(group.items.enumerated()), id: \.element.id) { idx, entry in
+                        DiaryPaperRow107(entry: entry, showsMood: true)
+                            .onTapGesture { onSelect(entry) }
+                        if idx < group.items.count - 1 {
+                            Rectangle().fill(DiaryPaper99.rule).frame(height: 1)
                         }
                     }
                 }
             }
-            .padding(18)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
         }
+        .onAppear { Breadcrumbs.log("p107 diary face=timeline skin=book") }
     }
 }
 
 // MARK: - 页 2：日历
 
+/// (107) 第 8 项：日历改书页月历格——照样板
+/// CalendarPanel：周日起始（日一二三四五六）、月导航
+/// 为圆形钮夹宋体月份题、有日记的日格整格填墨（纸面
+/// 上反白，等效样板深底上的纸色日格）＋字下小点（正
+/// 式条目 accent 点、草稿淡点），无日记日格只留淡墨
+/// 数字；选中日格描 accent 边。格下仍为选中日条目
+/// 纸面行＋往年今日（原生既有功能，数据通路不动）。
 struct DiaryCalendarPage99: View {
     @ObservedObject var store: DiaryStore99
     let onSelect: (DiaryEntry99) -> Void
@@ -857,138 +962,250 @@ struct DiaryCalendarPage99: View {
         let month = cal.component(.month, from: base)
         let firstDay = cal.date(from: DateComponents(year: year, month: month, day: 1)) ?? base
         let daysInMonth = cal.range(of: .day, in: .month, for: firstDay)?.count ?? 30
-        let leading = (cal.component(.weekday, from: firstDay) + 6) % 7 // 周一起始
+        let leading = cal.component(.weekday, from: firstDay) - 1 // 周日起始（样板 getDay 口径）
         let pastYears = store.onThisDayPastYears()
         ScrollView {
-            VStack(alignment: .leading, spacing: 13) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("日历").font(.system(size: 17, weight: .bold)).foregroundColor(DiaryPaper99.ink)
-                    Spacer()
-                    Button { monthOffset -= 1 } label: { Image(systemName: "chevron.left") }
-                    Text("\(year) 年 \(month) 月").font(.system(size: 13.5, weight: .semibold))
-                        .foregroundColor(DiaryPaper99.ink)
-                    Button { monthOffset += 1 } label: { Image(systemName: "chevron.right") }
-                }
-                .foregroundColor(DiaryPaper99.ink)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 7) {
-                    ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { w in
-                        Text(w).font(.system(size: 11)).foregroundColor(DiaryPaper99.dim)
+                    Button { monthOffset -= 1 } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(DiaryPaper99.card))
+                            .foregroundColor(DiaryPaper99.ink)
                     }
-                    ForEach(0..<leading, id: \.self) { _ in Color.clear.frame(height: 34) }
+                    .accessibilityLabel("上个月")
+                    Spacer()
+                    Text("\(year) 年 \(month) 月")
+                        .font(DiaryPaper99.song(16))
+                        .fontWeight(.semibold)
+                        .foregroundColor(DiaryPaper99.ink)
+                    Spacer()
+                    Button { monthOffset += 1 } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(DiaryPaper99.card))
+                            .foregroundColor(DiaryPaper99.ink)
+                    }
+                    .accessibilityLabel("下个月")
+                }
+                .padding(.vertical, 8)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 4) {
+                    ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { w in
+                        Text(w).font(DiaryPaper99.song(12))
+                            .foregroundColor(DiaryPaper99.dim)
+                            .padding(.vertical, 4)
+                    }
+                    ForEach(0..<leading, id: \.self) { _ in Color.clear }
                     ForEach(1...daysInMonth, id: \.self) { day in
                         let key = String(format: "%04d-%02d-%02d", year, month, day)
-                        let has = store.daysWithEntries.contains(key)
+                        let dayEntry = store.entries(onDayKey: key).first
                         Button { selectedKey = key } label: {
                             ZStack {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(key == selectedKey ? DiaryPaper99.accent.opacity(0.25) : Color.clear)
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(dayEntry != nil ? DiaryPaper99.ink
+                                          : (key == selectedKey ? DiaryPaper99.card : Color.clear))
+                                if key == selectedKey {
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(DiaryPaper99.accent, lineWidth: 1.5)
+                                }
                                 VStack(spacing: 2) {
-                                    Text("\(day)").font(.system(size: 13))
-                                        .foregroundColor(DiaryPaper99.ink)
-                                    Circle().fill(has ? DiaryPaper99.accent : Color.clear)
-                                        .frame(width: 5, height: 5)
+                                    Text("\(day)")
+                                        .font(DiaryPaper99.song(15))
+                                        .fontWeight(dayEntry != nil ? .semibold : .regular)
+                                        .foregroundColor(dayEntry != nil
+                                            ? DiaryPaper99.paper
+                                            : DiaryPaper99.dim.opacity(0.6))
+                                    Circle()
+                                        .fill(dayEntry == nil ? Color.clear
+                                              : (dayEntry!.fromDraft
+                                                 ? DiaryPaper99.paper.opacity(0.55)
+                                                 : DiaryPaper99.accent))
+                                        .frame(width: 6, height: 6)
                                 }
                             }
-                            .frame(height: 34)
+                            .aspectRatio(1, contentMode: .fit)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
                 let dayEntries = store.entries(onDayKey: selectedKey)
                 Text(dayEntries.isEmpty ? "\(selectedKey) 没有日记" : "\(selectedKey) 的日记")
-                    .font(.system(size: 12.5, weight: .semibold)).foregroundColor(DiaryPaper99.dim)
-                ForEach(dayEntries) { entry in
-                    DiaryEntryCard99(entry: entry).onTapGesture { onSelect(entry) }
+                    .font(DiaryPaper99.song(13))
+                    .fontWeight(.semibold)
+                    .foregroundColor(DiaryPaper99.dim)
+                    .padding(.top, 24)
+                    .padding(.bottom, 2)
+                ForEach(Array(dayEntries.enumerated()), id: \.element.id) { idx, entry in
+                    DiaryPaperRow107(entry: entry, showsDate: false)
+                        .onTapGesture { onSelect(entry) }
+                    if idx < dayEntries.count - 1 {
+                        Rectangle().fill(DiaryPaper99.rule).frame(height: 1)
+                    }
                 }
                 if monthOffset == 0, !pastYears.isEmpty {
-                    Text("往年今日").font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(DiaryPaper99.dim).padding(.top, 4)
-                    ForEach(pastYears) { entry in
-                        DiaryEntryCard99(entry: entry).onTapGesture { onSelect(entry) }
+                    Text("往年今日")
+                        .font(DiaryPaper99.song(13))
+                        .fontWeight(.semibold)
+                        .foregroundColor(DiaryPaper99.dim)
+                        .padding(.top, 24)
+                        .padding(.bottom, 2)
+                    ForEach(Array(pastYears.enumerated()), id: \.element.id) { idx, entry in
+                        DiaryPaperRow107(entry: entry)
+                            .onTapGesture { onSelect(entry) }
+                        if idx < pastYears.count - 1 {
+                            Rectangle().fill(DiaryPaper99.rule).frame(height: 1)
+                        }
                     }
                 }
             }
-            .padding(18)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
         }
+        .onAppear { Breadcrumbs.log("p107 diary face=calendar skin=book") }
     }
 }
 
 // MARK: - 页 3：歌曲聚合
 
+/// (107) 第 8 项：歌曲聚合改按歌分的纸面段落——样板
+/// 无此面，按任务书口径以条目页书形态为同源参照：段
+/// 头＝条目页同款歌曲小卡（封面 52＋歌名/歌手＋卡色
+/// 底＋圆角 10），段内条目为纸面行，段间以间距与发
+/// 丝线分开，不再整段套悬浮卡片。展开/收起逻辑不动。
 struct DiarySongsPage99: View {
     @ObservedObject var store: DiaryStore99
     let onSelect: (DiaryEntry99) -> Void
     @State private var openSongId: String?
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("按歌曲").font(.system(size: 17, weight: .bold)).foregroundColor(DiaryPaper99.ink)
+            VStack(alignment: .leading, spacing: 0) {
                 let groups = store.entriesBySong()
                 if groups.isEmpty {
                     Text("还没有挂着歌的日记。记一笔时会自动带上正在播放的歌。")
-                        .font(.system(size: 13)).foregroundColor(DiaryPaper99.dim)
+                        .font(DiaryPaper99.kai(15))
+                        .foregroundColor(DiaryPaper99.dim)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 64)
                 }
-                ForEach(groups, id: \.song.id) { group in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Button {
-                            openSongId = openSongId == group.song.id ? nil : group.song.id
-                        } label: {
-                            HStack(spacing: 10) {
-                                DiaryCoverView99(raw: group.song.artwork, size: 38)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(group.song.title).font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundColor(DiaryPaper99.ink).lineLimit(1)
-                                    Text(group.song.artist).font(.system(size: 11.5))
-                                        .foregroundColor(DiaryPaper99.dim).lineLimit(1)
-                                }
-                                Spacer()
-                                Text("\(group.items.count) 篇").font(.system(size: 12))
-                                    .foregroundColor(DiaryPaper99.dim)
-                                Image(systemName: openSongId == group.song.id ? "chevron.up" : "chevron.down")
-                                    .font(.system(size: 11)).foregroundColor(DiaryPaper99.dim)
+                ForEach(Array(groups.enumerated()), id: \.element.song.id) { gi, group in
+                    Button {
+                        openSongId = openSongId == group.song.id ? nil : group.song.id
+                    } label: {
+                        HStack(spacing: 10) {
+                            DiaryCoverView99(raw: group.song.artwork, size: 52)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(group.song.title)
+                                    .font(.system(size: 14.5, weight: .semibold))
+                                    .foregroundColor(DiaryPaper99.ink).lineLimit(1)
+                                Text(group.song.artist)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(DiaryPaper99.dim).lineLimit(1)
                             }
+                            Spacer(minLength: 0)
+                            Text("\(group.items.count) 篇")
+                                .font(.system(size: 12))
+                                .foregroundColor(DiaryPaper99.dim)
+                            Image(systemName: openSongId == group.song.id ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 11)).foregroundColor(DiaryPaper99.dim)
                         }
-                        if openSongId == group.song.id {
-                            ForEach(group.items) { entry in
-                                DiaryEntryCard99(entry: entry).onTapGesture { onSelect(entry) }
-                            }
-                        }
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 10)
+                            .fill(DiaryPaper99.card))
+                        .contentShape(Rectangle())
                     }
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(DiaryPaper99.card))
+                    .buttonStyle(.plain)
+                    if openSongId == group.song.id {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(group.items.enumerated()), id: \.element.id) { idx, entry in
+                                DiaryPaperRow107(entry: entry)
+                                    .onTapGesture { onSelect(entry) }
+                                if idx < group.items.count - 1 {
+                                    Rectangle().fill(DiaryPaper99.rule).frame(height: 1)
+                                }
+                            }
+                        }
+                        .padding(.leading, 12)
+                        .padding(.top, 4)
+                    }
+                    if gi < groups.count - 1 {
+                        Rectangle().fill(DiaryPaper99.rule).frame(height: 1)
+                            .padding(.vertical, 16)
+                    }
                 }
             }
-            .padding(18)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
         }
+        .onAppear { Breadcrumbs.log("p107 diary face=songs skin=book") }
     }
 }
 
 // MARK: - 页 4：回收站
 
+/// (107) 第 8 项：回收站改纸面行——照样板 TrashPanel
+/// 行式：日期宋体 15＋标题淡墨同行、行右恢复钮（样板
+/// 为纸底墨字 pill，落在纸面上反转为墨底纸字 pill，
+/// 宋体 14）；彻底删除为原生既有功能，作安静的红色
+/// 文字钮随行保留。行间发丝线分隔，空态楷体居中。
 struct DiaryTrashPage99: View {
     @ObservedObject var store: DiaryStore99
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("回收站").font(.system(size: 17, weight: .bold)).foregroundColor(DiaryPaper99.ink)
+            VStack(alignment: .leading, spacing: 0) {
                 if store.trashed.isEmpty {
-                    Text("回收站是空的。").font(.system(size: 13)).foregroundColor(DiaryPaper99.dim)
+                    Text("回收站是空的。")
+                        .font(DiaryPaper99.kai(15))
+                        .foregroundColor(DiaryPaper99.dim)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 64)
                 }
-                ForEach(store.trashed) { entry in
-                    VStack(alignment: .leading, spacing: 8) {
-                        DiaryEntryCard99(entry: entry)
-                        HStack(spacing: 10) {
-                            Button("恢复") { store.restoreEntry(id: entry.id) }
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(DiaryPaper99.accent)
-                            Button("彻底删除") { store.purgeEntry(id: entry.id) }
-                                .font(.system(size: 13))
-                                .foregroundColor(.red)
-                        }
+                ForEach(Array(store.trashed.enumerated()), id: \.element.id) { idx, entry in
+                    HStack(alignment: .center, spacing: 10) {
+                        Text(trashDayLabel(entry.dateKey))
+                            .font(DiaryPaper99.song(15))
+                            .foregroundColor(DiaryPaper99.ink)
+                        Text(trashTitle(entry))
+                            .font(DiaryPaper99.song(15))
+                            .foregroundColor(DiaryPaper99.dim)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Button("彻底删除") { store.purgeEntry(id: entry.id) }
+                            .font(.system(size: 13))
+                            .foregroundColor(.red.opacity(0.85))
+                        Button("恢复") { store.restoreEntry(id: entry.id) }
+                            .font(DiaryPaper99.song(14))
+                            .padding(.horizontal, 16).padding(.vertical, 6)
+                            .background(Capsule().fill(DiaryPaper99.ink))
+                            .foregroundColor(DiaryPaper99.paper)
+                    }
+                    .padding(.vertical, 12)
+                    if idx < store.trashed.count - 1 {
+                        Rectangle().fill(DiaryPaper99.rule).frame(height: 1)
                     }
                 }
             }
-            .padding(18)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
         }
+        .onAppear { Breadcrumbs.log("p107 diary face=trash skin=book") }
+    }
+
+    private func trashDayLabel(_ dateKey: String) -> String {
+        let parts = dateKey.split(separator: "-")
+        guard parts.count == 3, let m = Int(parts[1]), let d = Int(parts[2])
+        else { return dateKey }
+        return "\(m)月\(d)日"
+    }
+
+    private func trashTitle(_ entry: DiaryEntry99) -> String {
+        if let title = entry.songTitle { return title }
+        let firstLine = entry.text
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .first.map(String.init) ?? ""
+        return firstLine.isEmpty ? "无题" : firstLine
     }
 }
 
