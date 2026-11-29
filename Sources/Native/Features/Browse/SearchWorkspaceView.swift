@@ -204,6 +204,17 @@ struct SearchWorkspaceView: View {
                     resultsArea(columnCount: cols,
                                 columnWidth: columnWidth(for: geo.size.width,
                                                          count: cols))
+                        // (110) E：点结果区空白收键盘（Miller
+                        // (108)：搜索键盘收不下来）。手势只挂
+                        // 结果区——搜索框在页眉、不在此域，点
+                        // 框照常弹键盘；卡片/按钮自有手势先行
+                        // 消费，落到本手势的只有空白点按。
+                        .onTapGesture {
+                            if fieldFocused {
+                                fieldFocused = false
+                                Breadcrumbs.log("p110 search kb dismiss")
+                            }
+                        }
                         // (107) 第 4 项①自证：容器宽/列数/列宽
                         // 同行落盘，下轮日志免像素量测判列宽账。
                         .task(id: geo.size.width) {

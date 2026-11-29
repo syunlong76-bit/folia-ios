@@ -175,10 +175,22 @@ final class LyricRepository {
     private static func fetchEdgeOneLyric(songId: String) async -> RemoteLyricResult {
         for attempt in 0...1 {
             if let bundle = try? await EdgeOneAPIClient.shared.fetchLyricBundle(songId: songId) {
+                // (110) F：逐字通路判别落痕——bundle 腿命中时
+                // yrc 原文长度直接判「源无 YRC」还是「解析丢
+                // 失」（(108) 全会话 yrc=no 的定性缺口在此补）。
+                Breadcrumbs.log("p110 lyric leg=bundle track=\(songId)"
+                    + " lrcLen=\(bundle.lrc.count)"
+                    + " yrcLen=\(bundle.yrc?.count ?? -1)"
+                    + " nolyric=\(bundle.nolyric ? 1 : 0)")
                 return .bundle(RemoteBundle(
                     lrc: bundle.lrc, yrc: bundle.yrc, nolyric: bundle.nolyric))
             }
             if let text = try? await EdgeOneAPIClient.shared.fetchLyricText(songId: songId) {
+                // (110) F：bundle 腿抛错才落 text 腿（仅行级
+                // /lyric）——若 (108) 全会话走的是此腿，yrc=no
+                // 的根因即 bundle 腿失败（解码/函数端），本行
+                // 与 leg=bundle 互斥出现即可定性。
+                Breadcrumbs.log("p110 lyric leg=text track=\(songId) len=\(text.count)")
                 return .text(text)
             }
             if attempt == 0 {
@@ -340,6 +352,9 @@ final class LyricRepository {
         // yrcAmbiguous 为合并诊断（见 MergeStats）。
         let wordSrc = withWords == 0 ? "uniform"
             : (withWords == parsed.count ? "yrc" : "mixed")
+        // (110) F：歌词原文＋解析行落痕（三平台共用收口）。
+        Self.logLyricProbe110(songId: songId, source: source,
+                              lrcText: lrcText, lines: parsed)
         Breadcrumbs.log("lrc source track=\(songId)"
             + " lines=\(parsed.count) withWords=\(withWords)"
             + " yrc=\(source.contains("yrc") ? "yes" : "no")"
@@ -421,6 +436,11 @@ final class LyricRepository {
         lines = LyricFilter62.apply66(to: lines)
         let ratio = Self.singingCalibration(for: lines)
             ?? (SingingRatioPool.median() ?? 0.8)
+        // (110) F：原文/解析落痕（酷狗 content 为 base64 解
+        // 码后文本；解码失败按原文用——原文头若呈 base64
+        // 串即此腿定性）。
+        Self.logLyricProbe110(songId: songId, source: "kugou",
+                              lrcText: lrcText, lines: lines)
         Breadcrumbs.log("lrc source track=\(songId) lines=\(lines.count)"
             + " src=kugou inst=\(instrumental ? 1 : 0) fail=\(failed ? 1 : 0)")
         return Entry(lines: lines, lrcText: lrcText,
@@ -458,6 +478,9 @@ final class LyricRepository {
             ?? (SingingRatioPool.median() ?? 0.8)
         Breadcrumbs.log("lrc source track=\(songId) lines=\(lines.count)"
             + " src=qq pending=\(threw ? 1 : 0)")
+        // (110) F：原文/解析落痕（QQ 腿）。
+        Self.logLyricProbe110(songId: songId, source: "qq",
+                              lrcText: lrcText, lines: lines)
         return Entry(lines: lines, lrcText: lrcText,
                      source: lines.isEmpty ? "none" : "qq",
                      flip: "lrc", singingRatio: ratio,
@@ -467,6 +490,24 @@ final class LyricRepository {
                      transientFailure: false,
                      fetchedAt: Date(),
                      estimatedBytes: Self.estimateBytes(lines: lines, lrcText: lrcText))
+    }
+
+    /// (110) F：歌词原文＋解析行落痕收口——(108) 图一副行
+    /// 乱码「+ E 5 # 8 P L =」的定性缺口（旧日志从不落原
+    /// 文，源自带/解析错位/渲染层三方无从判）。落源头原
+    /// 文前 200 字（换行转义）＋解析后前 3 行文本（各截
+    /// 48 字）。判读：原文有该串＝源自带；原文无、解析行
+    /// 有＝解析错位；两者皆无＝渲染层另查（下轮按此分工）。
+    private static func logLyricProbe110(songId: String, source: String,
+                                         lrcText: String,
+                                         lines: [LyricLineData]) {
+        let rawHead = String(lrcText.prefix(200))
+            .replacingOccurrences(of: "\n", with: "⏎")
+        let parsedHead = lines.prefix(3)
+            .map { String($0.text.prefix(48)) }
+            .joined(separator: " ¦ ")
+        Breadcrumbs.log("p110 lyric raw track=\(songId) src=\(source) head=\(rawHead)")
+        Breadcrumbs.log("p110 lyric parsed track=\(songId) lines=\(parsedHead)")
     }
 
     /// 本地取词（3.7 (64)）：local_ 只走本地源（伴随文件＋内
