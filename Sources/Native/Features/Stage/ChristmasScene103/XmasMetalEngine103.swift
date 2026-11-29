@@ -219,6 +219,16 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
     private var probeNextAt110: CFTimeInterval = 0
     private var probeBlackStreak110 = 0
     private var probeRuns110 = 0
+    // (110) B 补强：四点落痕（0/500ms/1s/2s）＋帧计数＋最近
+    // 一次 probe 结果复用＋内存护栏（>450MB 自动退回）。
+    private var frameCount110 = 0
+    private var probePointIdx110 = 0
+    private var probeLastMax110: Int = -1
+    private var probeLastLitPct110: Double = -1
+    private var memFailFired110 = false
+    private var lastMemCheck110: CFTimeInterval = 0
+    private var memPointAt1sLogged110 = false
+    private static let probePointMs110 = [0, 500, 1000, 2000]
     private let presentLock110 = NSLock()
     private var guardSkipReason110 = ""
     private var guardSkipCount110 = 0
@@ -541,7 +551,18 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
 
     private func textureFromCGImage(_ img: CGImage) -> MTLTexture? {
         guard let device else { return nil }
-        let w = img.width, h = img.height
+        // (110) 内存③：GLB 贴图降采样上限——管线无 ASTC/压
+        // 缩路径（rgba8Unorm 原样上传），长边 >1024 的源图按
+        // 1024 封顶绘制进纹理（小镇微缩模型在画面中占幅有
+        // 限，1024 足够；省的是未压缩纹理驻留）。≤1024 原样。
+        let cap = 1024
+        let srcW = img.width, srcH = img.height
+        let longSide = max(srcW, srcH)
+        let scale = longSide > cap ? Double(cap) / Double(longSide) : 1.0
+        let w = max(Int(Double(srcW) * scale), 1), h = max(Int(Double(srcH) * scale), 1)
+        if scale < 1.0 {
+            Breadcrumbs.log("p110 xmas texdown src=\(srcW)x\(srcH) dst=\(w)x\(h)")
+        }
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
         let cs = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8,
@@ -811,7 +832,18 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
         probeNextAt110 = 0
         probeBlackStreak110 = 0
         probeRuns110 = 0
+        frameCount110 = 0
+        probePointIdx110 = 0
+        probeLastMax110 = -1
+        probeLastLitPct110 = -1
+        memFailFired110 = false
+        lastMemCheck110 = 0
+        memPointAt1sLogged110 = false
+        logAssemblyProof110(scene: shared.scene)
+        logTextureBinding110(shared: shared)
+        releasePrepIntermediates110(shared: shared)
         Breadcrumbs.log("p107 xmas ready gen=\(gen) cache=\(shared.lastHit ? 1 : 0) fp=\(Breadcrumbs.footprintMB97())")
+        logMemPoint110("ready")
     }
 
     private func uploadAccum(pos: [Float], misc: [Float], life: [Float]) {
@@ -857,6 +889,14 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
         probeNextAt110 = 0
         probeBlackStreak110 = 0
         probeRuns110 = 0
+        frameCount110 = 0
+        probePointIdx110 = 0
+        probeLastMax110 = -1
+        probeLastLitPct110 = -1
+        memFailFired110 = false
+        lastMemCheck110 = 0
+        memPointAt1sLogged110 = false
+        logMemPoint110("off")
         // 程序贴图保留（小、跨装配复用）；GLB 贴图随 baked 释放
         textures = Array(textures.prefix(7))
         scratch = [nil, nil, nil]
@@ -1132,6 +1172,7 @@ extension XmasMetalEngine103 {
         // (110) B：上屏自检驱动（presented 超时/probe 节奏；
         // 结算前每 tick 查一次，开销仅时间比较）。
         drivePresentCheck110(now: now)
+        driveProbePoints110(now: now)
         view.draw()
     }
 
@@ -1321,6 +1362,11 @@ extension XmasMetalEngine103 {
             }
             let ratio = Double(lit) / Double(pw * ph)
             let black = maxC <= 12 && ratio < 0.002
+            // (110) 补强：结果存下供四点落痕复用（RT 非黑占比）。
+            if let self {
+                self.probeLastMax110 = Int(maxC)
+                self.probeLastLitPct110 = ratio * 100
+            }
             Breadcrumbs.log("p110 xmas probe run=\(run) max=\(maxC) lit=\(String(format: "%.2f", ratio * 100))% verdict=\(black ? "black" : "lit")")
             guard let self, !self.presentSettled110 else { return }
             if black {
@@ -1353,6 +1399,137 @@ extension XmasMetalEngine103 {
             depth += 1
         }
         Breadcrumbs.log("p110 xmas layer window=\(view.window != nil ? 1 : 0) dsize=\(Int(view.drawableSize.width))x\(Int(view.drawableSize.height)) chain=\(chain.joined(separator: " < "))")
+    }
+
+    // MARK: (110) B 补强：装配对账／纹理绑定／四点落痕／内存
+
+    /// 装配参数对账：与 (105) 自证值（tris=182623、verts=
+    /// 306635、groups=103）逐项比，mismatch 明说不冒充 ok。
+    /// mats＝烘焙合并后的材质组数（与 groups 同源：每组即
+    /// 一套材质参数），tex＝GLB 源纹理（CGImage）张数。
+    private func logAssemblyProof110(scene: XmasBakedScene103?) {
+        guard let scene else {
+            Breadcrumbs.log("p110 xmas asm ok=0 reason=noscene")
+            return
+        }
+        let trisOk = scene.triangleCount == 182_623
+        let vertsOk = scene.vertexCount == 306_635
+        let groupsOk = scene.groups.count == 103
+        let ok = trisOk && vertsOk && groupsOk
+        Breadcrumbs.log("p110 xmas asm tris=\(scene.triangleCount) verts=\(scene.vertexCount)"
+            + " groups=\(scene.groups.count) mats=\(scene.groups.count) tex=\(scene.glbTextures.count)"
+            + " expect tris=182623 verts=306635 groups=103"
+            + " ok=\(ok ? 1 : 0) trisOk=\(trisOk ? 1 : 0) vertsOk=\(vertsOk ? 1 : 0) groupsOk=\(groupsOk ? 1 : 0)")
+    }
+
+    /// bake 后纹理绑定落痕（重点取证）：统计实际已建并绑定
+    /// 到本引擎的 MTLTexture 对象数与总字节（程序贴图＋GLB
+    /// 贴图，全为 rgba8、4B/px 估算）。旧 gate 行
+    /// metalTextures=0 在 bake 之前且全样式同值，已判读降级
+    /// 为未确认——本行才是 bake 后口径，证实/证伪「纹理没
+    /// 加载」只认本行（count>7 即 GLB 贴图已真绑定）。
+    private func logTextureBinding110(shared: XmasSharedGPU103) {
+        var count = 0
+        var bytes = 0
+        for t in textures {
+            guard let t else { continue }
+            count += 1
+            bytes += t.width * t.height * 4
+        }
+        let glbCount = shared.glbMTL.compactMap { $0 }.count
+        Breadcrumbs.log("p110 xmas texbind count=\(count) glb=\(glbCount) proc=\(shared.procedural.count)"
+            + " bytes=\(bytes) MB=\(String(format: "%.1f", Double(bytes) / 1_000_000))"
+            + " bound=\(count > shared.procedural.count ? 1 : 0)")
+    }
+
+    /// 进场后释放 prep 中间资源：GLB 源 CGImage 在转成
+    /// MTLTexture 后只剩缓存 scene 还留一份（渲染只读 GPU
+    /// 贴图与 groups/discs 等小表，不读 glbTextures）——采纳
+    /// 完成后清掉共享 scene 的源图数组，字节数先落痕。
+    /// CPU 烘焙数组（positions 等）仍由共享缓存持有供下一
+    /// 引擎免重烘焙，不在此清（清了缓存命中即坏图）。
+    private func releasePrepIntermediates110(shared: XmasSharedGPU103) {
+        guard var scene = shared.scene, !scene.glbTextures.isEmpty else { return }
+        var bytes = 0
+        for img in scene.glbTextures { bytes += img.width * img.height * 4 }
+        scene.glbTextures = []
+        shared.scene = scene
+        if baked?.glbTextures.isEmpty == false { baked?.glbTextures = [] }
+        Breadcrumbs.log("p110 xmas prep release srcImages bytes=\(bytes) MB=\(String(format: "%.1f", Double(bytes) / 1_000_000))")
+    }
+
+    /// 内存落点统一格式：与 450MB 硬线比，over 明示。
+    private func logMemPoint110(_ point: String) {
+        let fp = Breadcrumbs.footprintMB97()
+        peakFpMB = max(peakFpMB, fp)
+        Breadcrumbs.log("p110 xmas mem point=\(point) fp=\(fp) limit=450 over=\(fp > 450 ? 1 : 0)")
+    }
+
+    /// 四点落痕驱动（tick 内、与 present 结算独立）：到点各
+    /// 打一行，一版日志区分三类——frames=0＝没产帧；
+    /// frames>0 且 presented=0＝产帧没上屏；presented>0 且
+    /// lit≈0＝上屏全黑（lit 复用最近一次 probe 的非黑占比，
+    /// 未跑过 probe 时 lit=-1/max=-1 表示未取证）。
+    private func driveProbePoints110(now: CFTimeInterval) {
+        guard readyAt110 > 0 else { return }
+        let elapsedMs = Int((now - readyAt110) * 1000)
+        while probePointIdx110 < Self.probePointMs110.count,
+              elapsedMs >= Self.probePointMs110[probePointIdx110] {
+            let t = Self.probePointMs110[probePointIdx110]
+            probePointIdx110 += 1
+            logProbePoint110(tMs: t)
+            if t >= 1000 && !memPointAt1sLogged110 {
+                memPointAt1sLogged110 = true
+                logMemPoint110("at1s")
+            }
+        }
+        // 内存护栏：ready 满 1s 后每 0.5s 查一次，驻留越
+        // 450MB 即退回（与 present 结算独立，present 已 ok
+        // 也照样退——(109) present 证据缺失但驻留实测越线）。
+        guard !memFailFired110, now - readyAt110 >= 1.0,
+              now - lastMemCheck110 >= 0.5 else { return }
+        lastMemCheck110 = now
+        let fp = Breadcrumbs.footprintMB97()
+        if fp > 450 {
+            memFailFired110 = true
+            Breadcrumbs.log("p110 xmas present FAIL reason=mem-over450 fp=\(fp) limit=450 presented=\(presentedCount110)")
+            logLayerProof110()
+            onPresentFail110?("mem-over450")
+        }
+    }
+
+    private func logProbePoint110(tMs: Int) {
+        presentLock110.lock()
+        let pc = presentedCount110
+        presentLock110.unlock()
+        // 视图层级：superview 链层数＋同级遮面（排在本 view
+        // 之后、可见、覆盖本 view 大半的兄弟视图）在否。
+        var chainDepth = 0
+        var v: UIView? = view.superview
+        while v != nil { chainDepth += 1; v = v?.superview }
+        var cover = 0
+        if let parent = view.superview, let idx = parent.subviews.firstIndex(of: view) {
+            for sib in parent.subviews[(idx + 1)...] where !sib.isHidden && sib.alpha > 0.01 {
+                let inter = sib.frame.intersection(view.frame)
+                if inter.width * inter.height > view.frame.width * view.frame.height * 0.5 {
+                    cover = 1
+                    break
+                }
+            }
+        }
+        let layer = view.layer as? CAMetalLayer
+        let pf = layer.map { "\($0.pixelFormat.rawValue)" } ?? "nil"
+        let fbo = (layer?.framebufferOnly ?? true) ? 1 : 0
+        let litStr = probeLastLitPct110 < 0 ? "-1" : String(format: "%.2f", probeLastLitPct110)
+        Breadcrumbs.log("p110 xmas probe t=\(tMs)"
+            + " hidden=\(view.isHidden ? 1 : 0) alpha=\(String(format: "%.2f", view.alpha))"
+            + " window=\(view.window != nil ? 1 : 0) chain=\(chainDepth) cover=\(cover)"
+            + " lbounds=\(Int(layer?.bounds.width ?? 0))x\(Int(layer?.bounds.height ?? 0))"
+            + " dsize=\(Int(view.drawableSize.width))x\(Int(view.drawableSize.height))"
+            + " scale=\(String(format: "%.2f", layer?.contentsScale ?? 0))"
+            + " pf=\(pf) fbo=\(fbo)"
+            + " frames=\(frameCount110) presented=\(pc)"
+            + " lit=\(litStr)% max=\(probeLastMax110)")
     }
 
     /// 退回结算：落痕＋层级自证＋回调宿主换回默认样式。
@@ -1426,6 +1603,7 @@ extension XmasMetalEngine103 {
             return
         }
         guardSkipReason110 = ""
+        frameCount110 += 1
         let encT0 = CACurrentMediaTime()
         if inflight.wait(timeout: .now()) == .timedOut { return }   // in-flight 闸：忙时跳过
         guard ensureRTs(), let hdr = hdrRT, let depth = depthRT else {

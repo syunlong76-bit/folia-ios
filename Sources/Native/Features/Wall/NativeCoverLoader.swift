@@ -295,6 +295,17 @@ final class NativeCoverLoader {
             .replacingOccurrences(of: "=", with: "")
     }
 
+    /// (110) 圣诞进场前主动腾退：墙缓存 LRU 硬线 120–180MB，
+    /// 现行上限 128MB 在线内但 (109) 圣诞驻留 495–545MB 仍越
+    /// 450 线——进场前整清图解码缓存并把上限压到硬线低端
+    /// 120MB，主色缓存保留（体量极小、是占位救命色，同 memwarn
+    /// 口径）。回墙后缓存按需重建，命中率代价换驻留 headroom。
+    func evictForXmas110() {
+        cache.removeAllObjects()
+        cache.totalCostLimit = 120 * 1024 * 1024
+        Breadcrumbs.log("p110 xmas wallcache evict=1 limitMB=120")
+    }
+
     /// 同步查内存缓存（cell 配置时用：命中直接上图，不走异步，
     /// 避免 reloadData 重建 cell 时先清空再异步回图的一帧闪黑）。
     func cachedImage(for urlString: String) -> UIImage? {

@@ -45,6 +45,10 @@ final class ChristmasTreeStageRenderer: LyricStageRenderer {
 
     func mount(context: LyricStageContext) {
         self.context = context
+        // (110) 内存落点「进场前」＋墙缓存主动腾退（手段①）。
+        let fpBefore = Breadcrumbs.footprintMB97()
+        Breadcrumbs.log("p110 xmas mem point=before fp=\(fpBefore) limit=450 over=\(fpBefore > 450 ? 1 : 0)")
+        NativeCoverLoader.shared.evictForXmas110()
         engine.assemble()
         Breadcrumbs.log("p107 xmas on fp=\(Breadcrumbs.footprintMB97())")
     }
