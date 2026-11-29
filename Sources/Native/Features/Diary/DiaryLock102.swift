@@ -104,6 +104,11 @@ struct DiaryPatternGrid102: View {
     let onComplete: ([Int]) -> Void
     /// 外部重置信号（递增即清格）。
     let resetToken: Int
+    /// (110) G #55：点按逐点入序模式（设置新图案时用）：
+    /// 点按不清空、跨点按累积；已满 ≥4 点后再次点按任
+    /// 一圆点即完成上报。默认 false = 旧拖动语义（向导
+    /// 与验证流不变）。
+    var tapToAdd110: Bool = false
     @State private var points: [Int] = []
 
     var body: some View {
@@ -135,18 +140,47 @@ struct DiaryPatternGrid102: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        if let idx = hit(value.location, cell: cell),
-                           !points.contains(idx) {
-                            points.append(idx)
+                        guard let idx = hit(value.location, cell: cell)
+                        else { return }
+                        if tapToAdd110, points.count >= 4,
+                           points.contains(idx) {
+                            // 点按模式完成手势：满 4 点后再点
+                            // 任一已选点 = 确认整条图案。
+                            onComplete(points)
+                            points = []
+                            return
                         }
+                        appendWithMidpoints110(idx)
                     }
                     .onEnded { _ in
-                        if points.count >= 4 { onComplete(points) }
-                        points = []
+                        // 点按模式抬手不结算不清格（跨点按
+                        // 累积）；拖动模式照旧。
+                        if !tapToAdd110 {
+                            if points.count >= 4 { onComplete(points) }
+                            points = []
+                        }
                     })
             .onChange(of: resetToken) { _, _ in points = [] }
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+
+    /// (110) G #54：跳点自动补中点——新点与上一点同行/
+    /// 同列/对角且相隔一格时，先补中间点再入新点（样
+    /// 板 PatternPad 口径，保证两边同手势同点序）。
+    private func appendWithMidpoints110(_ idx: Int) {
+        guard !points.contains(idx) else { return }
+        if let last = points.last {
+            let lr = last / 3, lc = last % 3
+            let nr = idx / 3, nc = idx % 3
+            let dr = nr - lr, dc = nc - lc
+            if abs(dr) == 2 && dc == 0 || abs(dc) == 2 && dr == 0
+                || abs(dr) == 2 && abs(dc) == 2 {
+                let mid = (lr + dr / 2) * 3 + (lc + dc / 2)
+                if !points.contains(mid) { points.append(mid) }
+            }
+        }
+        points.append(idx)
     }
 
     private func center(_ idx: Int, cell: CGFloat) -> CGPoint {
@@ -740,5 +774,217 @@ enum DiaryBodyFont102 {
 
     static func displayName(_ name: String?) -> String {
         spec(for: name).display
+    }
+}
+
+// MARK: - (110) G #56：锁设置面板（凭据重设 UI 入口）
+
+/// 锁设置：头部「隐私锁」pill 的落点（代旧 resetAll 无
+/// UI 入口）。未配置 → 就地走完设置（PIN→图案→面容→
+/// 首选，与向导同序同存储）；已配置 → 重设 PIN / 重
+/// 设图案（点按入序）/ 面容开关 / 首选方式 / 全部清除。
+/// 凭据只经 DiaryLockStore102 摘要存储，本面不留明文
+/// （PIN 输入仅存 @State、保存即弃）。
+struct DiaryLockSettings110: View {
+    @ObservedObject private var store = DiaryLockStore102.shared
+    @State private var pinDraft110 = ""
+    @State private var patternResetToken110 = 0
+    @State private var patternSavedTick110 = false
+    @State private var confirmResetAll110 = false
+    @State private var faceOn110 = DiaryLockStore102.shared.faceEnabled
+    @State private var setupStep110 = 0
+    @State private var setupPin110 = ""
+    @State private var setupPattern110: [Int] = []
+    @State private var setupPreferred110: DiaryLockMethod102 = .face
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if store.configured {
+                    configuredBody110
+                } else {
+                    setupBody110
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    // MARK: 已配置：重设与首选
+
+    private var configuredBody110: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("隐私锁已开启 · 首选 \(store.preferred.title)")
+                .font(DiaryPaper99.song(13))
+                .foregroundColor(DiaryPaper99.panelDim)
+            // 首选方式
+            VStack(alignment: .leading, spacing: 8) {
+                Text("首选解锁方式")
+                    .font(DiaryPaper99.song(14))
+                    .foregroundColor(DiaryPaper99.panelText)
+                HStack(spacing: 8) {
+                    ForEach(DiaryLockMethod102.allCases) { method in
+                        let selected = store.preferred == method
+                        Button(method.title) {
+                            store.finishConfiguration(preferred: method)
+                        }
+                        .font(DiaryPaper99.song(13))
+                        .foregroundColor(selected ? .white
+                                                 : DiaryPaper99.panelText)
+                        .padding(.horizontal, 13).padding(.vertical, 8)
+                        .background(Capsule().fill(selected
+                            ? DiaryPaper99.accent
+                            : Color.white.opacity(0.08)))
+                    }
+                }
+            }
+            // 面容开关
+            Toggle(isOn: $faceOn110) {
+                Text("面容 ID 解锁")
+                    .font(DiaryPaper99.song(14))
+                    .foregroundColor(DiaryPaper99.panelText)
+            }
+            .tint(DiaryPaper99.accent)
+            .onChange(of: faceOn110) { _, on in store.setFaceEnabled(on) }
+            // 重设 PIN
+            VStack(alignment: .leading, spacing: 8) {
+                Text("重设数字密码")
+                    .font(DiaryPaper99.song(14))
+                    .foregroundColor(DiaryPaper99.panelText)
+                HStack(spacing: 8) {
+                    SecureField("4–6 位数字", text: $pinDraft110)
+                        .keyboardType(.numberPad)
+                        .font(DiaryPaper99.song(15))
+                        .foregroundColor(DiaryPaper99.panelText)
+                        .padding(.horizontal, 12).padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 10)
+                            .fill(Color.white.opacity(0.08)))
+                    Button("保存") {
+                        store.setPin(pinDraft110)
+                        pinDraft110 = ""
+                        Breadcrumbs.log("p110 diary lock pin reset")
+                    }
+                    .font(DiaryPaper99.song(14))
+                    .fontWeight(.semibold)
+                    .foregroundColor(DiaryPaper99.accent)
+                    .disabled(!(4...6).contains(pinDraft110.count)
+                              || !pinDraft110.allSatisfy(\.isNumber))
+                }
+            }
+            // 重设图案（点按入序：逐点点选、满 4 点再点已
+            // 选点确认；也可连拖）。
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("重设手势图案")
+                        .font(DiaryPaper99.song(14))
+                        .foregroundColor(DiaryPaper99.panelText)
+                    Spacer()
+                    if patternSavedTick110 {
+                        Text("已保存")
+                            .font(DiaryPaper99.song(12))
+                            .foregroundColor(DiaryPaper99.accent)
+                    }
+                }
+                DiaryPatternGrid102(onComplete: { points in
+                    store.setPattern(points)
+                    patternSavedTick110 = true
+                    patternResetToken110 += 1
+                    Breadcrumbs.log("p110 diary lock pattern reset n=\(points.count)")
+                }, resetToken: patternResetToken110, tapToAdd110: true)
+                    .frame(width: 190, height: 190)
+            }
+            // 全部清除
+            Button("清除全部锁凭据") { confirmResetAll110 = true }
+                .font(DiaryPaper99.song(14))
+                .foregroundColor(DiaryPaper99.accent)
+                .confirmationDialog("清除后日记将不再上锁，确定？",
+                                    isPresented: $confirmResetAll110) {
+                    Button("清除", role: .destructive) {
+                        store.resetAll()
+                        faceOn110 = false
+                    }
+                    Button("取消", role: .cancel) {}
+                }
+        }
+    }
+
+    // MARK: 未配置：就地设置（向导同序）
+
+    private var setupBody110: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("设置隐私锁（数字密码 → 手势图案 → 面容 → 首选方式）")
+                .font(DiaryPaper99.song(13))
+                .foregroundColor(DiaryPaper99.panelDim)
+            switch setupStep110 {
+            case 0:
+                SecureField("设置 4–6 位数字密码", text: $setupPin110)
+                    .keyboardType(.numberPad)
+                    .font(DiaryPaper99.song(15))
+                    .foregroundColor(DiaryPaper99.panelText)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 10)
+                        .fill(Color.white.opacity(0.08)))
+                Button("下一步") {
+                    store.setPin(setupPin110)
+                    setupStep110 = 1
+                }
+                .font(DiaryPaper99.song(14))
+                .fontWeight(.semibold)
+                .foregroundColor(.white)
+                .padding(.horizontal, 18).padding(.vertical, 9)
+                .background(Capsule().fill(DiaryPaper99.accent))
+                .disabled(!(4...6).contains(setupPin110.count)
+                          || !setupPin110.allSatisfy(\.isNumber))
+            case 1:
+                Text("点选或连拖画出手势图案（至少 4 点，满点后再点任一已选点确认）")
+                    .font(DiaryPaper99.song(12))
+                    .foregroundColor(DiaryPaper99.panelDim)
+                DiaryPatternGrid102(onComplete: { points in
+                    setupPattern110 = points
+                    store.setPattern(points)
+                    setupStep110 = 2
+                }, resetToken: 0, tapToAdd110: true)
+                    .frame(width: 210, height: 210)
+            case 2:
+                Toggle(isOn: $faceOn110) {
+                    Text("启用面容 ID")
+                        .font(DiaryPaper99.song(14))
+                        .foregroundColor(DiaryPaper99.panelText)
+                }
+                .tint(DiaryPaper99.accent)
+                stepButton110("下一步") {
+                    store.setFaceEnabled(faceOn110)
+                    setupStep110 = 3
+                }
+            default:
+                HStack(spacing: 8) {
+                    ForEach(DiaryLockMethod102.allCases) { method in
+                        let selected = setupPreferred110 == method
+                        Button(method.title) { setupPreferred110 = method }
+                            .font(DiaryPaper99.song(13))
+                            .foregroundColor(selected ? .white
+                                                     : DiaryPaper99.panelText)
+                            .padding(.horizontal, 13).padding(.vertical, 8)
+                            .background(Capsule().fill(selected
+                                ? DiaryPaper99.accent
+                                : Color.white.opacity(0.08)))
+                    }
+                }
+                stepButton110("完成设置") {
+                    store.finishConfiguration(preferred: setupPreferred110)
+                    Breadcrumbs.log("p110 diary lock setup done")
+                }
+            }
+        }
+    }
+
+    private func stepButton110(_ title: String,
+                               action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(DiaryPaper99.song(14))
+            .fontWeight(.semibold)
+            .foregroundColor(.white)
+            .padding(.horizontal, 18).padding(.vertical, 9)
+            .background(Capsule().fill(DiaryPaper99.accent))
     }
 }

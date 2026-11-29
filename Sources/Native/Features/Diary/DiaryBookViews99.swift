@@ -259,11 +259,23 @@ struct DiaryBookRootView99: View {
                     DragGesture(minimumDistance: 24)
                         .onChanged { dragOffset = $0.translation.width }
                         .onEnded { value in
+                            // (110) G #60：翻页判定改样板口径
+                            // ——拖过页宽 35% 或甩动（预测落点
+                            // 过 35%）即换页；落定 580ms 样板
+                            // 曲线 cubic-bezier(0.32,1.35,0.42,1)。
                             var next = spreadIndex
-                            if value.translation.width < -60 { next = min(spreadIndex + 1, spreads.count - 1) }
-                            if value.translation.width > 60 { next = max(spreadIndex - 1, 0) }
-                            Breadcrumbs.log("p104 diary flip curl=1 turned=\(next != spreadIndex ? 1 : 0) i=\(next)")
-                            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                            let threshold = geo.size.width * 0.35
+                            if value.translation.width < -threshold
+                                || value.predictedEndTranslation.width < -threshold {
+                                next = min(spreadIndex + 1, spreads.count - 1)
+                            }
+                            if value.translation.width > threshold
+                                || value.predictedEndTranslation.width > threshold {
+                                next = max(spreadIndex - 1, 0)
+                            }
+                            Breadcrumbs.log("p110 diary flip turned=\(next != spreadIndex ? 1 : 0) i=\(next)")
+                            withAnimation(.timingCurve(0.32, 1.35, 0.42, 1,
+                                                       duration: 0.58)) {
                                 spreadIndex = next
                                 dragOffset = 0
                             }
@@ -1028,8 +1040,12 @@ struct DiaryEntryPage104: View {
 
     /// 就地编辑草稿（标题/正文）：进入编辑时从条目装载，
     /// 退出编辑（完成/翻页/关书）时提交写穿。
+    /// draftsLoaded110：页以 editing=true 首帧出现时
+    /// onChange 不触发，须 onAppear 补装载；未装载禁止
+    /// 提交（防空草稿覆盖正文）。
     @State private var draftTitle110 = ""
     @State private var draftText110 = ""
+    @State private var draftsLoaded110 = false
     @State private var selectedSticker110: String?
     @State private var selectedPhoto110: String?
     @FocusState private var focus110: DiaryField110?
@@ -1300,12 +1316,12 @@ struct DiaryEntryPage104: View {
                 onEnterEdit()
             }
         }
+        .onAppear {
+            if editing, !draftsLoaded110 { loadDrafts110() }
+        }
         .onChange(of: editing) { _, isEditing in
             if isEditing {
-                draftTitle110 = entry.title
-                draftText110 = entry.text
-                focus110 = .body
-                Breadcrumbs.log("p110 diary page edit fields=insitu id=\(entry.id)")
+                loadDrafts110()
             } else {
                 commit110()
             }
@@ -1315,9 +1331,18 @@ struct DiaryEntryPage104: View {
         }
     }
 
+    private func loadDrafts110() {
+        draftTitle110 = entry.title
+        draftText110 = entry.text
+        draftsLoaded110 = true
+        focus110 = .body
+        Breadcrumbs.log("p110 diary page edit fields=insitu id=\(entry.id)")
+    }
+
     /// 草稿提交：标题/正文与条目不一致才写穿（trim 口径
-    /// 与旧编辑器 save() 一致）。
+    /// 与旧编辑器 save() 一致）；未装载草稿不提交。
     private func commit110() {
+        guard draftsLoaded110 else { return }
         var updated = entry
         updated.title = draftTitle110.trimmingCharacters(in: .whitespacesAndNewlines)
         updated.text = draftText110.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1331,7 +1356,7 @@ struct DiaryEntryPage104: View {
     private func mutate110(_ change: (inout DiaryEntry99) -> Void) {
         var updated = entry
         // 编辑中先并入未提交的标题/正文草稿，防覆盖。
-        if editing {
+        if editing, draftsLoaded110 {
             updated.title = draftTitle110
             updated.text = draftText110
         }
@@ -1534,10 +1559,22 @@ struct DiaryEntryCard99: View {
             }
             // (101) 第 5 项：落点画布回放（分数坐标同源）。
             if !entry.placements.isEmpty {
-                DiaryPlacementCanvas99(placements: entry.placements)
-                    .frame(height: 74)
-                    .background(RoundedRectangle(cornerRadius: 8)
-                        .fill(DiaryPaper99.paper.opacity(0.65)))
+                // (110) G：卡面缩略不是契约渲染面——画布按
+                // 场高契约渲染后整场纵向压进 74pt 条（与旧
+                // fy×框高 的视觉等价，书页/打印/访客三面
+                // 不受此缩略影响）。
+                GeometryReader { geo in
+                    let fieldH = DiaryPlacementCanvas99.fieldHeight(
+                        forWidth: geo.size.width)
+                    DiaryPlacementCanvas99(placements: entry.placements)
+                        .frame(width: geo.size.width, height: fieldH)
+                        .scaleEffect(x: 1, y: 74 / max(fieldH, 1),
+                                     anchor: .topLeading)
+                }
+                .frame(height: 74)
+                .background(RoundedRectangle(cornerRadius: 8)
+                    .fill(DiaryPaper99.paper.opacity(0.65)))
+                .clipped()
             }
             HStack(spacing: 8) {
                 if let mood = entry.mood {
@@ -1781,10 +1818,10 @@ struct DiaryCalendarPage99: View {
                                 RoundedRectangle(cornerRadius: 12)
                                     .fill(dayEntry != nil ? DiaryPaper99.paper
                                           : Color.clear)
-                                if key == selectedKey {
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .stroke(DiaryPaper99.accent, lineWidth: 1.5)
-                                }
+                                // (110) G #57：选中日 accent 描
+                                // 边删除（样板日历无此原生自创
+                                // 强调；选中态只由下方条目列表
+                                // 呈现）。
                                 VStack(spacing: 2) {
                                     Text("\(day)")
                                         .font(DiaryPaper99.song(15))
@@ -1982,98 +2019,10 @@ struct DiaryTrashPage99: View {
     }
 }
 
-// MARK: - 条目详情
-
-struct DiaryDetailView99: View {
-    @ObservedObject var store: DiaryStore99
-    let entry: DiaryEntry99
-    let onExport: () -> Void
-    let onEdit: () -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var scanOn102: Bool = true
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let title = entry.songTitle {
-                        HStack(spacing: 10) {
-                            DiaryCoverView99(raw: entry.songArtwork, size: 46)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                                Text(entry.songArtist ?? "").font(.system(size: 12))
-                                    .foregroundColor(DiaryPaper99.dim).lineLimit(1)
-                            }
-                        }
-                    }
-                    if !entry.text.isEmpty {
-                        Text(entry.text)
-                            .font(DiaryBodyFont102.font(name: entry.fontName, size: 15.5))
-                    }
-                    if !entry.placements.isEmpty || !entry.photos.isEmpty {
-                        // (101) 第 5 项：按用户落点原样回放。
-                        // (109) 照片贴图同场同坐标回放。
-                        DiaryPlacementCanvas99(placements: entry.placements,
-                                               photos: entry.photos,
-                                               fontName: entry.fontName)
-                            .frame(height: 260)
-                            .background(RoundedRectangle(cornerRadius: 10)
-                                .fill(DiaryPaper99.card))
-                    } else {
-                        HStack(spacing: 8) {
-                            ForEach(entry.stickerNames, id: \.self) { name in
-                                if let sticker = DiarySticker99.named(name), let image = sticker.image {
-                                    Image(uiImage: image).resizable().scaledToFit().frame(width: 44, height: 44)
-                                }
-                            }
-                        }
-                    }
-                    Text(DiaryEntryCard99.timeText(entry.createdAt)
-                         + (entry.mood.map { " · \($0)" } ?? "")
-                         + (entry.fromDraft ? " · 今日草稿" : ""))
-                        .font(.system(size: 12)).foregroundColor(DiaryPaper99.dim)
-                    HStack(spacing: 12) {
-                        Button("导出分享卡") { dismiss(); onExport() }
-                        Button("编辑") { onEdit() }
-                        Button("删除", role: .destructive) {
-                            store.trashEntry(id: entry.id)
-                            dismiss()
-                        }
-                    }
-                    .font(.system(size: 14, weight: .semibold))
-                    // (102) 第 2 项：「允许扫码访问」开关——
-                    // 控制打印页印码与访客页可见性（样板定版
-                    // 固定行，不与正文/标签互相挤压）。
-                    Divider()
-                    Toggle(isOn: $scanOn102) {
-                        Label("允许扫码访问", systemImage: "qrcode")
-                            .font(.system(size: 13.5))
-                    }
-                    .onChange(of: scanOn102) { _, newValue in
-                        guard newValue != entry.scanAllowed else { return }
-                        var updated = entry
-                        updated.scanAllowed = newValue
-                        store.updateEntry(updated)
-                        Breadcrumbs.log("p102 diary scan allowed=\(newValue ? 1 : 0)")
-                    }
-                    Text("开着时，打印出来的这一页会印上二维码，扫码能打开访客页（只读、可听这首歌、可留言）；关掉则不印码。")
-                        .font(.system(size: 11.5)).foregroundColor(DiaryPaper99.dim)
-                }
-                .padding(20)
-            }
-            .onAppear { scanOn102 = entry.scanAllowed }
-            .navigationTitle(entry.dateKey)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }
-                }
-            }
-        }
-    }
-}
-
-// MARK: - 记一笔编辑器
+// MARK: - 条目编辑器（(110) 起呈现路径退役，文件备查）
+// (110) G：DiaryDetailView99（死代码、无调用点）已删；
+// 独立编辑 sheet 自 (110) 起不再从书流程呈出（就地编辑
+// 取代），DiaryEditorView99 保留备查与数据口径参照。
 
 struct DiaryEditorView99: View {
     @ObservedObject var store: DiaryStore99
@@ -2593,17 +2542,14 @@ enum DiaryEditorDrawer102: Identifiable {
 
 struct DiaryShareCard99: View {
     let entry: DiaryEntry99
-    /// (101) 第 5 项：逐字打印——正文只显前 typedCount 字
-    /// （静态渲染/分享出图时传 .max 全显）。
-    var typedCount: Int = .max
-    /// 打印落定时落款：用户手写签名的美化版（drop-in）。
-    var showSignature: Bool = false
+    /// (110) G #35：签名显形进度（手写＝笔划回放、手写
+    /// 体＝横扫遮罩），1 = 全显。静态出图传 1。
+    var signatureFraction: Double = 1
+    /// 卡宽（宿主显式给，场高契约与最小卡高由此算；
+    /// 不用 GeometryReader 自测——ImageRenderer 下塌高）。
+    var cardWidth: CGFloat = 330
     @ObservedObject private var sigStore = DiarySignature99.shared
     @ObservedObject private var fontSig102 = DiaryFontSignature102.shared
-
-    private var typedText: String {
-        String(entry.text.prefix(max(0, typedCount)))
-    }
 
     /// (108) 打印纸日期（样板 PrintSheet 日期行同式）。
     private var prettyDate: String {
@@ -2622,278 +2568,489 @@ struct DiaryShareCard99: View {
         return f.string(from: date)
     }
 
+    private var bodySpec110: DiaryFontSpec110 {
+        DiaryBodyFont102.spec(for: entry.fontName)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // (108) 打印纸头照样板 PrintSheet：日期行
-            // （宋体 15 半粗＋星期 13 ink-dim、右日期 12），
-            // 代旧「音乐日记」accent 题（样板纸面无此行）。
-            // 本卡为整页的等比缩印（宽 300/340 对页宽），
-            // 字号按同比例取整，下同。
-            HStack(alignment: .center) {
-                Text(prettyDate)
-                    .font(DiaryPaper99.song(13))
-                    .fontWeight(.semibold)
-                    .foregroundColor(DiaryPaper99.ink)
-                Text(weekday)
-                    .font(DiaryPaper99.song(11))
-                    .foregroundColor(DiaryPaper99.dim)
-                Spacer()
-                Text(entry.dateKey)
-                    .font(DiaryPaper99.song(10))
-                    .foregroundColor(DiaryPaper99.dim)
-            }
-            // (102) 第 2 项：打印 = 页面原样复现——歌曲在
-            // 页上是封面小卡，不再是 ♪ 文字行。(108) 卡式
-            // 照样板 SongCard 等比：gap 10、p-2.5、圆角 13、
-            // 纸面黑 4.5% 底、封面 40 圆角 10。
-            if let title = entry.songTitle {
-                HStack(spacing: 10) {
-                    DiaryCoverView99(raw: entry.songArtwork, size: 40, radius: 10)
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Text(title).font(DiaryPaper99.song(13))
+        let fieldH = DiaryPlacementCanvas99.fieldHeight(forWidth: cardWidth)
+        ZStack(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 0) {
+                    // (110) G #39：打印卡版式＝书页版式逐值
+                    // （页边距 24/32/20、日期 15/13/12、歌
+                    // 曲卡整卡、标题行、正文 spec 字体）。
+                    HStack(alignment: .center) {
+                        Text(prettyDate)
+                            .font(DiaryPaper99.song(15))
                             .fontWeight(.semibold)
-                            .foregroundColor(DiaryPaper99.ink).lineLimit(1)
-                        Text(entry.songArtist ?? "").font(DiaryPaper99.song(11))
-                            .foregroundColor(DiaryPaper99.dim).lineLimit(1)
+                            .foregroundColor(DiaryPaper99.ink)
+                        Text(weekday)
+                            .font(DiaryPaper99.song(13))
+                            .foregroundColor(DiaryPaper99.dim)
+                        Spacer()
+                        Text(entry.dateKey)
+                            .font(DiaryPaper99.song(12))
+                            .foregroundColor(DiaryPaper99.dim)
                     }
-                    Spacer()
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 13)
-                    .fill(DiaryPaper99.ink.opacity(0.045)))
-            }
-            if !entry.text.isEmpty {
-                Text(typedText)
-                    .font(DiaryBodyFont102.font(name: entry.fontName, size: 14))
-                    .foregroundColor(DiaryPaper99.ink)
-            }
-            if !entry.placements.isEmpty || !entry.photos.isEmpty {
-                // (109) 打印面照片贴图同坐标复现整张拍立得
-                // （图/胶带/题注）；视频印封面帧＋播放标
-                // （photoStatic，样板口径）。
-                DiaryPlacementCanvas99(placements: entry.placements,
-                                       photos: entry.photos,
-                                       photoStatic: true,
-                                       fontName: entry.fontName,
-                                       animatedDog: false)
-                    .frame(height: 225)
-            } else {
-                HStack(spacing: 6) {
-                    ForEach(entry.stickerNames.prefix(5), id: \.self) { name in
-                        if let sticker = DiarySticker99.named(name), let image = sticker.image {
-                            Image(uiImage: image).resizable().scaledToFit().frame(width: 34, height: 34)
+                    .frame(height: 32)
+                    if !entry.title.isEmpty {
+                        Text(entry.title)
+                            .font(.custom(bodySpec110.psName,
+                                          size: bodySpec110.size + 3))
+                            .fontWeight(.bold)
+                            .foregroundColor(DiaryPaper99.ink)
+                            .padding(.top, 24)
+                    }
+                    if let title = entry.songTitle {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 12) {
+                                DiaryCoverView99(raw: entry.songArtwork,
+                                                 size: 48, radius: 12)
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(title)
+                                        .font(DiaryPaper99.song(15))
+                                        .fontWeight(.semibold)
+                                        .foregroundColor(DiaryPaper99.ink)
+                                        .lineLimit(1)
+                                    Text(entry.songArtist ?? "")
+                                        .font(DiaryPaper99.song(13))
+                                        .foregroundColor(DiaryPaper99.dim)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            if let lyric = entry.lyric, !lyric.isEmpty {
+                                Text(lyric)
+                                    .font(DiaryPaper99.song(12))
+                                    .foregroundColor(DiaryPaper99.dim)
+                                    .lineLimit(1)
+                                    .padding(.leading, 60)
+                            }
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 16)
+                            .fill(DiaryPaper99.ink.opacity(0.045)))
+                        .padding(.top, entry.title.isEmpty ? 24 : 16)
+                    }
+                    if !entry.text.isEmpty {
+                        Text(entry.text)
+                            .font(DiaryBodyFont102.bodyFont(name: entry.fontName))
+                            .foregroundColor(DiaryPaper99.ink)
+                            .lineSpacing(32 - (UIFont(
+                                name: bodySpec110.psName,
+                                size: bodySpec110.size)
+                                ?? UIFont.systemFont(ofSize: bodySpec110.size)).lineHeight)
+                            .padding(.top, 32 + bodySpec110.dy - 2)
+                    }
+                    if !entry.tags.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(entry.tags, id: \.self) { tag in
+                                Text("#\(tag)")
+                                    .font(DiaryPaper99.song(13))
+                                    .foregroundColor(DiaryPaper99.tagBlue)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Capsule()
+                                        .fill(DiaryPaper99.tagBlue.opacity(0.10)))
+                            }
+                        }
+                        .padding(.top, 32)
+                    }
+                    Spacer(minLength: 24)
+                    HStack(alignment: .bottom, spacing: 8) {
+                        // 情绪状态不印上纸（定版）：左只留时间。
+                        Text(DiaryEntryCard99.timeText(entry.createdAt)
+                             + (entry.fromDraft ? " · 今日草稿" : ""))
+                            .font(DiaryPaper99.song(11))
+                            .foregroundColor(DiaryPaper99.dim)
+                        Spacer()
+                        signatureZone110
+                    }
+                    // 纸面页脚（定版）：左下「来自 Virelai」
+                    // ＋ Nº 真序号；右下组自上而下 = Virelai
+                    // 署名 → 印章风二维码 → 扫码小字＋短链。
+                    Divider().overlay(DiaryPaper99.dim.opacity(0.35))
+                        .padding(.top, 10)
+                    HStack(alignment: .bottom, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("来自 Virelai")
+                                .font(DiaryPaper99.song(11))
+                                .tracking(2.4)
+                                .foregroundColor(DiaryPaper99.dim)
+                            Text(String(format: "Nº %04d",
+                                        DiaryStore99.shared.serialNumber(
+                                            for: entry.id)))
+                                .font(DiaryPaper99.song(9))
+                                .foregroundColor(DiaryPaper99.dim.opacity(0.7))
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 4) {
+                            HStack(spacing: 5) {
+                                Image("AppIconMark110")
+                                    .resizable().scaledToFit()
+                                    .frame(width: 14, height: 14)
+                                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                                Text("Virelai")
+                                    .font(DiaryPaper99.song(13))
+                                    .fontWeight(.semibold)
+                                    .tracking(1.8)
+                            }
+                            .foregroundColor(DiaryPaper99.ink)
+                            if entry.scanAllowed,
+                               let qr = DiaryQRCode102.image(
+                                   for: DiaryQRCode102.shortURL(for: entry.id),
+                                   ink: diaryInkUIColor102) {
+                                Image(uiImage: qr)
+                                    .resizable().interpolation(.none)
+                                    .frame(width: 64, height: 64)
+                                    .padding(6)
+                                    .background(DiaryPaper99.paper)
+                                    .overlay(Rectangle()
+                                        .stroke(DiaryPaper99.ink, lineWidth: 1.6))
+                                    .padding(2.5)
+                                    .overlay(Rectangle()
+                                        .stroke(DiaryPaper99.ink.opacity(0.6),
+                                                lineWidth: 0.8))
+                                    .overlay(alignment: .top) {
+                                        // 印章顶边音符签（样板口径）。
+                                        Image(systemName: "music.note")
+                                            .font(.system(size: 8, weight: .bold))
+                                            .foregroundColor(DiaryPaper99.paper)
+                                            .frame(width: 16, height: 12)
+                                            .background(Rectangle()
+                                                .fill(DiaryPaper99.ink))
+                                            .offset(y: -6)
+                                    }
+                                Text("扫码打开这一页 · 留下你的评论")
+                                    .font(DiaryPaper99.song(8.5))
+                                    .foregroundColor(DiaryPaper99.dim)
+                                Text(DiaryQRCode102.shortLink(for: entry.id))
+                                    .font(DiaryPaper99.song(8.5))
+                                    .foregroundColor(DiaryPaper99.dim)
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(maxWidth: 190, alignment: .trailing)
+                            }
                         }
                     }
                 }
-            }
-            HStack(alignment: .bottom, spacing: 8) {
-                // (102) 情绪状态不印上纸：时间行只留时间
-                // （＋今日草稿标），心情只在完成态按键里看。
-                Text(DiaryEntryCard99.timeText(entry.createdAt)
-                     + (entry.fromDraft ? " · 今日草稿" : ""))
-                    .font(.system(size: 11)).foregroundColor(DiaryPaper99.dim)
-                Spacer()
-                // 签名落款（双通道）：字体签名通道优先按
-                // 所选字体渲染；手写通道用美化笔迹图。
-                // 签名区只剩签名本体（品牌印记在页脚）。
-                if showSignature {
-                    if fontSig102.channel == "font", fontSig102.hasFontSignature {
-                        Text(fontSig102.text)
-                            .font(.custom(fontSig102.fontName, size: 24))
-                            .foregroundColor(DiaryPaper99.ink)
-                    } else if let signature = sigStore.beautifiedImage {
-                        Image(uiImage: signature)
-                            .resizable().scaledToFit()
-                            .frame(height: 36)
-                            .scaleEffect(showSignature ? 1 : 0.4)
-                            .opacity(showSignature ? 1 : 0)
-                            .animation(.spring(response: 0.46, dampingFraction: 0.72),
-                                       value: showSignature)
-                    }
+                .padding(.horizontal, 24)
+                .padding(.top, 32)
+                .padding(.bottom, 20)
+                // 贴纸/照片场：与书页同一 ZStack 顶原点、
+                // 同一场高契约（#39 跨面一致）；(110) 删
+                // 旧 (101) 兜底贴纸行（#61）。
+                if !entry.placements.isEmpty || !entry.photos.isEmpty {
+                    DiaryPlacementCanvas99(placements: entry.placements,
+                                           photos: entry.photos,
+                                           photoStatic: true,
+                                           fontName: entry.fontName,
+                                           animatedDog: false)
                 }
             }
-            // (102) 纸面页脚（定版）：左下「来自 Virelai」
-            // ＋弱化序号；右下角组自上而下 = Virelai 署名
-            // → 印章印刷风二维码 → 扫码小字 + 短链，两角
-            // 成页脚线。二维码仅 scanAllowed 时印。
-            Divider().overlay(DiaryPaper99.dim.opacity(0.35))
-            HStack(alignment: .bottom, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("来自 Virelai")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(DiaryPaper99.dim)
-                    Text(DiaryQRCode102.serial(for: entry.id))
-                        .font(.system(size: 9))
-                        .foregroundColor(DiaryPaper99.dim.opacity(0.7))
+            .frame(width: cardWidth,
+                   minHeight: fieldH + 210,
+                   alignment: .topLeading)
+            .background(DiaryPaper99.paper)
+    }
+
+    /// 签名落款（双通道，显形进度由打印状态机驱动）：
+    /// 字体通道 46pt、倾 −4°、横扫遮罩；手写通道笔划
+    /// 回放（DiarySignatureRender101 fraction）。
+    @ViewBuilder
+    private var signatureZone110: some View {
+        if fontSig102.channel == "font", fontSig102.hasFontSignature {
+            Text(fontSig102.text)
+                .font(.custom(fontSig102.fontName, size: 46))
+                .foregroundColor(DiaryPaper99.ink)
+                .rotationEffect(.degrees(-4))
+                .mask(alignment: .leading) {
+                    Rectangle()
+                        .scaleEffect(x: max(0.001, signatureFraction),
+                                     y: 1, anchor: .leading)
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 3) {
-                    HStack(spacing: 3) {
-                        Image(systemName: "music.note").font(.system(size: 9))
-                        Text("Virelai").font(.system(size: 10.5, weight: .bold))
-                    }
-                    .foregroundColor(DiaryPaper99.ink)
-                    if entry.scanAllowed,
-                       let qr = DiaryQRCode102.image(
-                           for: DiaryQRCode102.shortURL(for: entry.id),
-                           ink: diaryInkUIColor102) {
-                        Image(uiImage: qr)
-                            .resizable().interpolation(.none)
-                            .frame(width: 52, height: 52)
-                            .padding(3)
-                            .overlay(RoundedRectangle(cornerRadius: 4)
-                                .stroke(DiaryPaper99.ink, lineWidth: 1.1))
-                            .padding(2)
-                            .overlay(RoundedRectangle(cornerRadius: 6)
-                                .stroke(DiaryPaper99.ink.opacity(0.55), lineWidth: 0.7))
-                        Text("扫码打开这一页 · 留下你的评论")
-                            .font(.system(size: 8.5)).foregroundColor(DiaryPaper99.dim)
-                        Text(DiaryQRCode102.shortLink(for: entry.id))
-                            .font(.system(size: 8.5)).foregroundColor(DiaryPaper99.dim)
-                    }
-                }
-            }
+        } else if sigStore.hasSignature {
+            let width = min(170, 54 * CGFloat(sigStore.aspect))
+            DiarySignatureRender101(strokes: sigStore.strokes,
+                                    fraction: signatureFraction)
+                .frame(width: width, height: width / CGFloat(sigStore.aspect))
         }
-        // (108) 打印纸面照样板 PrintSheet：px-6 pt-8
-        // pb-5 等比缩印取 20/26/16、底 = --paper。
-        .padding(.horizontal, 20)
-        .padding(.top, 26)
-        .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DiaryPaper99.paper)
     }
 }
 
 struct DiaryShareView99: View {
     let entry: DiaryEntry99
     @Environment(\.dismiss) private var dismiss
-    /// (102) 第 2 项：针式行扫打印状态——typedCount 按行
-    /// 推进；printRun 递增触发「再打印一份」。
-    @State private var typedCount = 0
+    /// (110) G #33：针式行扫状态机——printProgress110
+    /// 全程进度（行机按估算行数推进，遮罩按实高比例换
+    /// 算行带）、paperKick 回程纸顿、jitter 打印微震。
+    @State private var printProgress110: Double = 0
+    @State private var signatureFraction: Double = 0
     @State private var printDone = false
     @State private var printRun = 0
     @State private var showActivity = false
     @State private var shareItems: [Any] = []
-    /// 打印完成后的纸面拖动（跟手倾斜、上滑收进日记本）。
     @State private var paperOffset: CGSize = .zero
     @State private var paperTilt: Double = 0
+    @State private var paperKick110: CGFloat = 0
+    @State private var jitter110: CGFloat = 0
+    @State private var paperZoomed110 = false
+    @State private var startedSong110 = false
+    @ObservedObject private var engine = PlaybackEngine.shared
 
-    private var printProgress: CGFloat {
-        entry.text.isEmpty ? 1
-            : min(1, CGFloat(typedCount) / CGFloat(entry.text.count))
+    /// 打印卡宽（屏上与出图同宽，#41）。
+    private static let cardWidth110: CGFloat = 330
+
+    /// 卡高估算（行数机用）：场高＋页脚/底行区 210＋正
+    /// 文行数×32（每行约 16 字）＋标题/歌曲卡区。
+    private var cardHeight110: CGFloat {
+        let fieldH = DiaryPlacementCanvas99.fieldHeight(
+            forWidth: Self.cardWidth110)
+        let bodyLines = entry.text.isEmpty ? 0
+            : Int(ceil(Double(entry.text.count) / 16.0))
+        var h = fieldH + 210 + CGFloat(bodyLines) * 32
+        if entry.songTitle != nil { h += 96 }
+        if !entry.title.isEmpty { h += 52 }
+        return h
+    }
+
+    private var rows110: Int {
+        max(1, Int(ceil(cardHeight110 / 32)))
+    }
+
+    private var revealFraction110: CGFloat {
+        CGFloat(printProgress110)
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 22) {
-                // 打印机：机身＋出纸口，纸自口中按行吐出
-                // (108) 机身照样板 PrintOverlay：渐变
-                // #4a4238→#332d26、出纸口 #100d0a。
-                VStack(spacing: 0) {
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(LinearGradient(
-                            colors: [Color(red: 0.290, green: 0.259, blue: 0.220),
-                                     Color(red: 0.200, green: 0.176, blue: 0.149)],
-                            startPoint: .top, endPoint: .bottom))
-                        .frame(width: 240, height: 64)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(Color(red: 0.063, green: 0.051, blue: 0.039))
-                                .frame(width: 200, height: 6)
-                                .offset(y: 22))
-                    DiaryShareCard99(entry: entry, typedCount: typedCount,
-                                     showSignature: printDone)
-                        .frame(width: 300)
-                        // 点阵罩：打印中字迹带点阵纹、随完成
-                        // 进度淡出变清晰（针式成形感）。
-                        .overlay(DiaryDotMatrixOverlay102(
-                            fade: 1 - printProgress))
-                        .clipShape(Rectangle())
-                        // 出纸遮罩按卡面实际高度的比例揭开
-                        // （(102) 卡面含页脚变高，旧 300 定高
-                        // 遮罩会把页脚永远盖住，改比例缩放）。
-                        .mask(Rectangle().scaleEffect(
-                            x: 1, y: max(0.001, printProgress), anchor: .top))
-                        .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
-                        .offset(paperOffset)
-                        .rotationEffect(.degrees(paperTilt))
-                        .gesture(printDone ? paperDrag102 : nil)
-                }
-                .padding(.top, 26)
-                if printDone {
-                    // (102) 打印完成底部动作栏（定版）：分享
-                    // （系统分享窗口）/ 保存图片 / 保存 PDF /
-                    // 再打印一份 / 完成。(108) 钮式照样板
-                    // PrintOverlay 动作栏：分享 = accent pill
-                    // 白字、其余白 25% 描边 pill 白字、宋体 14。
-                    HStack(alignment: .center, spacing: 6) {
-                        actionButton102("分享", "square.and.arrow.up", primary: true) { shareImage102() }
-                        actionButton102("保存图片", "photo") { saveImage102() }
-                        actionButton102("保存 PDF", "doc.richtext") { sharePDF102() }
-                        actionButton102("再打印", "printer") { printRun += 1 }
-                        actionButton102("完成", "checkmark") { dismiss() }
+        ZStack {
+            // (108) 打印覆层底 #17140f。
+            Color(red: 0.090, green: 0.078, blue: 0.059)
+                .ignoresSafeArea()
+            VStack(spacing: 0) {
+                overlayHeader110
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        // 打印机机身＋出纸口（样板定版渐变）。
+                        RoundedRectangle(cornerRadius: 14)
+                            .fill(LinearGradient(
+                                colors: [Color(red: 0.290, green: 0.259, blue: 0.220),
+                                         Color(red: 0.200, green: 0.176, blue: 0.149)],
+                                startPoint: .top, endPoint: .bottom))
+                            .frame(width: 240, height: 64)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(Color(red: 0.063, green: 0.051, blue: 0.039))
+                                    .frame(width: 200, height: 6)
+                                    .offset(y: 22))
+                            .zIndex(2)
+                        DiaryShareCard99(entry: entry,
+                                         signatureFraction: signatureFraction,
+                                         cardWidth: Self.cardWidth110)
+                            .frame(width: Self.cardWidth110)
+                            .overlay(DiaryDotMatrixOverlay102(
+                                fade: 1 - Double(revealFraction110)))
+                            .mask(needleMask110)
+                            .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+                            .offset(x: paperOffset.width + jitter110,
+                                    y: paperOffset.height + paperKick110)
+                            .rotationEffect(.degrees(paperTilt))
+                            .scaleEffect(paperZoomed110 ? 1.14 : 1)
+                            .animation(.spring(response: 0.42, dampingFraction: 0.82),
+                                       value: paperZoomed110)
+                            .gesture(printDone ? paperDrag110 : nil)
+                            .onTapGesture {
+                                if printDone { paperZoomed110.toggle() }
+                            }
+                            .padding(.top, -6)
                     }
-                    .padding(.horizontal, 10)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 18)
+                }
+                if printDone {
+                    completionBar110
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else {
                     Text("正在打印这一页…")
                         .font(DiaryPaper99.song(15))
                         .foregroundColor(DiaryPaper99.panelText)
+                        .padding(.vertical, 14)
+                }
+            }
+        }
+        .colorScheme(.dark)
+        .task(id: printRun) {
+            Breadcrumbs.log("p110 diary print run=\(printRun) rows=\(rows110)")
+            await runPrint110()
+        }
+        .onAppear {
+            // (110) H：打印开始前先上行（扫码开关开时；
+            // KV 未通静默跳过，不挡打印）。
+            if entry.scanAllowed { DiaryVisitorUpload110.upload(entry) }
+        }
+        .onDisappear {
+            // 打印中途离开：停掉本包起播的歌（不扰用户原
+            // 队列里本就在播的歌——startedSong110 标记）。
+            if startedSong110, engine.isPlaying { engine.pause() }
+        }
+        .sheet(isPresented: $showActivity) {
+            if !shareItems.isEmpty {
+                DiaryActivityView99(items: shareItems)
+            }
+        }
+    }
+
+    /// (110) G #36：覆层头——状态宋体 15＋歌曲行＋两枚
+    /// 40px white/10 圆钮（音乐开关/关闭），代旧系统导
+    /// 航栏「导出」＋蓝色关闭。
+    private var overlayHeader110: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(printDone ? "打印完成" : "正在打印…")
+                    .font(DiaryPaper99.song(15))
+                    .foregroundColor(DiaryPaper99.panelText)
+                if let title = entry.songTitle {
+                    HStack(spacing: 7) {
+                        DiaryCoverView99(raw: entry.songArtwork, size: 22, radius: 6)
+                        Text(title)
+                            .font(DiaryPaper99.song(12))
+                            .foregroundColor(DiaryPaper99.panelDim)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            Spacer()
+            if entry.songId != nil {
+                Button {
+                    engine.togglePlayPause()
+                } label: {
+                    Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 14))
+                        .foregroundColor(DiaryPaper99.panelText)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Color.white.opacity(0.10)))
+                }
+                .accessibilityLabel(engine.isPlaying ? "暂停歌曲" : "播放歌曲")
+            }
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(DiaryPaper99.panelText)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Color.white.opacity(0.10)))
+            }
+            .accessibilityLabel("关闭")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+    }
+
+    /// (110) G #37/#38：完成栏两行钉底——行一四钮一排
+    /// 胶囊横字全显（分享 accent 实心/保存图片/保存
+    /// PDF/完成 白 25% 描边，宋体 14，入场错峰升起）；
+    /// 行二文字钮（状态·<心情> 可切换、再打印一份）。
+    private var completionBar110: some View {
+        VStack(spacing: 9) {
+            HStack(spacing: 6) {
+                completionCapsule110("分享", primary: true, delay: 0) {
+                    shareImage102()
+                }
+                completionCapsule110("保存图片", primary: false, delay: 0.05) {
+                    saveImage102()
+                }
+                completionCapsule110("保存 PDF", primary: false, delay: 0.10) {
+                    sharePDF102()
+                }
+                completionCapsule110("完成", primary: false, delay: 0.15) {
+                    dismiss()
+                }
+            }
+            HStack(spacing: 18) {
+                Menu {
+                    ForEach([nil as String?] + DiaryStore99.moods.map { $0 as String? },
+                            id: \.self) { mood in
+                        Button(mood ?? "未设置") {
+                            var updated = entry
+                            updated.mood = mood
+                            DiaryStore99.shared.updateEntry(updated)
+                        }
+                    }
+                } label: {
+                    Text("状态 · \(entry.mood ?? "未设置")")
+                        .font(DiaryPaper99.song(13))
+                        .foregroundColor(.white.opacity(0.75))
+                }
+                Button {
+                    printRun += 1
+                } label: {
+                    Text("再打印一份")
+                        .font(DiaryPaper99.song(13))
+                        .foregroundColor(.white.opacity(0.75))
                 }
                 Spacer()
             }
-            .frame(maxWidth: .infinity)
-            // (108) 打印覆层底照样板 PrintOverlay：
-            // #17140f（bg-[#17140f]/97 的原生等效）。
-            .background(Color(red: 0.090, green: 0.078, blue: 0.059))
-            .colorScheme(.dark)
-            .navigationTitle("导出")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }
-                }
-            }
-            .task(id: printRun) {
-                Breadcrumbs.log("p102 diary export run=\(printRun)")
-                await runPrint102()
-            }
-            .sheet(isPresented: $showActivity) {
-                if !shareItems.isEmpty {
-                    DiaryActivityView99(items: shareItems)
-                }
-            }
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
     }
 
-    private func actionButton102(_ title: String, _ symbol: String,
-                                 primary: Bool = false,
-                                 action: @escaping () -> Void) -> some View {
+    private func completionCapsule110(_ title: String, primary: Bool,
+                                      delay: Double,
+                                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 13))
-                Text(title).font(DiaryPaper99.song(14))
+            Text(title)
+                .font(DiaryPaper99.song(14))
+                .fixedSize()
+                .foregroundColor(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Capsule().fill(primary
+                    ? DiaryPaper99.accent : Color.clear))
+                .overlay(Capsule().stroke(primary
+                    ? Color.clear : Color.white.opacity(0.25), lineWidth: 1))
+        }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .animation(.spring(response: 0.45, dampingFraction: 0.82)
+            .delay(delay), value: printDone)
+    }
+
+    /// 针式遮罩：已印行全显＋当前行横扫带（点列 26 步
+    /// 量化、smoothstep 在行时前 70% 走完）＋未印行全
+    /// 隐。行带按卡实高比例换算（估算行数只驱动时序，
+    /// 遮罩永不截断卡尾）。
+    private var needleMask110: some View {
+        GeometryReader { geo in
+            let rows = Double(rows110)
+            let rowFloat = printProgress110 * rows
+            let solidRows = floor(rowFloat)
+            let sweepRaw = rowFloat - solidRows
+            let sweep = sweepRaw < 0.7
+                ? { let u = sweepRaw / 0.7; return u * u * (3 - 2 * u) }()
+                : 1.0
+            let bandH = geo.size.height / CGFloat(rows)
+            VStack(spacing: 0) {
+                Rectangle()
+                    .frame(height: bandH * CGFloat(solidRows))
+                Rectangle()
+                    .scaleEffect(x: max(0.001, floor(sweep * 26) / 26),
+                                 y: 1, anchor: .leading)
+                    .frame(height: bandH)
+                Spacer(minLength: 0)
             }
-            .foregroundColor(.white)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Capsule().fill(primary
-                ? DiaryPaper99.accent : Color.clear))
-            .overlay(Capsule().stroke(primary
-                ? Color.clear : Color.white.opacity(0.25), lineWidth: 1))
         }
     }
 
-    /// 纸面拖动：跟手平移＋按横移倾斜，松手弹簧回位；
-    /// 上滑过阈值 = 收进日记本（关导出页）。
-    private var paperDrag102: some Gesture {
+    /// (110) G #40：完成纸拖动——倾斜 0.045×dx 钳 ±7°、
+    /// 上滑 dy<−90 收进日记本（关页）、松手弹簧回位。
+    private var paperDrag110: some Gesture {
         DragGesture()
             .onChanged { value in
                 paperOffset = value.translation
-                paperTilt = Double(value.translation.width) / 42
+                paperTilt = min(7, max(-7, Double(value.translation.width) * 0.045))
             }
             .onEnded { value in
-                if value.translation.height < -110 {
+                if value.translation.height < -90 {
                     dismiss()
                 } else {
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
@@ -2904,86 +3061,114 @@ struct DiaryShareView99: View {
             }
     }
 
-    /// (102) 针式行扫：打印头逐行横扫显形、纸张逐行步进
-    /// 带顿挫，一页约 15 秒。行 = 卡面经验行容 17 字
-    /// （300 宽、14pt）；行末字车回程顿挫并入行间隔。
-    /// 打印全程播这一篇的歌（定版不用针式声）：仅当引擎
-    /// 当前曲正是本篇的歌且暂停时才续播，绝不切歌抢播。
+    /// (110) G #33/#34/#35：针式打印状态机——逐行横扫
+    /// （0.7 行时平滑步进）＋点列量化＋行末字车回程纸
+    /// 顿 −3.5＋全程微震；全程播该篇的歌（从头播、完
+    /// 成暂停）；行扫毕走签名显形（手写回放/字体横扫
+    /// 1.4s）后落定。行时 = clamp(15000/行数, 700, 1100)ms。
     @MainActor
-    private func runPrint102() async {
-        typedCount = 0
+    private func runPrint110() async {
+        printProgress110 = 0
+        signatureFraction = 0
         printDone = false
         paperOffset = .zero
         paperTilt = 0
-        if let songId = entry.songId {
-            let engine = PlaybackEngine.shared
-            if engine.currentTrack?.id == songId, !engine.isPlaying {
-                engine.play()
-                Breadcrumbs.log("p102 diary print song resume")
-            } else {
-                Breadcrumbs.log("p102 diary print song skip")
+        paperZoomed110 = false
+        startEntrySong110()
+        let rows = rows110
+        let rowMs = min(1100, max(700, 15000 / max(rows, 1)))
+        Breadcrumbs.log("p110 diary print rows=\(rows) rowMs=\(rowMs)")
+        let jitterTask = Task { @MainActor in
+            while !Task.isCancelled {
+                jitter110 = CGFloat.random(in: -0.6...0.6)
+                try? await Task.sleep(nanoseconds: 90_000_000)
             }
         }
-        let lines = Self.lineChunks102(of: entry.text)
-        let totalChars = entry.text.count
-        Breadcrumbs.log("p102 diary print linesweep lines=\(lines.count) chars=\(totalChars)")
-        if lines.isEmpty {
-            // 无正文时仍按版面行数走完（封面卡/贴纸/页脚）。
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            if Task.isCancelled { return }
-            printDone = true
-            return
+        for row in 0..<rows {
+            // 行内推进：12 步线性推进本行（横扫 smoothstep
+            // 与 26 步量化在遮罩侧换算），步间即行时/12。
+            let steps = 12
+            for step in 1...steps {
+                printProgress110 = (Double(row) + Double(step) / Double(steps))
+                    / Double(rows)
+                try? await Task.sleep(nanoseconds: UInt64(rowMs) * 1_000_000 / UInt64(steps))
+                if Task.isCancelled { jitterTask.cancel(); return }
+            }
+            // 字车回程：纸顿 −3.5pt 后落回。
+            withAnimation(.easeOut(duration: 0.09)) { paperKick110 = -3.5 }
+            try? await Task.sleep(nanoseconds: 90_000_000)
+            withAnimation(.easeIn(duration: 0.09)) { paperKick110 = 0 }
+            if Task.isCancelled { jitterTask.cancel(); return }
         }
-        let perLine = min(1400, max(240, 15000 / lines.count))
-        var consumed = 0
-        for chunk in lines {
-            consumed += chunk
-            typedCount = min(totalChars, consumed)
-            let jitter = Double.random(in: 0.85...1.15)
-            try? await Task.sleep(
-                nanoseconds: UInt64(Double(perLine) * jitter * 1_000_000))
+        printProgress110 = 1
+        jitterTask.cancel()
+        jitter110 = 0
+        // 签名显形 1.4s（手写笔划回放/字体横扫同曲线）。
+        let sigSteps = 14
+        for step in 1...sigSteps {
+            signatureFraction = Double(step) / Double(sigSteps)
+            try? await Task.sleep(nanoseconds: 100_000_000)
             if Task.isCancelled { return }
         }
-        typedCount = totalChars
+        signatureFraction = 1
+        if startedSong110, engine.isPlaying { engine.pause() }
         withAnimation(.spring(response: 0.46, dampingFraction: 0.8)) {
             printDone = true
         }
-        Breadcrumbs.log("p102 diary print done")
+        Breadcrumbs.log("p110 diary print done")
     }
 
-    /// 按显式换行分段、每段按行容切行，返回每行字数
-    /// （换行符不计入 typedCount 消费，最后由总量兜齐）。
-    private static func lineChunks102(of text: String) -> [Int] {
-        var chunks: [Int] = []
-        for segment in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            var rest = segment.count
-            if rest == 0 { chunks.append(0); continue }
-            while rest > 0 {
-                let take = min(17, rest)
-                chunks.append(take)
-                rest -= take
+    /// (110) G #34：打印起播该篇的歌——已是当前曲则续
+    /// 播；否则按 id 前缀推来源组单曲队列从头播（样板
+    /// 口径优先于旧「绝不切歌」自限，落痕可判）。
+    private func startEntrySong110() {
+        guard let songId = entry.songId else { return }
+        if engine.currentTrack?.id == songId {
+            if !engine.isPlaying {
+                engine.play()
+                startedSong110 = true
+                Breadcrumbs.log("p110 print song resume id=\(songId)")
             }
+            return
         }
-        return chunks
+        let source: AudioSourceType
+        if songId.hasPrefix("qq_") { source = .qq }
+        else if songId.hasPrefix("kg_") { source = .kugou }
+        else if songId.hasPrefix("local_") { source = .local }
+        else { source = .netease }
+        let track = FoliaTrack(
+            id: songId, sourceType: source,
+            title: entry.songTitle ?? "", artist: entry.songArtist ?? "",
+            album: "", duration: 0,
+            artworkURL: entry.songArtwork.flatMap { URL(string: $0) })
+        QueueManager.shared.setQueue([track], startingAt: 0,
+                                     source: "diary-print")
+        startedSong110 = true
+        Breadcrumbs.log("p110 print song play id=\(songId) src=\(source.rawValue)")
     }
 
     @MainActor
     private func renderedCardImage102() -> UIImage? {
+        // (110) G #41：出图与屏上同宽同版（330）。
         let renderer = ImageRenderer(content: DiaryShareCard99(
-            entry: entry, typedCount: .max, showSignature: true).frame(width: 340))
+            entry: entry, signatureFraction: 1,
+            cardWidth: Self.cardWidth110).frame(width: Self.cardWidth110))
         renderer.scale = 3
         return renderer.uiImage
     }
 
-    /// 分享：只一个入口，调起系统分享窗口（定版）。
+    /// 分享：只一个入口，调起系统分享窗口（定版）；
+    /// (110) G #42 携带短链文本作兜底项。
     private func shareImage102() {
+        if entry.scanAllowed { DiaryVisitorUpload110.upload(entry) }
         if let image = renderedCardImage102() {
-            shareItems = [image]
+            shareItems = [image, DiaryQRCode102.shortURL(for: entry.id)]
             showActivity = true
         }
     }
 
     private func saveImage102() {
+        if entry.scanAllowed { DiaryVisitorUpload110.upload(entry) }
         guard let image = renderedCardImage102() else { return }
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
@@ -3059,17 +3244,21 @@ private struct DiaryPageCurl101: ViewModifier {
     let width: CGFloat
     func body(content: Content) -> some View {
         let t = max(-1, min(1, offset / max(width, 1)))
+        // (110) G #60：卷角加深到 38°＋透视加强，跟手卷
+        // 页感向样板靠拢；单叶独立卷曲（样板为单页叶绕
+        // 脊旋转）SwiftUI 无原生页卷原语，本实现仍为整
+        // 幅绕脊近似——残余差距记 report-110 待真机裁。
         content
             .rotation3DEffect(
-                .degrees(Double(-t * 16)),
+                .degrees(Double(-t * 38)),
                 axis: (x: 0, y: 1, z: 0),
                 anchor: t < 0 ? .leading : .trailing,
-                perspective: 0.55)
+                perspective: 0.7)
             .offset(x: offset * 0.22)
             .overlay(
                 LinearGradient(
-                    colors: [.black.opacity(0.20 * abs(Double(t))), .clear,
-                             .black.opacity(0.10 * abs(Double(t)))],
+                    colors: [.black.opacity(0.26 * abs(Double(t))), .clear,
+                             .black.opacity(0.14 * abs(Double(t)))],
                     startPoint: .leading, endPoint: .trailing)
                     .allowsHitTesting(false))
     }
@@ -3102,9 +3291,6 @@ struct DiaryPlacementCanvas99: View {
     var onPhotoCaption: ((String, String) -> Void)? = nil
     /// (110) G #13：选中物手柄回调（⤢ 缩放/↻ 旋转/✕ 删
     /// 除）——贴纸与照片同构，宿主侧钳制并落盘。
-    var onScale: ((String, Double) -> Void)? = nil
-    var onRotate: ((String, Double) -> Void)? = nil
-    var onDelete: ((String) -> Void)? = nil
     var onPhotoScale: ((String, Double) -> Void)? = nil
     var onPhotoRotate: ((String, Double) -> Void)? = nil
     var onPhotoDelete: ((String) -> Void)? = nil
@@ -3115,6 +3301,9 @@ struct DiaryPlacementCanvas99: View {
     var selectedName: String? = nil
     var onMove: ((String, Double, Double) -> Void)? = nil
     var onSelect: ((String) -> Void)? = nil
+    var onScale: ((String, Double) -> Void)? = nil
+    var onRotate: ((String, Double) -> Void)? = nil
+    var onDelete: ((String) -> Void)? = nil
     @State private var dragStart101: (name: String, fx: Double, fy: Double)?
     @State private var photoDragStart109: (id: String, fx: Double, fy: Double)?
     @State private var scaleStart110: (key: String, scale: Double)?
@@ -3343,13 +3532,20 @@ struct DiaryPlacementCanvas99: View {
 struct DiarySignatureRender101: View {
     let strokes: [[DiarySignaturePoint99]]
     var lineColor: Color = DiaryPaper99.ink
+    /// (110) G #35：笔划回放进度（0–1，按全签名稠密点
+    /// 序截断）——打印签名显形阶段用；默认 1 全显。
+    var fraction: Double = 1
 
     var body: some View {
         Canvas { context, size in
-            for stroke in strokes {
-                let dense = Self.beautified(stroke, size: size)
-                guard dense.count > 1 else { continue }
-                for index in 1..<dense.count {
+            let allDense = strokes.map { Self.beautified($0, size: size) }
+            let totalPoints = allDense.reduce(0) { $0 + $1.count }
+            var budget = Int((Double(totalPoints) * fraction).rounded())
+            for dense in allDense {
+                guard dense.count > 1, budget > 0 else { continue }
+                let upto = min(dense.count, budget + 1)
+                budget -= dense.count
+                for index in 1..<upto {
                     var path = Path()
                     path.move(to: dense[index - 1].point)
                     path.addLine(to: dense[index].point)
@@ -3369,15 +3565,26 @@ struct DiarySignatureRender101: View {
             CGPoint(x: $0.x * size.width, y: $0.y * size.height)
         }
         var times: [Double] = stroke.map(\.t)
-        // 两遍移动平均平滑（权重 1-2-1，端点保持）。
-        for _ in 0..<2 where pts.count > 2 {
-            var next = pts
-            for i in 1..<(pts.count - 1) {
-                next[i] = CGPoint(
-                    x: (pts[i - 1].x + 2 * pts[i].x + pts[i + 1].x) / 4,
-                    y: (pts[i - 1].y + 2 * pts[i].y + pts[i + 1].y) / 4)
+        // (110) G #52：平滑改样板 Chaikin 切角 ×3（代旧
+        // 两遍移动平均）——每轮每段插入 1/4、3/4 点，时
+        // 标同步插值，端点保持。
+        for _ in 0..<3 where pts.count > 2 {
+            var next: [CGPoint] = [pts[0]]
+            var nextT: [Double] = [times[0]]
+            for i in 1..<pts.count {
+                let a = pts[i - 1], b = pts[i]
+                let ta = times[i - 1], tb = times[i]
+                next.append(CGPoint(x: a.x * 0.75 + b.x * 0.25,
+                                    y: a.y * 0.75 + b.y * 0.25))
+                nextT.append(ta * 0.75 + tb * 0.25)
+                next.append(CGPoint(x: a.x * 0.25 + b.x * 0.75,
+                                    y: a.y * 0.25 + b.y * 0.75))
+                nextT.append(ta * 0.25 + tb * 0.75)
             }
+            next.append(pts[pts.count - 1])
+            nextT.append(times[times.count - 1])
             pts = next
+            times = nextT
         }
         // 二次曲线中点法重采样：每段采样 6 步。
         var dense: [(CGPoint, Double)] = [(pts[0], times[0])]
@@ -3404,7 +3611,9 @@ struct DiarySignatureRender101: View {
             current = end
             currentT = endT
         }
-        // 线宽：速度越快越细，两端 12% 收尖。
+        // (110) G #52：线宽改样板公式 clamp(6.4 − speed
+        // ×16, 1.5, 5.8)、基准 3.4（首点/零速），两端
+        // 12% 收尖保留。speed = pt/ms（与样板同量纲）。
         let total = dense.count
         return dense.enumerated().map { index, item in
             var width: CGFloat = 3.4
@@ -3413,7 +3622,7 @@ struct DiarySignatureRender101: View {
                 let dist = hypot(item.0.x - prev.0.x, item.0.y - prev.0.y)
                 let dt = max(item.1 - prev.1, 1)
                 let speed = dist / CGFloat(dt) // pt/ms
-                width = min(4.6, max(1.1, 4.6 - speed * 2.4))
+                width = min(5.8, max(1.5, 6.4 - speed * 16))
             }
             let edge = min(1, Double(min(index, total - 1 - index)) / max(1, Double(total) * 0.12))
             let taper = 0.25 + 0.75 * edge
@@ -3439,9 +3648,9 @@ struct DiarySignaturePad99: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 14) {
-                Text("在下面写下你的签名，系统会自动美化笔迹，打印日记时落在末尾。")
-                    .font(.system(size: 12.5)).foregroundColor(DiaryPaper99.dim)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // (110) G #53：删说明文字（样板签名板无说明
+                // 行）；钮色钉纸面口径（取消＝dim、完成＝
+                // accent、清除＝accent 红系同族深红）。
                 Picker("签名方式", selection: $channelTab102) {
                     Text("手写签名").tag("hand")
                     Text("打字签名").tag("font")
@@ -3508,10 +3717,11 @@ struct DiarySignaturePad99: View {
                         strokes = []
                         if sigStore.hasSignature { sigStore.clear() }
                     }
-                    .foregroundColor(.red)
+                    .foregroundColor(DiaryPaper99.accent)
                     Spacer()
                     Button("完成") { save() }
                         .fontWeight(.semibold)
+                        .foregroundColor(DiaryPaper99.accent)
                         .disabled(strokes.isEmpty)
                 }
                 .font(.system(size: 14.5))
@@ -3528,6 +3738,7 @@ struct DiarySignaturePad99: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("取消") { dismiss() }
+                        .foregroundColor(DiaryPaper99.dim)
                 }
             }
         }
@@ -3562,8 +3773,7 @@ struct DiarySignaturePad99: View {
     /// 即落款形态；完成即把落款通道切到 font。
     private var fontSignatureTab102: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("手指写不方便时，打字也能生成你的签名，打印时按所选字体逐字显形。")
-                .font(.system(size: 12.5)).foregroundColor(DiaryPaper99.dim)
+            // (110) G #53：删说明文字（同手写页口径）。
             TextField("输入你的签名", text: $fontSig102.text)
                 .font(.system(size: 17))
                 .padding(.horizontal, 12).padding(.vertical, 10)
@@ -3604,6 +3814,7 @@ struct DiarySignaturePad99: View {
                     dismiss()
                 }
                 .font(.system(size: 14.5, weight: .semibold))
+                .foregroundColor(DiaryPaper99.accent)
                 .disabled(!fontSig102.hasFontSignature)
             }
         }
