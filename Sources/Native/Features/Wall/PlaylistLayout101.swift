@@ -32,15 +32,15 @@ enum PlaylistLayout101 {
     /// 展开档缝宽（样板 .app{--seam} 媒体查询三档；
     /// (106) v9 定版：竖屏 188 / 横屏 252；
     /// (107) 第 7 项：竖屏改窄 132、横屏 252 不变）。
+    /// (110) C：Miller (108) 点名「132 仍太宽，须与主页缝
+    /// 等宽」——改走主页缝宽档单源（SeamState85
+    /// .homeSeamWideWidth110＝120），横竖屏同值（主页缝本
+    /// 身不分朝向）；旧三档分叉退役。缝内排版由母版缝视
+    /// 图按 bounds 宽自适应（成组分布 distributesGroups107
+    /// 随宽收口），台左锚 seamW+8 随本值自动跟随。
     static func seamExpandedWidth(viewWidth: CGFloat,
                                   viewHeight: CGFloat) -> CGFloat {
-        if viewWidth <= 520, viewHeight >= viewWidth {
-            return 132
-        }
-        if viewWidth >= 640 {
-            return 252
-        }
-        return min(330, max(132, viewWidth * 0.48))
+        SeamState85.homeSeamWideWidth110
     }
 
     /// 内容头字号。

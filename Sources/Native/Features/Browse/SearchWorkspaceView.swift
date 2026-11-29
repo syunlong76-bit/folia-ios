@@ -566,8 +566,8 @@ struct SearchWorkspaceView: View {
         .padding(.vertical, 20)
     }
 
-    /// 空 / 错误态：中央标记为 App 6 号图标（(107) 换，88pt，
-    /// 见 SearchEmptyAppIcon107）。
+    /// 空 / 错误态：中央标记为 App 6 号图标原图（(107) 换，
+    /// (110) 改原图本体 AppIconMark110，88pt）。
     /// sticker 为真时（3.7 (24) 新增，搜索无结果专用）在标记上方
     /// 出 cat-02（举手无果）90pt，播一次停末帧；错误态不传。
     private func voidState(text: String, showRetry: Bool, sticker: Bool = false) -> some View {
@@ -577,14 +577,17 @@ struct SearchWorkspaceView: View {
                     .frame(width: 90, height: 90)
             }
             // (107) 第 4 项③：空态中央标记换 App 定版 6 号
-            // 图标本体语言——深靛蓝→紫渐变圆角方＋白色单
-            // 音符字形（与 AppIcon-1024 同规格程序绘制：
-            // appiconset 编译后不能以 UIImage(named:) 可靠
-            // 取图、且原图带黑角，故按同色值/同字形比例绘
-            // 制，见 SearchEmptyAppIcon107）；(104) 的自创
-            // 「音符＋斜杠」标记撤除。尺寸沿用 (104) 的 88。
-            SearchEmptyAppIcon107()
+            // 图标（当时为同规格程序绘制近似）。
+            // (110) C5：Miller (108) 点名「须与 App 图标一
+            // 致」——程序绘制近似退役，改用 AppIcon-1024
+            // 原图本体：同一 PNG 另存普通 imageset
+            // （AppIconMark110，字节与 appiconset 内原图一
+            // 致），圆角按系统图标比例 0.227 裁切。尺寸 88。
+            Image("AppIconMark110")
+                .resizable()
                 .frame(width: 88, height: 88)
+                .clipShape(RoundedRectangle(cornerRadius: 20,
+                                            style: .continuous))
             Text(text)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(ink.opacity(showRetry ? 0.7 : 0.6))
@@ -1348,58 +1351,9 @@ private func searchTrimZero(_ value: Double) -> String {
     return text.hasSuffix(".0") ? String(text.dropLast(2)) : text
 }
 
-// MARK: - (107) 空态标记：App 定版 6 号图标（程序绘制）
+// MARK: - (110) 空态标记
 
-/// App 图标本体同规格绘制：深靛蓝→紫竖渐变圆角方＋白色
-/// 实心单音符。色值与字形比例按 AppIcon-1024 实测：渐变
-/// 顶 (19,3,56) → 底 (80,50,137)；音符包围盒 x 0.34–0.65、
-/// y 0.29–0.72（1024 图实测 352–668 / 300–736）。圆角
-/// 20/88 ≈ 0.227，与系统图标圆角比例一致。
-private struct SearchEmptyAppIcon107: View {
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(LinearGradient(
-                    colors: [Color(red: 19 / 255, green: 3 / 255, blue: 56 / 255),
-                             Color(red: 80 / 255, green: 50 / 255, blue: 137 / 255)],
-                    startPoint: .top, endPoint: .bottom))
-            SearchAppNoteGlyph107()
-                .fill(Color.white)
-        }
-    }
-}
-
-/// 白色实心八分音符（填充字形，与 AppIcon 原图同构图）：
-/// 倾斜椭圆符头＋右侧符干＋顶部向右的符尾横梁。
-private struct SearchAppNoteGlyph107: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width, h = rect.height
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x * w, y: rect.minY + y * h)
-        }
-        var path = Path()
-        // 符头：椭圆绕自身中心倾 -18°。
-        let headCenter = pt(0.425, 0.65)
-        let headRect = CGRect(x: headCenter.x - 0.088 * w,
-                              y: headCenter.y - 0.068 * h,
-                              width: 0.176 * w, height: 0.136 * h)
-        let tilt = CGAffineTransform(translationX: headCenter.x, y: headCenter.y)
-            .rotated(by: -18 * .pi / 180)
-            .translatedBy(x: -headCenter.x, y: -headCenter.y)
-        path.addPath(Path(ellipseIn: headRect).applying(tilt))
-        // 符干：符头右缘直上（x 0.475–0.532）。
-        path.addRect(CGRect(x: rect.minX + 0.475 * w,
-                            y: rect.minY + 0.315 * h,
-                            width: 0.057 * w, height: 0.37 * h))
-        // 符尾横梁：自符干顶向右伸、右端圆角、下缘斜回符干。
-        path.move(to: pt(0.475, 0.292))
-        path.addLine(to: pt(0.612, 0.272))
-        path.addQuadCurve(to: pt(0.655, 0.318),
-                          control: pt(0.655, 0.278))
-        path.addLine(to: pt(0.655, 0.378))
-        path.addQuadCurve(to: pt(0.532, 0.42),
-                          control: pt(0.60, 0.405))
-        path.closeSubpath()
-        return path
-    }
-}
+/// (107) 的程序绘制近似（SearchEmptyAppIcon107 /
+/// SearchAppNoteGlyph107）已于 (110) C5 退役：空态标记
+/// 改用 AppIcon-1024 原图 imageset（AppIconMark110），
+/// 见 voidState。

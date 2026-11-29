@@ -2290,6 +2290,8 @@ final class WallPrototypeViewController: UIViewController,
             // (107) 第 7 项：缝宽定版自证（竖屏 132/横屏 252）。
             if open {
                 Breadcrumbs.log("p107 seam w=\(Int(target))")
+                // (110) C：缝宽与主页缝同源自证（须恒 120）。
+                Breadcrumbs.log("p110 seam w=\(Int(target)) src=home")
             }
         }
         applyCapsuleLayout101()
@@ -2384,13 +2386,20 @@ final class WallPrototypeViewController: UIViewController,
     /// (106) 样式四视图字形（菜单行/钮面共用）：网格/列
     /// 表/拍立得/海报，与 (102) 胶囊同字形源。
     private func styleGlyph106(_ index: Int) -> UIImage? {
+        // (110) C4：样式字形与主页缝排版胶囊同款同色——同
+        // 一 SeamGlyph93 工厂（缝胶囊 capsuleGlyphs 同源），
+        // 且一律模板渲染＋宿主钉 tint（缝胶囊口径：未选
+        // 白 0.62／顶行白／选中白），杜绝字形图自带色或
+        // 系统蓝介入（Miller (108) 第 5 项）。
         let size = PlaylistLayout101.styleMenuGlyph
+        let base: UIImage?
         switch index {
-        case 0: return SeamGlyph93.image(.layoutGrid, pointSize: size)
-        case 1: return SeamGlyph93.image(.layoutList, pointSize: size)
-        case 2: return SeamGlyph93.image(.layoutAlbum, pointSize: size)
-        default: return PosterGlyph102.image(pointSize: size)
+        case 0: base = SeamGlyph93.image(.layoutGrid, pointSize: size)
+        case 1: base = SeamGlyph93.image(.layoutList, pointSize: size)
+        case 2: base = SeamGlyph93.image(.layoutAlbum, pointSize: size)
+        default: base = PosterGlyph102.image(pointSize: size)
         }
+        return base?.withRenderingMode(.alwaysTemplate)
     }
 
     /// 装配：海报层（台之下、墙之上）＋(106) 顶行（左歌
@@ -2478,6 +2487,16 @@ final class WallPrototypeViewController: UIViewController,
         style.addTarget(self, action: #selector(styleButtonTapped106),
                         for: .touchUpInside)
         styleButton106 = style
+        // (110) C3：顶右两钮加载期先藏——内容就绪（种子落
+        // 地）前不许提前单独弹出（Miller (108) 第 4 项）；
+        // 就绪点见 revealTopChrome110（种子装配同帧调用）。
+        // 注意 (107) 列表顶行收起变换也写这两钮的 alpha/
+        // transform：本闸只管就绪前（alpha 0＋禁触），就绪
+        // 后 alpha 交还既有收口（applyListBar107 按进度写）。
+        search.alpha = 0
+        style.alpha = 0
+        search.isUserInteractionEnabled = false
+        style.isUserInteractionEnabled = false
 
         let side = PlaylistLayout101.topButtonSide
         NSLayoutConstraint.activate([
@@ -2641,6 +2660,20 @@ final class WallPrototypeViewController: UIViewController,
         topCountLabel106?.isHidden = gridMounted
     }
 
+    /// (110) C3：内容就绪收口——顶右搜索/样式钮放行显形。
+    /// alpha/transform 不在此写死：交还 (107) 列表顶行收
+    /// 起收口按当前进度结算（applyListBar107），避免与滚
+    /// 动收起态打架。只放行一次。
+    private var topChromeRevealed110 = false
+    private func revealTopChrome110() {
+        guard !topChromeRevealed110 else { return }
+        topChromeRevealed110 = true
+        searchButton102?.isUserInteractionEnabled = true
+        styleButton106?.isUserInteractionEnabled = true
+        applyListBar107(progress: listBarProgress107)
+        Breadcrumbs.log("p110 top chrome ready entries=\(entries.count)")
+    }
+
     /// 样式钮面字形＋菜单高亮＋顶行文字内容收口。
     private func refreshStyleChrome106() {
         let current = posterActive102 ? 3 : playlistLayout91
@@ -2649,6 +2682,10 @@ final class WallPrototypeViewController: UIViewController,
             let selected = i == current
             row.backgroundColor = selected
                 ? UIColor.white.withAlphaComponent(0.13) : .clear
+            // (110) C4：行字形 tint 与字色同钉（与缝胶囊
+            // 未选 0.62/选中全白同语言），不许系统蓝。
+            row.tintColor = selected
+                ? .white : UIColor.white.withAlphaComponent(0.62)
             row.setTitleColor(selected
                 ? .white : UIColor.white.withAlphaComponent(0.6), for: .normal)
             row.titleLabel?.font = .systemFont(
@@ -2824,8 +2861,11 @@ final class WallPrototypeViewController: UIViewController,
         refreshPosterItems102(force: true)
         poster.isHidden = false
         poster.alpha = 0
-        UIView.animate(withDuration: 0.3, delay: 0,
-                       options: [.curveEaseOut]) {
+        // (110) C2：进海报同走系统弹簧口径（与三视图互换同曲线）。
+        UIView.animate(withDuration: 0.45, delay: 0,
+                       usingSpringWithDamping: 0.92,
+                       initialSpringVelocity: 0,
+                       options: [.allowUserInteraction]) {
             poster.alpha = 1
         }
         if let current = PlaybackEngine.shared.currentTrack,
@@ -2840,10 +2880,22 @@ final class WallPrototypeViewController: UIViewController,
     private func deactivatePoster102() {
         guard posterActive102 else { return }
         posterActive102 = false
-        posterView102?.isHidden = true
+        // (110) C2：退海报改弹簧淡出后隐藏（旧同帧硬隐退役）。
+        if let poster = posterView102 {
+            UIView.animate(withDuration: 0.45, delay: 0,
+                           usingSpringWithDamping: 0.92,
+                           initialSpringVelocity: 0,
+                           options: [.allowUserInteraction]) {
+                poster.alpha = 0
+            } completion: { _ in
+                poster.isHidden = true
+                poster.alpha = 1
+            }
+        }
         syncPosterChrome102()
         refreshStyleChrome106()
         Breadcrumbs.log("p102 poster off")
+        Breadcrumbs.log("p110 view switch poster=off spring=0.45/0.92")
     }
 
     /// entries 变更后刷新海报数据（浏览中不打断：海报
@@ -3782,6 +3834,8 @@ final class WallPrototypeViewController: UIViewController,
                     self.nativeTracks = detail.tracks
                     self.allTrackIds = detail.trackIds
                     self.entries = seed
+                    // (110) C3：内容就绪——顶右两钮同帧放行。
+                    self.revealTopChrome110()
                     self.refreshPosterItems102()
                     self.wallLayout.totalEntries = total
                     // 数据变更点（(58)）：条目身份代指递增，实例
@@ -3974,6 +4028,10 @@ final class WallPrototypeViewController: UIViewController,
                         // 贴纸 cat-03，重试入口即贴纸点按
                         // （failureStickerTapped），墙面无文字条。
                         self.loadFailed = true
+                        // (110) C3：加载最终失败也算「就绪落
+                        // 定」——顶右钮放行（空态下仍可搜索/
+                        // 切样式），不许永远藏死。
+                        self.revealTopChrome110()
                         Breadcrumbs.log("wallproto entry-state failed reason=load-failed")
                         self.flushSeedWaiters()
                         self.backdrop?.dismiss()
@@ -7083,9 +7141,40 @@ extension WallPrototypeViewController: UITableViewDataSource, UITableViewDelegat
             syncPlaylistSeamHighlightToMountedView91()
             return
         }
-        collectionView.isHidden = mode != 0
-        magazineTable91?.isHidden = mode != 1
-        shelfView91?.isHidden = mode != 2
+        // (110) C2：视图互换改 iOS 系统弹簧交叉淡入——旧
+        // isHidden 同帧硬切退役（Miller (108)：「切换动画
+        // 不流畅」）。目标视图自 alpha 0 弹簧淡入、旧视图
+        // 同曲线淡出后才隐藏并复原 alpha（挂载判定
+        // syncPlaylistSeamHighlight 按 alpha>0 读，动画收口
+        // 再结算一次）；时长 0.45/damping 0.92 对系统
+        // present/dismiss 弹簧口径，内容布局在验证段已强
+        // 制落地（layoutIfNeeded），淡入期间无布局跳变。
+        let swapViews110: [(UIView?, Int)] = [
+            (collectionView, 0), (magazineTable91, 1), (shelfView91, 2)]
+        let swapTarget110 = swapViews110.first { $0.1 == mode }?.0
+        for (v, m) in swapViews110 {
+            guard let v else { continue }
+            if m == mode {
+                v.isHidden = false
+                v.alpha = 0
+            }
+        }
+        UIView.animate(withDuration: 0.45, delay: 0,
+                       usingSpringWithDamping: 0.92,
+                       initialSpringVelocity: 0,
+                       options: [.allowUserInteraction,
+                                 .beginFromCurrentState]) {
+            swapTarget110?.alpha = 1
+            for (v, m) in swapViews110 where m != mode { v?.alpha = 0 }
+        } completion: { [weak self] _ in
+            for (v, m) in swapViews110 where m != mode {
+                v?.isHidden = true
+                v?.alpha = 1
+            }
+            swapTarget110?.alpha = 1
+            self?.syncPlaylistSeamHighlightToMountedView91()
+        }
+        Breadcrumbs.log("p110 view switch mode=\(mode) spring=0.45/0.92")
         // (99) 第 2 条：互换提交同帧坐标系原子结算（见
         // p99SettleLayoutCommit）。
         p99SettleLayoutCommit("apply")

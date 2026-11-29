@@ -4392,7 +4392,8 @@ extension HomeWallViewController {
     /// (89)B b-seam-narrow：当前档开口宽（书脊 64／窄缝
     /// 120，SeamState85.narrow120 单源）。
     private func seamOpenWidth89() -> CGFloat {
-        SeamState85.narrow120 ? 120 : 64
+        // (110) C：宽档值改走 SeamState85 单源（与歌单缝共用）。
+        SeamState85.narrow120 ? SeamState85.homeSeamWideWidth110 : 64
     }
 
     /// 折叠：开口补间收 0（0.36s），等级落盘（跨面沿用）。

@@ -11,6 +11,14 @@ enum SeamState85 {
         set { UserDefaults.standard.set(newValue, forKey: "folia.seam85.hidden") }
     }
 
+    /// (110) C：主页缝宽档（全内容排版）现行值单源——
+    /// (89)B 定版 120（BRAVAIS_SEAM_HOME_WIDTH）。主页缝
+    /// 开口（HomeWall seamOpenWidth89 宽档）与歌单网格缝
+    /// （PlaylistLayout101.seamExpandedWidth）共用本值，
+    /// 不许再各写字面量（歌单缝曾 188→132 两度自立门户，
+    /// Miller (108) 点名「须与主页缝等宽」即此）。
+    static let homeSeamWideWidth110: CGFloat = 120
+
     /// (89)B b-seam-narrow：首页窄缝 120 档开关（网页
     /// BRAVAIS_SEAM_HOME_WIDTH=120）。true 时主页缝开口
     /// 宽走 120 宽档排版，false 回书脊 64；点缝上「书库」
