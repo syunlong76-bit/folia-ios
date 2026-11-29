@@ -711,9 +711,9 @@ extension DiaryBookRootView99 {
 
     /// 抽屉内容（书根 .sheet 呈出，detents .medium）。
     @ViewBuilder
-    fileprivate func drawerView110(_ drawer: DiaryBookDrawer110,
-                                   spreads: [[Int]],
-                                   units: [Unit104]) -> some View {
+    private func drawerView110(_ drawer: DiaryBookDrawer110,
+                               spreads: [[Int]],
+                               units: [Unit104]) -> some View {
         ZStack {
             DiaryPaper99.sheet.ignoresSafeArea()
             Group {
@@ -2747,9 +2747,8 @@ struct DiaryShareCard99: View {
                                            animatedDog: false)
                 }
             }
-            .frame(width: cardWidth,
-                   minHeight: fieldH + 210,
-                   alignment: .topLeading)
+            .frame(width: cardWidth)
+            .frame(minHeight: fieldH + 210, alignment: .topLeading)
             .background(DiaryPaper99.paper)
     }
 
