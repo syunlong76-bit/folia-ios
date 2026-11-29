@@ -330,6 +330,11 @@ final class WallPrototypeViewController: UIViewController,
     private var styleMenuRows106: [UIButton] = []
     private var styleMenuDismiss106: UIControl?
     private var styleMenuOpen106 = false
+    /// (107) 第 1 项：列表顶行随滚动收起进度（0＝全显、
+    /// 1＝全隐），纯由杂志表 contentOffset 驱动（随动）；
+    /// 切版式/进海报时复位全显。hidden 态仅作落痕去重。
+    private var listBarProgress107: CGFloat = 0
+    private var listBarHidden107 = false
     /// (106) 缝门控（宿主本地态，不写共享持久键
     /// SeamState85.levelHidden——那是主页缝共用状态）：
     /// 网格视图开缝（常驻展开档）、其余视图/海报关缝。
@@ -2285,6 +2290,10 @@ final class WallPrototypeViewController: UIViewController,
         if changed {
             Breadcrumbs.log("p106 layout view=\(currentViewName106())"
                 + " seam=\(open ? "on" : "off")")
+            // (107) 第 7 项：缝宽定版自证（竖屏 132/横屏 252）。
+            if open {
+                Breadcrumbs.log("p107 seam w=\(Int(target))")
+            }
         }
         applyCapsuleLayout101()
     }
@@ -2525,9 +2534,14 @@ final class WallPrototypeViewController: UIViewController,
         menu.layer.cornerRadius = PlaylistLayout101.styleMenuCorner
         menu.isHidden = true
         menu.alpha = 0
-        // 展开缩放锚点右上（须在首次布局前设定，布局引擎
-        // 按帧对齐、后续不跳位）。
-        menu.layer.anchorPoint = CGPoint(x: 1, y: 0)
+        // (107) 第 3 项：不再改 layer.anchorPoint——(106)
+        // 真机实证：UIVisualEffectView 上 anchorPoint=(1,0)
+        // 与自动布局冲突，布局按中心定位、图层按右上锚
+        // 定，菜单整体偏移 (−w/2, +h/2) 弹到屏幕中央（图
+        // A052019E 实测 x 117→293、y 211→399）。锚定改走
+        // 约束（右缘与样式钮对齐、顶＝钮底＋6，见
+        // styleMenuTop=48），右上角展开感由开启/收起变换
+        // 的枢轴补偿实现（styleMenuFoldTransform107）。
         menu.translatesAutoresizingMaskIntoConstraints = false
         let tint = UIView()
         tint.backgroundColor = UIColor(red: 28 / 255, green: 28 / 255,
@@ -2597,12 +2611,32 @@ final class WallPrototypeViewController: UIViewController,
         ])
         syncPosterChrome102()
         refreshStyleChrome106()
+        Breadcrumbs.log("p107 menu anchor=icon-below gap=6 right-aligned")
+    }
+
+    /// (107) 第 3 项：菜单收起态变换——以右上角为枢轴
+    /// 的 0.9 缩放＋上移 6。anchorPoint 保持中心（布局
+    /// 完整性），枢轴靠变换合成等价实现：先把右上角移
+    /// 到中心、缩放、再移回，枢轴点在变换下不动，其余
+    /// 点向枢轴收拢，与锚点在右上角的缩放逐点等价。
+    private func styleMenuFoldTransform107() -> CGAffineTransform {
+        let w = PlaylistLayout101.styleMenuWidth
+        let h = PlaylistLayout101.styleMenuPadding * 2
+            + PlaylistLayout101.styleMenuRowHeight * 4
+        let px = w / 2, py = -h / 2
+        var t = CGAffineTransform(translationX: -px, y: -py)
+        t = t.concatenating(CGAffineTransform(scaleX: 0.9, y: 0.9))
+        t = t.concatenating(CGAffineTransform(translationX: px, y: py))
+        return t.translatedBy(x: 0, y: -6)
     }
 
     /// 顶行收口（沿用旧名，调用点不变）：缝门控按当前视
     /// 图结算（海报进出/版式提交后调用）＋顶行左文字显隐
     /// （网格隐、海报与列表/拍立得显）。
     private func syncPosterChrome102() {
+        // (107) 第 1 项：海报进/出与装配收口——顶行收起
+        // 态整组复位（海报/网格下顶行恒全显）。
+        resetListBar107()
         refreshPlaylistSeamGate106()
         let gridMounted = !posterActive102 && playlistLayout91 == 0
         topTitleLabel106?.isHidden = gridMounted
@@ -2627,6 +2661,92 @@ final class WallPrototypeViewController: UIViewController,
         topCountLabel106?.text = "\(entries.count) 首"
     }
 
+    // MARK: (107) 第 1 项：列表顶行随滚动收起（仅列表视图）
+
+    /// 顶行四件（名/计数/搜索/样式）共用同一收起变换：
+    /// 上移出屏＋淡出，位移与透明度同进度。网格视图下名/
+    /// 计数本就 isHidden，变换无可见副作用；进度只由杂
+    /// 志表 offset 驱动、且仅列表模式结算（其余视图顶行
+    /// 行为不变，靠切版式收口复位）。
+    private func applyListBar107(progress: CGFloat) {
+        listBarProgress107 = progress
+        let shift = view.safeAreaInsets.top
+            + PlaylistLayout101.topBarHeight + 10
+        let t = CGAffineTransform(translationX: 0, y: -progress * shift)
+        let alpha = 1 - progress
+        for v in [topTitleLabel106, topCountLabel106,
+                  searchButton102, styleButton106] {
+            v?.transform = t
+            v?.alpha = alpha
+        }
+        let hidden = progress >= 1
+        if hidden != listBarHidden107 {
+            listBarHidden107 = hidden
+            Breadcrumbs.log("p107 listbar \(hidden ? "hide" : "show")")
+        }
+    }
+
+    /// 杂志表滚动结算：静止位（offset＝−adjustedInset）
+    /// 为 0 点，下滑位移线性映射到 listBarHideDistance
+    /// 行程；回顶（位移回落、含顶部回弹 overshoot）随动
+    /// 展开——弹簧感由滚动面自身物理（回弹/减速）携带。
+    private func updateListBar107(_ table: UIScrollView) {
+        guard playlistLayout91 == 1, !posterActive102 else { return }
+        let rest = -table.adjustedContentInset.top
+        let dy = table.contentOffset.y - rest
+        let p = min(1, max(0, dy / PlaylistLayout101.listBarHideDistance))
+        if abs(p - listBarProgress107) > 0.001 {
+            applyListBar107(progress: p)
+        }
+    }
+
+    /// 顶行收起态整组复位（切版式/进海报收口调用）。
+    private func resetListBar107() {
+        guard listBarProgress107 != 0 || listBarHidden107 else { return }
+        listBarProgress107 = 0
+        listBarHidden107 = false
+        for v in [topTitleLabel106, topCountLabel106,
+                  searchButton102, styleButton106] {
+            v?.transform = .identity
+            v?.alpha = 1
+        }
+        Breadcrumbs.log("p107 listbar show")
+    }
+
+    /// 松手/减速收口：进度居中时弹簧吸附到近端（全显或
+    /// 全隐）——以弹簧动画写表 contentOffset，滚动回调
+    /// 同步驱动顶行，不另起变换动画、不与滚动打架。
+    private func snapListBar107(_ table: UIScrollView) {
+        let p = listBarProgress107
+        guard p > 0.02, p < 0.98 else { return }
+        let rest = -table.adjustedContentInset.top
+        let target = rest + (p >= 0.5
+            ? PlaylistLayout101.listBarHideDistance : 0)
+        UIView.animate(withDuration: 0.45, delay: 0,
+                       usingSpringWithDamping: 0.85,
+                       initialSpringVelocity: 0,
+                       options: [.allowUserInteraction,
+                                 .beginFromCurrentState]) {
+            table.contentOffset = CGPoint(x: table.contentOffset.x,
+                                          y: target)
+        }
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView,
+                                  willDecelerate decelerate: Bool) {
+        // (107) 第 1 项：仅杂志表收口吸附；墙本体无此回调
+        // 既有实现，不受影响。
+        if scrollView === magazineTable91, !decelerate {
+            snapListBar107(scrollView)
+        }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        if scrollView === magazineTable91 {
+            snapListBar107(scrollView)
+        }
+    }
+
     @objc private func searchTapped102() {
         SearchHostPresenter.presentSearch(from: self)
     }
@@ -2644,8 +2764,9 @@ final class WallPrototypeViewController: UIViewController,
         refreshStyleChrome106()
         styleMenuDismiss106?.isHidden = false
         menu.isHidden = false
-        menu.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
-            .translatedBy(x: 0, y: -6)
+        // (107) 第 3 项：自右上角（样式钮正下方锚点）弹
+        // 簧展开——枢轴补偿变换，见 styleMenuFoldTransform107。
+        menu.transform = styleMenuFoldTransform107()
         menu.alpha = 0
         UIView.animate(withDuration: 0.38, delay: 0,
                        usingSpringWithDamping: 0.85,
@@ -2669,8 +2790,8 @@ final class WallPrototypeViewController: UIViewController,
                        usingSpringWithDamping: 0.9,
                        initialSpringVelocity: 0,
                        options: [.allowUserInteraction]) {
-            menu.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
-                .translatedBy(x: 0, y: -6)
+            // (107) 第 3 项：收起同枢轴反向（缩回样式钮处）。
+            menu.transform = self.styleMenuFoldTransform107()
             menu.alpha = 0
         } completion: { _ in
             menu.isHidden = true
@@ -3898,6 +4019,9 @@ final class WallPrototypeViewController: UIViewController,
             constraint.constant = portraitBarWidth
         }
         applyCapsuleLayout101()
+        // (107) 第 2 项：拍立得密排卡尺寸按架层实际宽结算
+        // （旋转/首布局同口，尺寸未变时内部跳过）。
+        updateShelfGrid107()
         // 贴纸层（3.7 (24)，纯新增）：失败/空态/缓冲贴纸定位。
         stickerLayoutOverlays()
         // (96) C 项：布局收口后做台钮最终渲染自证（同主页墙 probeDeckRender94 口径，内部去重）。
@@ -3912,6 +4036,13 @@ final class WallPrototypeViewController: UIViewController,
     /// 并把 offset 拉回中心——相机连续跟手，帧公式不变即成立。
     /// 实例集身份（首/尾 id + 计数）变了才 reloadData，否则只失效布局。
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        // (107) 第 1 项：杂志表滚动只驱动列表顶行收起
+        // （随动收起/回顶展开），与墙相机互不相干，处理
+        // 完即返回——不进下方墙逻辑（守 (99) 第 2 条口径）。
+        if scrollView === magazineTable91 {
+            updateListBar107(scrollView)
+            return
+        }
         // (99) 第 2 条根因修复：本 VC 同时是杂志表（mode 1）
         // 与唱片架（mode 2 内层架）的 delegate，旧实现不分
         // scrollView——滚 A/B 版式时把表的 contentOffset 增量
@@ -4061,7 +4192,8 @@ final class WallPrototypeViewController: UIViewController,
                 for: indexPath) as! PlaylistShelfCell91
             let entry = entries[indexPath.item]
             cell.configure91(entry: entry,
-                             isCurrent: PlaybackEngine.shared.currentTrack?.id == entry.id)
+                             isCurrent: PlaybackEngine.shared.currentTrack?.id == entry.id,
+                             index: indexPath.item)
             return cell
         }
         let cell = collectionView.dequeueReusableCell(
@@ -6461,14 +6593,24 @@ extension WallPrototypeViewController: UITableViewDataSource, UITableViewDelegat
         // 隐藏不影响数据通路。
         headTitle.isHidden = true
         headCount.isHidden = true
+        // (107) 第 2 项：横滑大封面架（150 巨卡、一屏两三
+        // 张、下方整屏空）改纵向密排网格——小卡 3 列量级、
+        // 纵向滚动看其余；卡尺寸由 updateShelfGrid107 按
+        // 实际宽结算（装配期先给近似值占位）。
         let flow = UICollectionViewFlowLayout()
-        flow.scrollDirection = .horizontal
-        flow.itemSize = CGSize(width: 150, height: 198)
-        flow.minimumLineSpacing = 14
-        flow.sectionInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 24)   // (106) 本视图无缝、全幅，起点回左边距 16
+        flow.scrollDirection = .vertical
+        flow.itemSize = CGSize(width: 112,
+                               height: PlaylistLayout101.polaroidCardHeight(cardWidth: 112))
+        flow.minimumLineSpacing = PlaylistLayout101.polaroidGridRowGap
+        flow.minimumInteritemSpacing = PlaylistLayout101.polaroidGridColumnGap
+        flow.sectionInset = UIEdgeInsets(
+            top: 8, left: PlaylistLayout101.polaroidGridSideInset,
+            bottom: 16, right: PlaylistLayout101.polaroidGridSideInset)
         let shelfCV = UICollectionView(frame: .zero, collectionViewLayout: flow)
         shelfCV.backgroundColor = .clear
-        shelfCV.showsHorizontalScrollIndicator = false
+        shelfCV.showsVerticalScrollIndicator = false
+        // 末行不被胶囊台压住（与杂志表底 inset 120 同口径）。
+        shelfCV.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 120, right: 0)
         shelfCV.dataSource = self
         shelfCV.delegate = self
         shelfCV.register(PlaylistShelfCell91.self,
@@ -6494,10 +6636,50 @@ extension WallPrototypeViewController: UITableViewDataSource, UITableViewDelegat
             shelfCV.leadingAnchor.constraint(equalTo: shelf.leadingAnchor),
             shelfCV.trailingAnchor.constraint(equalTo: shelf.trailingAnchor),
             shelfCV.topAnchor.constraint(equalTo: headTitle.bottomAnchor, constant: 14),
-            shelfCV.heightAnchor.constraint(equalToConstant: 214),
+            // (107) 第 2 项：纵向滚动须吃满架层高度（旧高
+            // 214 写死是下方整屏空置的来源）。
+            shelfCV.bottomAnchor.constraint(equalTo: shelf.bottomAnchor),
         ])
-        table.contentInset = UIEdgeInsets(top: 46, left: 0, bottom: 120, right: 0)
+        // (107) 第 1 项：顶 inset 与顶行高度对齐（顶行底
+        // 边 42＋呼吸 8＝50，安全区由系统 adjustedInset
+        // 另加），静止在顶时首行不被顶行压住、无叠印。
+        table.contentInset = UIEdgeInsets(
+            top: PlaylistLayout101.listContentTopInset,
+            left: 0, bottom: 120, right: 0)
         applyPlaylistLayout91()
+    }
+
+    /// (107) 第 2 项：拍立得密排尺寸结算——列数按目标卡
+    /// 宽 118 推（侧距/列距走 PlaylistLayout101 单源），
+    /// 卡高由纸面构成公式给（封面＋纸面下沿题注）。竖屏
+    /// 393 → 3 列 × 卡 112×153，视口内 ≥4 行 ≥12 张（定
+    /// 版线：一屏至少 6 张）；横屏列数随宽增。尺寸未变
+    /// 不重复写（viewDidLayoutSubviews 逐次调用须廉价）。
+    private func updateShelfGrid107() {
+        guard let shelfCV = shelfCollection91,
+              let flow = shelfCV.collectionViewLayout
+                as? UICollectionViewFlowLayout else { return }
+        let width = shelfCV.bounds.width > 0
+            ? shelfCV.bounds.width : view.bounds.width
+        guard width > 0 else { return }
+        let inset = PlaylistLayout101.polaroidGridSideInset
+        let gap = PlaylistLayout101.polaroidGridColumnGap
+        let target = PlaylistLayout101.polaroidCardTargetWidth
+        // 列数按目标卡宽四舍五入推（截断取整会让 393 宽
+        // 跌到 2 列、卡宽反涨回 174 巨卡）：393→3 列/112、
+        // 852→6 列/126。
+        let columns = max(2, Int(((width - inset * 2 + gap)
+            / (target + gap)).rounded()))
+        let cardW = ((width - inset * 2 - gap * CGFloat(columns - 1))
+            / CGFloat(columns)).rounded(.down)
+        let size = CGSize(
+            width: cardW,
+            height: PlaylistLayout101.polaroidCardHeight(cardWidth: cardW))
+        if flow.itemSize != size {
+            flow.itemSize = size
+            Breadcrumbs.log("p107 shelf grid cols=\(columns)"
+                + " card=\(Int(cardW))x\(Int(size.height))")
+        }
     }
 
     /// (92) 任务 11：主页缝开关写键后，本页出现时重读对齐
@@ -6550,6 +6732,13 @@ extension WallPrototypeViewController: UITableViewDataSource, UITableViewDelegat
             : mode == 1 ? magazineTable91 : shelfView91
         playlistLayout91 = mode
         playlistSeam85?.layoutMode93 = mode
+        // (107) 第 1 项：切版式后顶行收起态按目标重结算
+        // ——进列表按表当前 offset 同步、其余视图整组复位。
+        if mode == 1, let table = magazineTable91 {
+            updateListBar107(table)
+        } else {
+            resetListBar107()
+        }
         guard let oldView, let newView, oldView !== newView else {
             applyPlaylistLayout91()
             p94EndWallSwitch()
@@ -7234,13 +7423,19 @@ final class PlaylistMagazineCell91: UITableViewCell {
     }
 }
 
-/// port91（任务 8/9）：B 唱片架格——150 大封面＋标题/歌手
-/// ＋爱心（18 圆片/11 心，封面左下）＋➕（封面右上）；在播
+/// port91（任务 8/9）：B 唱片架格——封面＋标题/歌手
+/// ＋爱心（18 圆片/11 心，封面右下）＋➕（封面右上）；在播
 /// 态封面琥珀描边＋左上在播角标。
+/// (107) 第 2 项：格面改拍立得纸面定版（(101) 口径此前
+/// 只有常量、未落格面）——纸面 #f4f1ea/圆角 6、封面内
+/// 距 8/圆角 3、题注（名/歌手深色字）落在纸面下沿内、
+/// 奇偶倾斜 ∓1.1°；几何全尺寸相对（密排小卡 112 量级
+/// 与旧 150 档共用同一套帧公式）。
 final class PlaylistShelfCell91: UICollectionViewCell {
 
     static let reuseId = "PlaylistShelfCell91"
 
+    private let paperView = UIView()
     private let coverView = UIImageView()
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
@@ -7255,10 +7450,16 @@ final class PlaylistShelfCell91: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        // (107) 第 2 项：纸面垫底（#f4f1ea、圆角 6）。
+        paperView.backgroundColor = PlaylistLayout101.polaroidPaper
+        paperView.layer.cornerRadius = PlaylistLayout101.polaroidCorner
+        paperView.clipsToBounds = true
+        contentView.addSubview(paperView)
         coverView.contentMode = .scaleAspectFill
         coverView.clipsToBounds = true
-        // (101) 第 1 项：网格封面圆角按样板定版 18（原 10）。
-        coverView.layer.cornerRadius = PlaylistLayout101.gridCoverCorner
+        // (107) 第 2 项：封面圆角改拍立得定版 3（原借网格
+        // 18 与纸面口径不符）。
+        coverView.layer.cornerRadius = PlaylistLayout101.polaroidCoverCorner
         coverView.layer.borderColor = ThemeSystem62.currentAccent.cgColor
         coverView.backgroundColor = UIColor.white.withAlphaComponent(0.08)
         contentView.addSubview(coverView)
@@ -7281,13 +7482,17 @@ final class PlaylistShelfCell91: UICollectionViewCell {
         contentView.addSubview(heartButton91)
         diaryButton91.addTarget(self, action: #selector(diaryTapped91), for: .touchUpInside)
         contentView.addSubview(diaryButton91)
-        // (101) 第 1 项：网格卡名/歌手按样板定版 15/600、13。
-        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
-        titleLabel.textColor = .white
+        // (107) 第 2 项：题注落在纸面下沿——深色字、居中
+        // （纸面题注口径），字号随小卡收紧（原卡外白字
+        // 15/13 是黑底网格口径、与纸面不符）。
+        titleLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        titleLabel.textColor = UIColor(white: 0.16, alpha: 1)
+        titleLabel.textAlignment = .center
         titleLabel.lineBreakMode = .byTruncatingTail
         contentView.addSubview(titleLabel)
-        artistLabel.font = .systemFont(ofSize: 13)
-        artistLabel.textColor = UIColor.white.withAlphaComponent(0.5)
+        artistLabel.font = .systemFont(ofSize: 11)
+        artistLabel.textColor = UIColor(white: 0.16, alpha: 0.55)
+        artistLabel.textAlignment = .center
         artistLabel.lineBreakMode = .byTruncatingTail
         contentView.addSubview(artistLabel)
         NotificationCenter.default.addObserver(
@@ -7302,18 +7507,34 @@ final class PlaylistShelfCell91: UICollectionViewCell {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        coverView.frame = CGRect(x: 0, y: 0, width: 150, height: 150)
-        playingBadge91.frame = CGRect(x: 6, y: 6, width: 18, height: 18)
-        diaryButton91.frame = CGRect(x: 120, y: 6, width: 24, height: 24)
-        // (97) 第 7 条：爱心改右下角（原左下 (6,124)）。
-        heartDisc91.frame = CGRect(x: 126, y: 126, width: 18, height: 18)
+        // (107) 第 2 项：全尺寸相对帧（纸面满格、封面内距
+        // 8、角标/爱心/➕按封面四角内缩 6/6/4、题注在封
+        // 面下纸面内）——旧 150 写死帧随巨卡一并退役。
+        let w = contentView.bounds.width
+        let pad = PlaylistLayout101.polaroidInset
+        paperView.frame = contentView.bounds
+        let cover = CGRect(x: pad, y: pad,
+                           width: w - pad * 2, height: w - pad * 2)
+        coverView.frame = cover
+        playingBadge91.frame = CGRect(x: cover.minX + 6, y: cover.minY + 6,
+                                      width: 18, height: 18)
+        diaryButton91.frame = CGRect(x: cover.maxX - 24 - 4, y: cover.minY + 4,
+                                     width: 24, height: 24)
+        // (97) 第 7 条：爱心右下角（封面内缩 6）。
+        heartDisc91.frame = CGRect(x: cover.maxX - 18 - 6, y: cover.maxY - 18 - 6,
+                                   width: 18, height: 18)
         heartButton91.frame = heartDisc91.frame
         if !Self.heartPosLogged98 {
             Self.heartPosLogged98 = true
-            Breadcrumbs.log("p98 heart pos host=shelf r=\(Int(150 - heartDisc91.frame.maxX)) b=\(Int(150 - heartDisc91.frame.maxY))")
+            Breadcrumbs.log("p98 heart pos host=shelf r=\(Int(cover.maxX - heartDisc91.frame.maxX)) b=\(Int(cover.maxY - heartDisc91.frame.maxY))")
         }
-        titleLabel.frame = CGRect(x: 0, y: 156, width: 150, height: 19)
-        artistLabel.frame = CGRect(x: 0, y: 177, width: 150, height: 16)
+        let captionY = cover.maxY + PlaylistLayout101.polaroidCaptionGap
+        titleLabel.frame = CGRect(
+            x: 6, y: captionY, width: w - 12,
+            height: PlaylistLayout101.polaroidTitleHeight)
+        artistLabel.frame = CGRect(
+            x: 6, y: captionY + PlaylistLayout101.polaroidTitleHeight + 3,
+            width: w - 12, height: PlaylistLayout101.polaroidArtistHeight)
     }
 
     override func prepareForReuse() {
@@ -7322,11 +7543,21 @@ final class PlaylistShelfCell91: UICollectionViewCell {
         coverTask?.cancel()
         coverView.image = nil
         entryId91 = nil
+        // (107) 第 2 项：倾斜随格复用清零（configure 按序
+        // 号奇偶重设）。
+        contentView.transform = .identity
     }
 
-    func configure91(entry: WallPrototypeViewController.Entry, isCurrent: Bool) {
+    func configure91(entry: WallPrototypeViewController.Entry,
+                     isCurrent: Bool, index: Int) {
         entryId91 = entry.id
         entryArtwork91 = entry.picUrl
+        // (107) 第 2 项：奇偶倾斜 ∓1.1°（偶 −1.1°、奇
+        // +1.1°，纸面定版）；倾斜角位移 ≈1pt、列距 12/
+        // 行距 14 足量吸收，卡与卡不叠印。
+        let tilt = PlaylistLayout101.polaroidTiltDegrees * .pi / 180
+        contentView.transform = CGAffineTransform(
+            rotationAngle: index % 2 == 0 ? -tilt : tilt)
         titleLabel.text = entry.title
         artistLabel.text = entry.subtitle
         playingBadge91.isHidden = !isCurrent

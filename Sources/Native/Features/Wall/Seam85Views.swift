@@ -412,6 +412,17 @@ final class SeamMaster: UIView {
     var hidesLayoutCapsule106: Bool = false { didSet { setNeedsLayout() } }
     var hidesFoldButton106: Bool = false { didSet { applyHeader() } }
 
+    /// (107) 第 7 项：缝内成组分布开关（仅歌单适配类开
+    /// 启，主页默认关、零影响）：主区内容（返回行＋名/
+    /// 计数＋四入口，总高 ~131）旧排法顶锚、播放组＋工
+    /// 具行底锚，中段整段空置（188 档真机图 F1DE774F
+    /// 约 500pt 空）。开启后盈余高度均分两处——名/计数
+    /// 组与四入口组之间、四入口组与缝底组之间——三组
+    /// 成组分布；播放组/工具行位置沿用母版缝底不动。
+    var distributesGroups107: Bool = false { didSet { setNeedsLayout() } }
+    /// 成组分布间隙落痕去重（layoutSubviews 逐次调用）。
+    private var lastGroupGap107: CGFloat = -1
+
     // MARK: 视图
 
     private let host94: String
@@ -1885,7 +1896,22 @@ final class SeamMaster: UIView {
         let mainH = max(0, footerY - mainY - 6)
         mainScroll.frame = CGRect(x: contentX, y: mainY,
                                   width: contentW, height: mainH)
-        let required = layoutMainContent(contentW: contentW)
+        var required = layoutMainContent(contentW: contentW)
+        // (107) 第 7 项：成组分布（仅歌单缝）——先量紧凑
+        // 总高，盈余 >40 才分布：间隙＝盈余/2 插入名/计数
+        // 组与四入口组之间，另一半自然留在四入口组与缝
+        // 底组之间；帧排版幂等，两遍调用安全。横屏矮高
+        // 盈余不足时保持紧凑顶排（与旧口径一致）。
+        if distributesGroups107, required < mainH - 40 {
+            let gap = (mainH - required) / 2
+            required = layoutMainContent(contentW: contentW,
+                                         groupGap107: gap)
+            if abs(gap - lastGroupGap107) > 1 {
+                lastGroupGap107 = gap
+                Breadcrumbs.log("p107 seam gap=\(Int(gap))"
+                    + " mainH=\(Int(mainH))")
+            }
+        }
         mainContent.frame = CGRect(
             x: 0, y: 0, width: contentW, height: max(required, mainH))
         mainScroll.contentSize = mainContent.frame.size
@@ -1922,7 +1948,10 @@ final class SeamMaster: UIView {
     }
 
     /// 主区排版（坐标在 mainContent 内），返回内容总高。
-    private func layoutMainContent(contentW: CGFloat) -> CGFloat {
+    /// groupGap107（(107) 第 7 项）：成组分布间隙，插在
+    /// 名/计数组之后、四入口组之前；默认 0＝紧凑旧排。
+    private func layoutMainContent(contentW: CGFloat,
+                                   groupGap107: CGFloat = 0) -> CGFloat {
         var y: CGFloat = 0
         // 头部语义行 30。
         switch header {
@@ -1944,6 +1973,9 @@ final class SeamMaster: UIView {
             y += 16
         }
         y += 6
+        // (107) 第 7 项：成组分布间隙（名/计数组与四入口
+        // 组之间；主页缝恒 0、排版不变）。
+        y += groupGap107
         // 四入口图标行：窄缝 2×2、宽档一行四枚（样片同式）。
         if contentW < 100 {
             for (index, button) in entryButtons.enumerated() {
@@ -2323,6 +2355,8 @@ final class PlaylistSeam85View: UIView {
         // 由宿主门控驱动；母版开关仅本适配类开启）。
         master.hidesLayoutCapsule106 = true
         master.hidesFoldButton106 = true
+        // (107) 第 7 项：歌单缝成组分布（中段不整段空置）。
+        master.distributesGroups107 = true
         master.setTabs(titles: ["歌单"], selected: 0, note: nil)
         master.setLayoutMode(layoutMode93, notify: false)
         master.setTools([

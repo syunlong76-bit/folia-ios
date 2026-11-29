@@ -3,11 +3,13 @@ import UIKit
 /// (101) 第 1 项：歌单页排版构图定版数值（样板 Space
 /// ge-dan-ye-pai-ban-yang-ban 的最终 CSS 即规格蓝本，逐项
 /// 对应移植；与原生现状冲突处以样板为准）。
-/// - 缝宽：竖屏窄屏（maxW ≤ 520）188；横屏宽屏（minW ≥
-///   640）252；其余 clamp(188, 48vw, 330)。（(106) 覆盖：
+/// - 缝宽：竖屏窄屏（maxW ≤ 520）132；横屏宽屏（minW ≥
+///   640）252；其余 clamp(132, 48vw, 330)。（(106) 覆盖：
 ///   样板 v9 定版竖屏 188，原 (101) 的 148 作废；原生 120
 ///   书脊档自 (106) 起歌单页不再使用——缝只在网格视图以
-///   展开档常驻，其余视图无缝。）
+///   展开档常驻，其余视图无缝。）（(107) 第 7 项覆盖：
+///   竖屏 188→132 改窄，横屏 252 不变；clamp 下限同步
+///   188→132，不许大于竖屏定版。）
 /// - 内容头：标题 20 粗 / 总数 15。
 /// - 网格：2 列（内容宽 ≥ 560 时 3 列）、行距 20 / 列距
 ///   14、封面圆角 18、卡名 15/600、歌手 13。
@@ -28,16 +30,17 @@ enum PlaylistLayout101 {
     static let seamSpineWidth: CGFloat = 120
 
     /// 展开档缝宽（样板 .app{--seam} 媒体查询三档；
-    /// (106) v9 定版：竖屏 188 / 横屏 252）。
+    /// (106) v9 定版：竖屏 188 / 横屏 252；
+    /// (107) 第 7 项：竖屏改窄 132、横屏 252 不变）。
     static func seamExpandedWidth(viewWidth: CGFloat,
                                   viewHeight: CGFloat) -> CGFloat {
         if viewWidth <= 520, viewHeight >= viewWidth {
-            return 188
+            return 132
         }
         if viewWidth >= 640 {
             return 252
         }
-        return min(330, max(188, viewWidth * 0.48))
+        return min(330, max(132, viewWidth * 0.48))
     }
 
     /// 内容头字号。
@@ -105,6 +108,43 @@ enum PlaylistLayout101 {
     static let styleMenuRowCorner: CGFloat = 12
     static let styleMenuGlyph: CGFloat = 20
     static let styleMenuFont: CGFloat = 15
-    /// 菜单顶距（安全区顶起算，样板 58）。
-    static let styleMenuTop: CGFloat = 58
+    /// 菜单顶距（安全区顶起算，样板 58）。(107) 第 3 项
+    /// 覆盖：菜单锚样式图标正下方——图标顶偏移 2＋高 40
+    /// ＝底边 42，下留 6 → 48。
+    static let styleMenuTop: CGFloat = 48
+
+    // MARK: (107) 歌单线四项数值
+
+    /// 顶行底边（安全区顶起算）：样式/搜索钮顶偏移 2＋
+    /// 高 40 ＝ 42。顶行收起位移与列表顶 inset 共用此源。
+    static let topBarHeight: CGFloat = 42
+    /// (107) 第 1 项：列表内容顶 inset（安全区相对）＝顶
+    /// 行底边 42＋呼吸 8，静止在顶时首行不被顶行压住。
+    static let listContentTopInset: CGFloat = 50
+    /// (107) 第 1 项：顶行随滚动收起的行程（位移达此值
+    /// 全隐；回顶随位移反向展开，松手近端弹簧吸附）。
+    static let listBarHideDistance: CGFloat = 56
+
+    /// (107) 第 2 项：拍立得纵向密排网格——侧距 16、列
+    /// 距 12、行距 14；列数按目标卡宽 118 推（竖屏 393
+    /// → 3 列、卡宽 ≈112，一屏 ≥6 张）。
+    static let polaroidGridSideInset: CGFloat = 16
+    static let polaroidGridColumnGap: CGFloat = 12
+    static let polaroidGridRowGap: CGFloat = 14
+    static let polaroidCardTargetWidth: CGFloat = 118
+    /// 拍立得纸面内距：上/左/右 8、底 12（(101) 定版
+    /// 8/8/12）；题注（名 16＋间 3＋歌手 13）落在封面
+    /// 下、纸面下沿内，封面与题注间 5。
+    static let polaroidInset: CGFloat = 8
+    static let polaroidBottomInset: CGFloat = 12
+    static let polaroidCaptionGap: CGFloat = 5
+    static let polaroidTitleHeight: CGFloat = 16
+    static let polaroidArtistHeight: CGFloat = 13
+    /// 卡高＝上距 8＋封面（宽−16）＋题注间 5＋名 16＋
+    /// 间 3＋歌手 13＋底距 12 ＝ 卡宽＋41。
+    static func polaroidCardHeight(cardWidth: CGFloat) -> CGFloat {
+        polaroidInset + (cardWidth - polaroidInset * 2)
+            + polaroidCaptionGap + polaroidTitleHeight + 3
+            + polaroidArtistHeight + polaroidBottomInset
+    }
 }
