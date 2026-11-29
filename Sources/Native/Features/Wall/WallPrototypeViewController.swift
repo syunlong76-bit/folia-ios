@@ -2241,7 +2241,16 @@ final class WallPrototypeViewController: UIViewController,
     /// 采样：纵向 55%–90% 带（避开底部台区）内 RGB 全
     /// <12 的像素占比。截图病例该带 ≈1.0；阈值 0.35 以
     /// 上判负 ok=0（深色封面也是内容、不算黑）。
-    private func scheduleWallBlackfrac114() {
+    /// (116) A⑨：采样加 trig 与 seed/inst 字段——(114)
+    /// 4 个黑样本全在 appear+0.7s 且 cov=0，回查日志定
+    /// 源为「条目网络播种未落地前实例集为空」（appear
+    /// 17:46:22.985 → seed ok 17:46:26.765，空窗 3.78s；
+    /// fetchPlaylistDetail 无本地缓存、单趟网络往返），
+    /// 且采样只画 collectionView 本体、不计其上覆的
+    /// LoadingBackdrop——采样黑 ≠ 用户所见黑。trig 与
+    /// entries/inst 让下轮样本自分类（空窗/覆蓋丢失/
+    /// 快滑），不再混判。
+    private func scheduleWallBlackfrac114(trig: String = "appear") {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
             guard let self, self.viewIfLoaded?.window != nil,
                   self.playlistLayout91 == 0, !self.posterActive102
@@ -2278,7 +2287,12 @@ final class WallPrototypeViewController: UIViewController,
                 + " frac=\(String(format: "%.3f", frac))"
                 + " ok=\(frac >= 0 && frac < 0.35 ? 1 : 0)"
                 + " cov=\(self.wallLayout.coverageProbe113() ? 1 : 0)"
-                + " scale=\(String(format: "%.2f", self.wallLayout.cameraScale))")
+                + " scale=\(String(format: "%.2f", self.wallLayout.cameraScale))"
+                // (116) A⑨：样本自分类字段（见函数头注）。
+                + " trig=\(trig)"
+                + " entries=\(self.wallLayout.totalEntries)"
+                + " inst=\(self.wallLayout.instances.count)"
+                + " seed=\(self.seedReady ? 1 : 0)")
         }
     }
 
@@ -2344,6 +2358,10 @@ final class WallPrototypeViewController: UIViewController,
         DeckProbe114.schedulePixelProbe(
             host: "wall", page: "playlist", bar: bar,
             spec: spec.themeSpec, when: "appear5s", delay: 5)
+        // (116) B⑦：整窗合成采样（appear5s 同点）。
+        DeckProbe114.scheduleWindowBand116(
+            host: "wall", page: "playlist", bar: bar,
+            when: "appear5s", delay: 5)
     }
 
     /// (86) 第 5 条：旋转落定按新朝向重写收起轨宽（同主页
@@ -3095,6 +3113,15 @@ final class WallPrototypeViewController: UIViewController,
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         if scrollView === magazineTable91 {
             snapListBar107(scrollView)
+        }
+        // (116) A⑨：快滑黑屏补采样——(114) blackfrac 只
+        // 在 appear/rot 落点采样，快滑路径零样本、归因未
+        // 证实（判读 §2⑨）。墙本体减速停稳后 +0.7s 补一
+        // 个 trig=fling 样本（内部自带模式守卫），与停滚
+        // flush rebase 的结清时序对读：flush 后仍 cov=0
+        // 才是覆盖丢失，flush 前黑属顺延窗。
+        if scrollView === collectionView {
+            scheduleWallBlackfrac114(trig: "fling")
         }
     }
 
@@ -3897,7 +3924,7 @@ final class WallPrototypeViewController: UIViewController,
             self.view.layoutIfNeeded()
             self.revalidateWallFraming114(trigger: "rot")
             self.playlistRotTrace114(phase: "post", deferred: true)
-            self.scheduleWallBlackfrac114()
+            self.scheduleWallBlackfrac114(trig: "rot")
             // (112) 旋转落定帧级复核（墙面宿主）：期望宽按
             // 新尺寸单源（min(宽,高)−24）、期望中心＝新中线。
             // (114) 第 4 条④：换 settle114 只断言，期望走
@@ -4291,6 +4318,10 @@ final class WallPrototypeViewController: UIViewController,
                         + "\(Int((CACurrentMediaTime() - p97SeedT0) * 1000))"
                         + " n=\(seed.count) mode=\(self.playlistLayout91)")
                     self.seedReady = true
+                    // (116) A⑨：播种落地补一个 trig=seed 样
+                    // 本——与 appear 样本对读，量空窗关闭后
+                    // 的真实黑占比（分判采样黑与所见黑）。
+                    self.scheduleWallBlackfrac114(trig: "seed")
                     self.flushSeedWaiters()
                     // (62) 尾波第 5 组：待定位且已呈现 → 此刻飞；
                     // 未呈现（预加载先行）时留给 viewDidAppear。

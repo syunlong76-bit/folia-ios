@@ -331,6 +331,25 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             }
             return
         }
+        // (116) C⑥：日记打印未完时不许 route 呈出舞台——
+        // (114) 真机实证打印途中（17:43:43）路由经日记宿
+        // 主呈出、播放台顶到打印页上。与 user-hold 同式：
+        // 不计 attempts、短延迟顺延，打印落定/离页门自清
+        // 后续步按既有规则呈出（(31) 后台点入直达不变）。
+        if DiaryPrintGate116.shared.printActive {
+            if routeLastRetryReason != "diary-print" {
+                routeLastRetryReason = "diary-print"
+                Breadcrumbs.log("nowplaying.route retry gen=\(generation)"
+                    + " reason=diary-print attempt=\(routeAttempts)")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                [weak self] in
+                guard let self, self.routeState == .routing,
+                      self.routeGeneration == generation else { return }
+                self.routeStep()
+            }
+            return
+        }
         routeAttempts += 1
         guard let window, let root = window.rootViewController else {
             routeRetryOrGiveUp(generation: generation, reason: "no-window")

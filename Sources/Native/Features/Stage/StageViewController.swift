@@ -1808,6 +1808,50 @@ final class StageViewController: UIViewController {
         Breadcrumbs.logSync("p114 rot total"
             + " gen=\(stageRotationGeneration) ms=\(ms)"
             + " cover=\(cover)")
+        // (116) B⑧：landed 后帧连续性探针同点启动。
+        startFxFrameProbe116(gen: stageRotationGeneration)
+    }
+
+    /// (116) B⑧：旋转帧连续性探针——(114) 落痕只量总
+    /// 时长与重建耗时，「个别特效卡画面」是帧冻结问题、
+    /// 总时长正常不能排除（判读 §2⑧未确认）。landed
+    /// （logRotTotal114）起以 CADisplayLink 量 350ms
+    /// 窗内的呈现节拍：firstMs＝landed 到首帧间隔、
+    /// n＝窗内帧数（120Hz 屏约 42、60Hz 约 21）、
+    /// maxGapMs＝最大帧间隔——冻帧在此呈大 gap。逐代
+    /// 一行 p116 fx frames（gen＋style），与「逐个特
+    /// 效实测清单」对读分判（corridor 为首个详查对象，
+    /// (114) rebuild 50ms 全会话最大单点）。
+    private var fxFrameProbe116: (link: CADisplayLink, gen: Int,
+        style: String, start: CFTimeInterval, first: CFTimeInterval,
+        last: CFTimeInterval, count: Int, maxGap: CFTimeInterval)?
+
+    private func startFxFrameProbe116(gen: Int) {
+        fxFrameProbe116?.link.invalidate()
+        let link = CADisplayLink(target: self,
+                                 selector: #selector(fxFrameProbeTick116(_:)))
+        link.add(to: .main, forMode: .common)
+        fxFrameProbe116 = (link, gen, StageStyleStore.currentStyleId,
+                           CACurrentMediaTime(), 0, 0, 0, 0)
+    }
+
+    @objc private func fxFrameProbeTick116(_ link: CADisplayLink) {
+        guard var p = fxFrameProbe116 else { link.invalidate(); return }
+        let now = CACurrentMediaTime()
+        if p.first == 0 { p.first = now }
+        if p.last > 0 { p.maxGap = max(p.maxGap, now - p.last) }
+        p.last = now
+        p.count += 1
+        fxFrameProbe116 = p
+        if now - p.start >= 0.35 {
+            link.invalidate()
+            fxFrameProbe116 = nil
+            Breadcrumbs.logSync("p116 fx frames gen=\(p.gen)"
+                + " style=\(p.style)"
+                + " firstMs=\(Int((p.first - p.start) * 1000))"
+                + " n=\(p.count)"
+                + " maxGapMs=\(Int(p.maxGap * 1000))")
+        }
     }
 
     /// (113) §二.2：rotack 到达且尺寸对位——完成被延迟的

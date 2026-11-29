@@ -676,6 +676,10 @@ final class HomeWallViewController: UIViewController,
         DeckProbe114.schedulePixelProbe(
             host: "home", page: "home", bar: bar,
             spec: spec.themeSpec, when: "appear5s", delay: 5)
+        // (116) B⑦：整窗合成采样（appear5s 同点）。
+        DeckProbe114.scheduleWindowBand116(
+            host: "home", page: "home", bar: bar,
+            when: "appear5s", delay: 5)
     }
 
     override func viewWillAppear(_ animated: Bool) {

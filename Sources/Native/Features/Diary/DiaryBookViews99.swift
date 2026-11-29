@@ -3074,6 +3074,22 @@ struct DiaryShareCard99: View {
     /// ImageRenderer 新实例靠缓存拿到预览面实测帧）。
     @State private var anchorFramesPrint114: [String: CGRect] = [:]
 
+    /// (116) A①：锚点帧改 init 播种——(114) 落痕全会话
+    /// aframe 恒「-」的另一半成因：播种在 onAppear，而
+    /// ImageRenderer 出图实例的首帧渲染可能先于 onAppear
+    /// 播种完成，整图按场坐标回落（静态件在互动预览面
+    /// 随锚移、打印图回落，相对构图即散）。init 时即从
+    /// 跨实例缓存取帧作 @State 初值，首帧起解析同路；
+    /// onAppear 的播种保留作兜底（冷缓存仍回落旧行为）。
+    init(entry: DiaryEntry99, signatureFraction: Double = 1,
+         cardWidth: CGFloat = 330) {
+        self.entry = entry
+        self.signatureFraction = signatureFraction
+        self.cardWidth = cardWidth
+        _anchorFramesPrint114 = State(initialValue:
+            DiaryAnchorCache114.shared.frames(for: entry.id))
+    }
+
     /// (108) 打印纸日期（样板 PrintSheet 日期行同式）。
     private var prettyDate: String {
         let parts = entry.dateKey.split(separator: "-")
@@ -3384,6 +3400,10 @@ struct DiaryShareCard99: View {
                     anchorFramesPrint114 =
                         DiaryAnchorCache114.shared.frames(for: entry.id)
                 }
+                // (116) B②：打印基线像素探针（每条目＋字体
+                // 一次，内部自守卫）。
+                DiaryPrintBaseProbe116.run(entry: entry,
+                                           cardWidth: cardWidth)
                 if let p = entry.placements.first {
                     let pt = DiaryPlacementCanvas99.point(fx: p.fx, fy: p.fy)
                     Breadcrumbs.log("p110 diary printcoord side=print name=\(p.name) x=\(Int(pt.x)) y=\(Int(pt.y)) slice=\(DiaryPlacementCanvas99.sliceIndex(forContentY: pt.y)) inY=\(Int(DiaryPlacementCanvas99.sliceOffsetY(forContentY: pt.y)))")
@@ -3464,8 +3484,16 @@ struct DiaryShareCard99: View {
     /// 脚区 136＋分隔 10＋签名行 ≈55），第二项改
     /// maxY＋405、场高项改场高＋144（同差 −32）；页脚
     /// 全区（签名行 ≈46＋分隔 10＋本区 136）＝192＝6 格行。
-    private var printMinHeight110: CGFloat {
-        let fieldH = DiaryPlacementCanvas99.fieldHeight(forWidth: cardWidth)
+    /// (116) C⑤：纸面高单源——同条目在预览/打印运行
+    /// 两实例落痕 cardh 988 vs 949（log-114 判读 §2⑤，
+    /// 差 39pt），宿主 DiaryShareView99 又自带一套估算
+    /// 高（cardHeight110：场高＋176＋行数×32＋…）驱动
+    /// 行数/时序——三套口径并存，纸面几何随实例漂移、
+    /// 贴纸相对纸面跳。本静态函数收为唯一口径：卡本
+    /// 体 minHeight 与宿主行数机共用；实例侧再叠锚点
+    /// 解析后的实落点（见 printMinHeight110）。
+    static func paperHeight110(for entry: DiaryEntry99) -> CGFloat {
+        let fieldH = DiaryPlacementCanvas99.fieldHeight(forWidth: 330)
         var maxY: CGFloat = 0
         for p in entry.placements {
             maxY = max(maxY, DiaryPlacementCanvas99.point(fx: p.fx, fy: p.fy).y)
@@ -3474,6 +3502,32 @@ struct DiaryShareCard99: View {
             maxY = max(maxY, DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy).y)
         }
         return max(fieldH + 144, maxY + 405)
+    }
+
+    private var printMinHeight110: CGFloat {
+        // (116) C⑤：底值走单源；再按本面锚点帧的解析落
+        // 点校正——已迁移贴纸的实落点可深于场点（锚帧在
+        // 卡内更低处），纸面高须容下实落点而非场点，否
+        // 则深位贴纸被卡底截断/相对跳位。锚帧未到时与
+        // 单源逐值相同（旧行为）。
+        var h = Self.paperHeight110(for: entry)
+        var maxResolvedY: CGFloat = 0
+        for p in entry.placements {
+            if let a = p.anchor114, let dy = p.ady114,
+               let f = anchorFramesPrint114[a] {
+                maxResolvedY = max(maxResolvedY, f.minY + CGFloat(dy))
+            }
+        }
+        for ph in entry.photos {
+            if let a = ph.anchor114, let dy = ph.ady114,
+               let f = anchorFramesPrint114[a] {
+                maxResolvedY = max(maxResolvedY, f.minY + CGFloat(dy))
+            }
+        }
+        if maxResolvedY > 0 {
+            h = max(h, maxResolvedY + 405)
+        }
+        return h
     }
 
     /// 签名落款（双通道，显形进度由打印状态机驱动）：
@@ -3498,6 +3552,162 @@ struct DiaryShareCard99: View {
                 .frame(width: width, height: width / CGFloat(sigStore.aspect))
         }
     }
+}
+
+/// (116) B②：打印正文区复刻（与 DiaryShareCard99 正文
+/// ZStack 逐值同构：格线＋同 spec 字体/行距/dy 垫顶、
+/// 同宽 282＝卡宽 330−48）——基线探针的渲染对象，与
+/// 卡本体分开渲染以便逐行像素对账。
+private struct DiaryPrintBaseZone116: View {
+    let text: String
+    let spec: DiaryFontSpec110
+    let width: CGFloat
+    let height: CGFloat
+    let withText: Bool
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            DiaryRuledLines104()
+            if withText {
+                Text(text)
+                    .font(DiaryBodyFont102.bodyFont(name: spec.id))
+                    .foregroundColor(DiaryPaper99.ink)
+                    .lineSpacing(32 - (UIFont(
+                        name: spec.psName, size: spec.size)
+                        ?? UIFont.systemFont(ofSize: spec.size)).lineHeight)
+                    .padding(.top, spec.dy - 2)
+            }
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
+        .background(DiaryPaper99.paper)
+    }
+}
+
+/// (116) B②：打印字体基线像素探针——(114) 判读 §2②：
+/// dy/spacing 两面落痕逐值相同、日志量不到渲染像素层
+/// 的基线/格线差，本轮不预设修法、先补实测。做法：正
+/// 文区复刻渲染两遍（带字/只格线，scale 2），只格线图
+/// 定格线 y（整行非纸色），带字图按墨色阈值聚类文本
+/// 行（剔除格线行邻域），逐行算「文本行底缘到其下最
+/// 近格线」的距离 d（pt）：d≈字 descender 量级＝贴
+/// 线，d 明显为正＝整行浮在格线上方（Miller 图 1 症
+/// 状）。每条目＋字体只跑一次，落痕 p116 diary
+/// printbase 供下轮定源。
+enum DiaryPrintBaseProbe116 {
+    private static var doneKeys = Set<String>()
+
+    static func run(entry: DiaryEntry99, cardWidth: CGFloat) {
+        guard !entry.text.isEmpty else { return }
+        let spec = DiaryBodyFont102.spec(for: entry.fontName)
+        let key = entry.id + "|" + spec.id
+        guard !doneKeys.contains(key) else { return }
+        doneKeys.insert(key)
+        let bodyW = cardWidth - 48
+        var lineCount = 0
+        for para in entry.text.split(separator: "\n",
+                                      omittingEmptySubsequences: false) {
+            lineCount += max(1, Int(ceil(Double(para.count) / 16.0)))
+        }
+        let zoneH = CGFloat(max(1, lineCount)) * 32 + 32
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            let scale: CGFloat = 2
+            func render(_ withText: Bool) -> CGImage? {
+                let r = ImageRenderer(content: DiaryPrintBaseZone116(
+                    text: entry.text, spec: spec, width: bodyW,
+                    height: zoneH, withText: withText))
+                r.scale = scale
+                return r.uiImage?.cgImage
+            }
+            guard let linesImg = render(false),
+                  let textImg = render(true),
+                  let lraw = linesImg.dataProvider?.data,
+                  let lp = CFDataGetBytePtr(lraw),
+                  let traw = textImg.dataProvider?.data,
+                  let tp = CFDataGetBytePtr(traw) else {
+                Breadcrumbs.log("p116 diary printbase skip=nodata"
+                    + " font=\(spec.id)")
+                return
+            }
+            let w = textImg.width, h = textImg.height
+            let lbpr = linesImg.bytesPerRow, tbpr = textImg.bytesPerRow
+            func lum(_ ptr: UnsafePointer<UInt8>, _ bpr: Int,
+                     _ x: Int, _ y: Int) -> Double {
+                let o = y * bpr + x * 4
+                return (0.299 * Double(ptr[o]) + 0.587 * Double(ptr[o + 1])
+                    + 0.114 * Double(ptr[o + 2])) / 255.0
+            }
+            // 格线行：只格线图中整行 >80% 非纸色（纸 lum≈0.95）。
+            var ruledPt: [Double] = []
+            for y in 0..<h {
+                var nonPaper = 0
+                for x in 0..<w where lum(lp, lbpr, x, y) < 0.90 {
+                    nonPaper += 1
+                }
+                if nonPaper > Int(Double(w) * 0.8) {
+                    ruledPt.append(Double(y) / Double(scale))
+                }
+            }
+            // 格线聚类（1pt 线在 scale2 下约 2px，连通取首行）。
+            var ruled: [Double] = []
+            for y in ruledPt {
+                if let last = ruled.last, y - last <= 1.5 { continue }
+                ruled.append(y)
+            }
+            // 文本行：墨色（ink lum≈0.17，阈值 0.5）行聚类，
+            // 剔除格线 ±1.5pt 邻域（线本身不算墨行）。
+            var bottoms: [Double] = []
+            var inCluster = false
+            var clusterBottom = 0.0
+            for y in 0..<h {
+                let yPt = Double(y) / Double(scale)
+                if ruled.contains(where: { abs($0 - yPt) < 1.5 }) {
+                    if inCluster {
+                        bottoms.append(clusterBottom)
+                        inCluster = false
+                    }
+                    continue
+                }
+                var inkCount = 0
+                for x in 0..<w where lum(tp, tbpr, x, y) < 0.5 {
+                    inkCount += 1
+                }
+                if inkCount >= 2 {
+                    inCluster = true
+                    clusterBottom = yPt
+                } else if inCluster {
+                    bottoms.append(clusterBottom)
+                    inCluster = false
+                }
+            }
+            if inCluster { bottoms.append(clusterBottom) }
+            // 逐行 d＝行底缘下方最近格线 − 行底缘。
+            var deltas: [Int] = []
+            for b in bottoms {
+                if let line = ruled.first(where: { $0 >= b - 0.5 }) {
+                    deltas.append(Int((line - b).rounded()))
+                }
+            }
+            let ui = UIFont(name: spec.psName, size: spec.size)
+                ?? UIFont.systemFont(ofSize: spec.size)
+            Breadcrumbs.log("p116 diary printbase font=\(spec.id)"
+                + " bodyw=\(Int(bodyW)) ruled=\(ruled.count)"
+                + " textlines=\(bottoms.count)"
+                + " d=\(deltas.map(String.init).joined(separator: ","))"
+                + " desc=\(String(format: "%.1f", -ui.descender))"
+                + " asc=\(String(format: "%.1f", ui.ascender))")
+        }
+    }
+}
+
+/// (116) C⑥：打印期 nowplaying 路由抑制门——(114) 真
+/// 机落痕：打印未完（17:43:43，done 在 17:43:59）时
+/// 经日记宿主发生一次 nowplaying.route 呈出，舞台/播
+/// 放台顶到打印页上（判读 §2⑥部分证实）。打印页在场
+/// 且未打完时本门置位，SceneDelegate.routeStep 咨询本
+/// 门、置位即顺延呈出（不计 attempts、打印落定/离页
+/// 后自清），路由本体规则（(31) 后台点入直达）不动。
+final class DiaryPrintGate116 {
+    static let shared = DiaryPrintGate116()
+    var printActive = false
 }
 
 struct DiaryShareView99: View {
@@ -3553,17 +3763,14 @@ struct DiaryShareView99: View {
     /// 打印卡宽（屏上与出图同宽，#41）。
     private static let cardWidth110: CGFloat = 330
 
-    /// 卡高估算（行数机用）：场高＋页脚/底行区 210＋正
-    /// 文行数×32（每行约 16 字）＋标题/歌曲卡区。
+    /// (116) C⑤：行数机改读纸面高单源（DiaryShareCard99
+    /// .paperHeight110）——旧制宿主自带估算（场高＋176
+    /// ＋行数×32＋标题/歌卡加项）与卡本体 printMinHeight
+    /// 两套口径并存，行数/时序与真实纸面脱钩（判读 §2
+    /// ⑤）。改后 rows 恒由真实纸面高导出，落痕 cardh
+    /// 与卡本体 p111 行同值可对账。
     private var cardHeight110: CGFloat {
-        let fieldH = DiaryPlacementCanvas99.fieldHeight(
-            forWidth: Self.cardWidth110)
-        let bodyLines = entry.text.isEmpty ? 0
-            : Int(ceil(Double(entry.text.count) / 16.0))
-        var h = fieldH + 176 + CGFloat(bodyLines) * 32
-        if entry.songTitle != nil { h += 96 }
-        if !entry.title.isEmpty { h += 52 }
-        return h
+        DiaryShareCard99.paperHeight110(for: entry)
     }
 
     private var rows110: Int {
@@ -3612,7 +3819,13 @@ struct DiaryShareView99: View {
                                        value: paperZoomed110)
                             .gesture(printDone ? paperDrag110 : nil)
                             .onTapGesture {
-                                if printDone { paperZoomed110.toggle() }
+                                if printDone {
+                                    paperZoomed110.toggle()
+                                    // (116) B④：纸张点按放大同属
+                                    // 完成态纸面手势面，一并落痕。
+                                    Breadcrumbs.log("p116 diary paperzoom"
+                                        + " on=\(paperZoomed110 ? 1 : 0)")
+                                }
                             }
                             .padding(.top, -6)
                     }
@@ -3659,6 +3872,8 @@ struct DiaryShareView99: View {
             if entry.scanAllowed { DiaryVisitorUpload110.upload(entry) }
         }
         .onDisappear {
+            // (116) C⑥：离页清路由抑制门（打印中途关页同理）。
+            DiaryPrintGate116.shared.printActive = false
             // (113) §4.5 播歌隔离还原（落法 (a)）：进场快照
             // 在位时退场完整还原——替换过队列的整表回写快
             // 照队列＋下标，装载落地后 seek 回快照进度、按
@@ -3958,13 +4173,29 @@ struct DiaryShareView99: View {
 
     /// (110) G #40：完成纸拖动——倾斜 0.045×dx 钳 ±7°、
     /// 上滑 dy<−90 收进日记本（关页）、松手弹簧回位。
+    /// (116) B④：完成态纸张手势落痕锁（一拖一行 start、
+    /// 一行 end，不逐事件刷屏）——(114) 该面零探针、
+    /// 「上滑划不动且会跳」无从分判（判读 §2④无证据）。
+    @State private var paperDragTrace116 = false
+
     private var paperDrag110: some Gesture {
         DragGesture()
             .onChanged { value in
+                if !paperDragTrace116 {
+                    paperDragTrace116 = true
+                    Breadcrumbs.log("p116 diary paperdrag phase=start"
+                        + " at=\(Int(value.startLocation.x)),\(Int(value.startLocation.y))")
+                }
                 paperOffset = value.translation
                 paperTilt = min(7, max(-7, Double(value.translation.width) * 0.045))
             }
             .onEnded { value in
+                paperDragTrace116 = false
+                Breadcrumbs.log("p116 diary paperdrag phase=end"
+                    + " dx=\(Int(value.translation.width))"
+                    + " dy=\(Int(value.translation.height))"
+                    + " predDy=\(Int(value.predictedEndTranslation.height))"
+                    + " act=\(value.translation.height < -90 ? "dismiss" : "springback")")
                 if value.translation.height < -90 {
                     dismiss()
                 } else {
@@ -3991,10 +4222,15 @@ struct DiaryShareView99: View {
         paperOffset = .zero
         paperTilt = 0
         paperZoomed110 = false
+        // (116) C⑥：打印期路由抑制门置位（落定/离页清，
+        // 见 DiaryPrintGate116 与 onDisappear）。
+        DiaryPrintGate116.shared.printActive = true
         startEntrySong110()
         let rows = rows110
         let rowMs = min(1100, max(700, 15000 / max(rows, 1)))
-        Breadcrumbs.log("p110 diary print rows=\(rows) rowMs=\(rowMs)")
+        // (116) C⑤：cardh 与卡本体 p111 行同源对账。
+        Breadcrumbs.log("p110 diary print rows=\(rows) rowMs=\(rowMs)"
+            + " cardh=\(Int(cardHeight110))")
         let jitterTask = Task { @MainActor in
             while !Task.isCancelled {
                 jitter110 = CGFloat.random(in: -0.6...0.6)
@@ -4035,6 +4271,9 @@ struct DiaryShareView99: View {
         withAnimation(.spring(response: 0.46, dampingFraction: 0.8)) {
             printDone = true
         }
+        // (116) C⑥：打印落定，路由抑制解除（此后路由呈
+        // 出按 (31) 既有规则，不再受本门影响）。
+        DiaryPrintGate116.shared.printActive = false
         Breadcrumbs.log("p110 diary print done")
     }
 
@@ -4402,6 +4641,16 @@ struct DiaryPlacementCanvas99: View {
     @State private var livePinch113: [String: LivePinch113] = [:]
     /// (113) 旋转把手拖动起手捕获。
     @State private var rotateHandleStart113: (key: String, rotation: Double)?
+    /// (116) A③：拖动活值——本体拖动/缩放把手/旋转把手
+    /// 在手势期只写这三张本地表（渲染读活值），松手才经
+    /// onMove/onScale/onRotate 向宿主提交一次。(114) 旧
+    /// 制 onChanged 每事件 mutate110＋全店落盘（25 秒
+    /// 423 次 save＋每次 updateEntry 附带访客上行检查），
+    /// 步进感与卡顿同源（log-114 判读 §2③已证实）。键与
+    /// 捏合活变换同式："s:<name>" / "p:<id>"。
+    @State private var liveDrag116: [String: CGPoint] = [:]
+    @State private var liveScale116: [String: Double] = [:]
+    @State private var liveRot116: [String: Double] = [:]
 
     /// (110) G #9＋终口径复核①：场坐标契约——fx/fy 的
     /// 分母恒为样板基准场 354×576（STICKER_FIELD_W/H），
@@ -4606,7 +4855,13 @@ struct DiaryPlacementCanvas99: View {
                         // (110) G #11：贴纸尺寸改样板绝对值
                         // 84×scale，不随面宽缩放（旧 54×面宽
                         // /354 与样板基准不等比、打印面缩水）。
-                        let side110 = CGFloat(84 * placement.scale)
+                        // (116) A③：手势期渲染读活值（把手缩
+                        // 放/旋转的未提交值），落盘值仍为底。
+                        let effScaleS116 = liveScale116["s:" + placement.name]
+                            ?? placement.scale
+                        let effRotS116 = liveRot116["s:" + placement.name]
+                            ?? placement.rotation
+                        let side110 = CGFloat(84 * effScaleS116)
                         Group {
                             if sticker.isAnimatedDog102 && animatedDog {
                                 DiaryAPNGStickerView102(name: "dog-11")
@@ -4624,13 +4879,13 @@ struct DiaryPlacementCanvas99: View {
                         // side110 成形，落点/尺寸逐值不变。
                         .frame(width: max(side110, 44),
                                height: max(side110, 44))
-                            .rotationEffect(.radians(placement.rotation))
+                            .rotationEffect(.radians(effRotS116))
                             .overlay {
                                 if editable && selectedName == placement.name {
                                     RoundedRectangle(cornerRadius: 10)
                                         .strokeBorder(DiaryPaper99.accent.opacity(0.7),
                                                       style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                                        .rotationEffect(.radians(placement.rotation))
+                                        .rotationEffect(.radians(effRotS116))
                                 }
                             }
                             .overlay(alignment: .topLeading) {
@@ -4650,28 +4905,44 @@ struct DiaryPlacementCanvas99: View {
                                     // 双指旋转同路。
                                     rotateHandle113(
                                         key: "s:" + placement.name,
-                                        current: placement.rotation) {
-                                        onRotate?(placement.name, $0)
-                                    }
+                                        current: placement.rotation,
+                                        live: { liveRot116["s:" + placement.name] = $0 },
+                                        commit: {
+                                            liveRot116["s:" + placement.name] = nil
+                                            onRotate?(placement.name, $0)
+                                        })
                                     .offset(y: -22)
                                 }
                             }
                             .overlay(alignment: .bottomTrailing) {
                                 if editable && selectedName == placement.name {
-                                    scaleHandle110(key: "s:" + placement.name,
-                                                   current: placement.scale) {
-                                        onScale?(placement.name, $0)
-                                    }
+                                    scaleHandle110(
+                                        key: "s:" + placement.name,
+                                        current: placement.scale,
+                                        live: { liveScale116["s:" + placement.name] = $0 },
+                                        commit: {
+                                            liveScale116["s:" + placement.name] = nil
+                                            onScale?(placement.name, $0)
+                                        })
                                     .offset(x: 22, y: 22)
                                 }
                             }
                             // (114) 第 1 条：渲染点改锚点
                             // 解析（未迁移回落场坐标）。
-                            .position(resolvedPoint114(
-                                fx: placement.fx, fy: placement.fy,
-                                anchor: placement.anchor114,
-                                adx: placement.adx114,
-                                ady: placement.ady114))
+                            // (116) A③：拖动中改读活值场点直
+                            // 接落位（绕锚点解析——拖动数学本
+                            // 在场坐标内，锚解析会把活值吞掉
+                            // 回到旧偏移，(114) 锚定物拖动实
+                            // 际呈「不动→松手跳」；松手提交＋
+                            // 回锚后解析点与活值点恒等、无跳）。
+                            .position(liveDrag116["s:" + placement.name]
+                                .map { Self.point(fx: Double($0.x),
+                                                  fy: Double($0.y)) }
+                                ?? resolvedPoint114(
+                                    fx: placement.fx, fy: placement.fy,
+                                    anchor: placement.anchor114,
+                                    adx: placement.adx114,
+                                    ady: placement.ady114))
                             // (113) §4.3/§4.4 活变换：捏合/
                             // 旋转手势期只叠 transform、不写
                             // 数据（松手提交，见 pinch 活手势）。
@@ -4683,24 +4954,25 @@ struct DiaryPlacementCanvas99: View {
                             }
                             .gesture(editable ? dragGesture(for: placement,
                                                             in: geo.size) : nil)
-                            // (113) 双指捏合缩放＋旋转（活变
-                            // 换版）：免点选直操、与单指拖动
-                            // 并行；起手落痕记 selected 态自
-                            // 证免点选成立。
-                            .simultaneousGesture(editable ? pinchScaleLive113(
+                            // (116) A③：捏合＋旋转合一手势
+                            // （高优先）——(113) 两条独立
+                            // simultaneousGesture 在真机上
+                            // onChanged 一帧不达（log-114 判
+                            // 读 §2③：5 行 zoom 落痕 frames
+                            // 恒 0、只有 onEnded 提交），双
+                            // 识别器互相取消＋画布层观察拖
+                            // 动竞争为头号嫌疑；合一后同一
+                            // 识别链同帧给 factor 与 angle，
+                            // 活变换通路接通，松手各提交一次。
+                            .highPriorityGesture(editable ? pinchRotateLive116(
                                 key: "s:" + placement.name,
                                 kind: "sticker", id: placement.name,
                                 selected: selectedName == placement.name,
-                                current: placement.scale) {
-                                    onScale?(placement.name, $0)
-                                } : nil)
-                            .simultaneousGesture(editable ? pinchRotateLive113(
-                                key: "s:" + placement.name,
-                                kind: "sticker", id: placement.name,
-                                selected: selectedName == placement.name,
-                                current: placement.rotation) {
-                                    onRotate?(placement.name, $0)
-                                } : nil)
+                                currentScale: placement.scale,
+                                currentRotation: placement.rotation,
+                                commitScale: { onScale?(placement.name, $0) },
+                                commitRotation: { onRotate?(placement.name, $0) }
+                                ) : nil)
                             // (109) 读态贴纸不吃点按（点按透
                             // 传页身/卡面，与照片 badgeOnly 的
                             // 本体透传同口径）；编辑态照旧。
@@ -4711,7 +4983,12 @@ struct DiaryPlacementCanvas99: View {
                 // 20），故在本场后绘。(110) G #11：宽改样
                 // 板绝对值 168×scale，不随面宽缩放。
                 ForEach(photos) { photo in
-                    let width110 = CGFloat(168 * photo.scale)
+                    // (116) A③：手势期读活值（同贴纸口径）。
+                    let effScaleP116 = liveScale116["p:" + photo.id]
+                        ?? photo.scale
+                    let effRotP116 = liveRot116["p:" + photo.id]
+                        ?? photo.rotation
+                    let width110 = CGFloat(168 * effScaleP116)
                     DiaryPolaroid109(
                         photo: photo, width: width110,
                         editable: photoHitMode == .editable,
@@ -4720,7 +4997,7 @@ struct DiaryPlacementCanvas99: View {
                         staticRender: photoStatic,
                         fontName: fontName,
                         onCaptionChange: { onPhotoCaption?(photo.id, $0) })
-                        .rotationEffect(.radians(photo.rotation))
+                        .rotationEffect(.radians(effRotP116))
                         .overlay(alignment: .topLeading) {
                             if photoHitMode == .editable && selectedPhotoId == photo.id {
                                 handle110(system: "xmark", accent: true) {
@@ -4735,26 +5012,37 @@ struct DiaryPlacementCanvas99: View {
                                 // （同贴纸口径）。
                                 rotateHandle113(
                                     key: "p:" + photo.id,
-                                    current: photo.rotation) {
-                                    onPhotoRotate?(photo.id, $0)
-                                }
+                                    current: photo.rotation,
+                                    live: { liveRot116["p:" + photo.id] = $0 },
+                                    commit: {
+                                        liveRot116["p:" + photo.id] = nil
+                                        onPhotoRotate?(photo.id, $0)
+                                    })
                                 .offset(y: -22)
                             }
                         }
                         .overlay(alignment: .bottomTrailing) {
                             if photoHitMode == .editable && selectedPhotoId == photo.id {
-                                scaleHandle110(key: "p:" + photo.id,
-                                               current: photo.scale) {
-                                    onPhotoScale?(photo.id, $0)
-                                }
+                                scaleHandle110(
+                                    key: "p:" + photo.id,
+                                    current: photo.scale,
+                                    live: { liveScale116["p:" + photo.id] = $0 },
+                                    commit: {
+                                        liveScale116["p:" + photo.id] = nil
+                                        onPhotoScale?(photo.id, $0)
+                                    })
                                 .offset(x: 22, y: 22)
                             }
                         }
                         // (114) 第 1 条：渲染点改锚点解析。
-                        .position(resolvedPoint114(
-                            fx: photo.fx, fy: photo.fy,
-                            anchor: photo.anchor114,
-                            adx: photo.adx114, ady: photo.ady114))
+                        // (116) A③：拖动中读活值场点（同贴纸）。
+                        .position(liveDrag116["p:" + photo.id]
+                            .map { Self.point(fx: Double($0.x),
+                                              fy: Double($0.y)) }
+                            ?? resolvedPoint114(
+                                fx: photo.fx, fy: photo.fy,
+                                anchor: photo.anchor114,
+                                adx: photo.adx114, ady: photo.ady114))
                         // (113) §4.4 活变换：照片捏合期只叠
                         // transform（已解码图随 transform 缩
                         // 放、不重渲染/不重解码），松手才提
@@ -4772,24 +5060,17 @@ struct DiaryPlacementCanvas99: View {
                         .gesture(photoHitMode == .editable
                             ? photoDragGesture109(for: photo, in: geo.size)
                             : nil)
-                        // (113) 双指捏合缩放＋旋转（活变换版，
-                        // 免点选直操）。
-                        .simultaneousGesture(photoHitMode == .editable
-                            ? pinchScaleLive113(
+                        // (116) A③：捏合＋旋转合一（同贴纸）。
+                        .highPriorityGesture(photoHitMode == .editable
+                            ? pinchRotateLive116(
                                 key: "p:" + photo.id,
                                 kind: "photo", id: photo.id,
                                 selected: selectedPhotoId == photo.id,
-                                current: photo.scale) {
-                                onPhotoScale?(photo.id, $0)
-                            } : nil)
-                        .simultaneousGesture(photoHitMode == .editable
-                            ? pinchRotateLive113(
-                                key: "p:" + photo.id,
-                                kind: "photo", id: photo.id,
-                                selected: selectedPhotoId == photo.id,
-                                current: photo.rotation) {
-                                onPhotoRotate?(photo.id, $0)
-                            } : nil)
+                                currentScale: photo.scale,
+                                currentRotation: photo.rotation,
+                                commitScale: { onPhotoScale?(photo.id, $0) },
+                                commitRotation: { onPhotoRotate?(photo.id, $0) })
+                            : nil)
                         .allowsHitTesting(photoHitMode != .none)
                 }
             }
@@ -4805,6 +5086,16 @@ struct DiaryPlacementCanvas99: View {
                     origin: geo.frame(in: .global).origin,
                     size: geo.size)
                 // (114) 第 1 条：锚点帧对账（含 edit 面）。
+                logAnchors114()
+            }
+            // (116) A①：锚点帧喂入时序修复——(114) 全会
+            // 话落痕 aframe 恒「-」：logAnchors114 只在
+            // onAppear 跑，而 PreferenceKey 实帧在首帧后
+            // 才回传宿主状态再喂画布，落痕实例永远拿到
+            // 空帧（判读 §3 第 2 条点名核查项）。帧到位
+            // 即补一行对账（帧字典变化极少、无刷屏），
+            // 渲染本随状态更新走 resolvedPoint114 同路。
+            .onChange(of: anchorFrames114) { _ in
                 logAnchors114()
             }
         }
@@ -4839,8 +5130,13 @@ struct DiaryPlacementCanvas99: View {
     /// (112) 同手势节：热区经 padding 扩到 44pt（视觉 26
     /// 不变、调用点偏移已按 +9 补偿）；minimumDistance
     /// 2→0（按下即响应、无起步死区）。
+    /// (116) A③：把手改 live/commit 双通道——拖动期
+    /// live 只写画布活值表（渲染跟手），松手 commit 才
+    /// 向宿主落盘一次（旧制每事件 apply→落盘，同 §2③
+    /// 写放大病灶）。
     private func scaleHandle110(key: String, current: Double,
-                                apply: @escaping (Double) -> Void) -> some View {
+                                live: @escaping (Double) -> Void,
+                                commit: @escaping (Double) -> Void) -> some View {
         Image(systemName: "arrow.up.left.and.arrow.down.right")
             .font(.system(size: 11, weight: .bold))
             .foregroundStyle(.white)
@@ -4858,76 +5154,77 @@ struct DiaryPlacementCanvas99: View {
                         guard let start = scaleStart110 else { return }
                         let delta = Double(v.translation.width
                             + v.translation.height) / 120
-                        apply(start.scale + delta)
+                        live(start.scale + delta)
                     }
-                    .onEnded { _ in scaleStart110 = nil }
+                    .onEnded { v in
+                        if let start = scaleStart110, start.key == key {
+                            let delta = Double(v.translation.width
+                                + v.translation.height) / 120
+                            commit(start.scale + delta)
+                        }
+                        scaleStart110 = nil
+                    }
             )
     }
 
-    /// (113) 双指捏合缩放（活变换版，覆盖 (112) 直写
-    /// 版）：手势期只更新 livePinch113 的 factor（视图
-    /// transform 跟手），**不写宿主数据**——照片旧制每
-    /// 帧写 scale 触发整页重渲染＋posterImage 同步磁盘
-    /// 解码＝捏合闪屏（§4.4 定源）；松手按起始 scale×
-    /// 最终倍率提交一次。起手落 p113 diary gesture（via
-    /// ＋起手 selected 态，免点选自证）；照片另落
-    /// p113 diary photo zoom（手势期帧数＋applies=0）。
-    private func pinchScaleLive113(key: String, kind: String,
-                                   id: String, selected: Bool,
-                                   current: Double,
-                                   commit: @escaping (Double) -> Void)
+    /// (116) A③：双指捏合＋旋转合一手势（活变换版，取
+    /// 代 (113) 两条独立 simultaneousGesture）。(114)
+    /// 真机落痕：5 行 p113 diary photo zoom 全部
+    /// frames=0、applies=0、commit=1——onEnded 带着正
+    /// 确终值提交、onChanged 一帧未达，视觉即「捏时不
+    /// 动、松手跳一下」（log-114 判读 §2③已证实）。机
+    /// 制嫌疑（代码层）：Magnification 与 Rotation 两
+    /// 条独立 simultaneous 识别器互相取消，且画布层还
+    /// 挂着 minimumDistance=0 的观察拖动，识别链竞争
+    /// 下双指更新被吞、只剩终值。合一为单个
+    /// SimultaneousGesture(Magnification, Rotation) 并
+    /// 以 highPriorityGesture 挂载：同一识别链同帧给出
+    /// factor 与 angle，手势期只写 livePinch113（视图
+    /// transform 跟手、不写宿主数据——(113) §4.4 口径
+    /// 不变），松手 scale/rotation 各提交一次。起手落
+    /// p113 diary gesture via=body-pinch（selected 态自
+    /// 证免点选）；照片另落 p113 diary photo zoom——修
+    /// 后 frames 应 >0，此行即验收判据。
+    private func pinchRotateLive116(key: String, kind: String,
+                                    id: String, selected: Bool,
+                                    currentScale: Double,
+                                    currentRotation: Double,
+                                    commitScale: @escaping (Double) -> Void,
+                                    commitRotation: @escaping (Double) -> Void)
         -> some Gesture {
-        MagnificationGesture()
-            .onChanged { factor in
+        SimultaneousGesture(MagnificationGesture(), RotationGesture())
+            .onChanged { value in
                 if scaleStart110?.key != key {
-                    scaleStart110 = (key, current)
+                    scaleStart110 = (key, currentScale)
+                    rotateStart112 = (key, currentRotation)
                     Breadcrumbs.log("p113 diary gesture via=body-pinch"
                         + " kind=\(kind) id=\(id)"
                         + " selected=\(selected ? 1 : 0)")
                 }
                 var live = livePinch113[key] ?? LivePinch113()
-                live.factor = factor
+                if let factor = value.first { live.factor = factor }
+                if let angle = value.second { live.angle = angle.radians }
                 live.frames += 1
                 livePinch113[key] = live
             }
-            .onEnded { factor in
-                let start = scaleStart110?.key == key
-                    ? scaleStart110!.scale : current
+            .onEnded { value in
+                let startScale = scaleStart110?.key == key
+                    ? scaleStart110!.scale : currentScale
+                let startRot = rotateStart112?.key == key
+                    ? rotateStart112!.rotation : currentRotation
                 if kind == "photo" {
                     Breadcrumbs.log("p113 diary photo zoom id=\(id)"
                         + " frames=\(livePinch113[key]?.frames ?? 0)"
-                        + " applies=0 commit=1 mode=transform")
+                        + " applies=0 commit=1 mode=transform116")
                 }
-                commit(start * Double(factor))
+                if let factor = value.first {
+                    commitScale(startScale * Double(factor))
+                }
+                if let angle = value.second {
+                    commitRotation(startRot + angle.radians)
+                }
                 livePinch113[key] = nil
                 if scaleStart110?.key == key { scaleStart110 = nil }
-            }
-    }
-
-    /// (113) 双指旋转（活变换版）：同捏合口径——手势期
-    /// 只叠 rotationEffect 活角，松手提交绝对角一次。
-    private func pinchRotateLive113(key: String, kind: String,
-                                    id: String, selected: Bool,
-                                    current: Double,
-                                    commit: @escaping (Double) -> Void)
-        -> some Gesture {
-        RotationGesture()
-            .onChanged { angle in
-                if rotateStart112?.key != key {
-                    rotateStart112 = (key, current)
-                    Breadcrumbs.log("p113 diary gesture via=body-rotate"
-                        + " kind=\(kind) id=\(id)"
-                        + " selected=\(selected ? 1 : 0)")
-                }
-                var live = livePinch113[key] ?? LivePinch113()
-                live.angle = angle.radians
-                livePinch113[key] = live
-            }
-            .onEnded { angle in
-                let start = rotateStart112?.key == key
-                    ? rotateStart112!.rotation : current
-                commit(start + angle.radians)
-                livePinch113[key] = nil
                 if rotateStart112?.key == key { rotateStart112 = nil }
             }
     }
@@ -4937,8 +5234,11 @@ struct DiaryPlacementCanvas99: View {
     /// （横拖右/纵拖上为顺时针，140pt ≈ 90°），轻点
     /// （位移 <4pt）仍步进 +15° 微调（(112) 旧行为保
     /// 留）。起手落痕 via=handle-rotate。
+    /// (116) A③：同 scaleHandle110——live/commit 双通道，
+    /// 轻点步进 +15° 走 commit（落盘一次）。
     private func rotateHandle113(key: String, current: Double,
-                                 apply: @escaping (Double) -> Void)
+                                 live: @escaping (Double) -> Void,
+                                 commit: @escaping (Double) -> Void)
         -> some View {
         Image(systemName: "arrow.clockwise")
             .font(.system(size: 12, weight: .bold))
@@ -4961,12 +5261,18 @@ struct DiaryPlacementCanvas99: View {
                         let delta = Double(v.translation.width
                             - v.translation.height) / 140
                             * (Double.pi / 2)
-                        apply(start.rotation + delta)
+                        live(start.rotation + delta)
                     }
                     .onEnded { v in
                         if abs(v.translation.width) < 4,
                            abs(v.translation.height) < 4 {
-                            apply(current + Double.pi / 12)
+                            commit(current + Double.pi / 12)
+                        } else if let start = rotateHandleStart113,
+                                  start.key == key {
+                            let delta = Double(v.translation.width
+                                - v.translation.height) / 140
+                                * (Double.pi / 2)
+                            commit(start.rotation + delta)
                         }
                         rotateHandleStart113 = nil
                     }
@@ -5007,7 +5313,9 @@ struct DiaryPlacementCanvas99: View {
                 let fy = min(Self.maxFy(forContentHeight: size.height),
                              max(0.04,
                     start.fy + Double(value.translation.height / Self.fieldRefHeight)))
-                onPhotoMove?(photo.id, fx, fy)
+                // (116) A③：手势期只写活值（渲染跟手），
+                // 不再每事件调 onPhotoMove 落盘。
+                liveDrag116["p:" + photo.id] = CGPoint(x: fx, y: fy)
             }
             .onEnded { value in
                 if let start = photoDragStart109 {
@@ -5016,6 +5324,10 @@ struct DiaryPlacementCanvas99: View {
                     let fy = min(Self.maxFy(forContentHeight: size.height),
                                  max(0.04,
                         start.fy + Double(value.translation.height / Self.fieldRefHeight)))
+                    // (116) A③：松手提交一次（fx/fy 落盘
+                    // 一次＋下方回锚一次），活值随之清除。
+                    onPhotoMove?(photo.id, fx, fy)
+                    liveDrag116["p:" + photo.id] = nil
                     let pt = Self.point(fx: fx, fy: fy)
                     Breadcrumbs.log("p110 diary coord drag photo=\(photo.id) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
                     // (114) 第 1 条：落点回锚（宿主落盘
@@ -5060,7 +5372,8 @@ struct DiaryPlacementCanvas99: View {
                 let fy = min(Self.maxFy(forContentHeight: size.height),
                              max(0.04,
                     start.fy + Double(value.translation.height / Self.fieldRefHeight)))
-                onMove?(placement.name, fx, fy)
+                // (116) A③：手势期只写活值、不落盘（同照片）。
+                liveDrag116["s:" + placement.name] = CGPoint(x: fx, y: fy)
             }
             .onEnded { value in
                 if let start = dragStart101 {
@@ -5069,6 +5382,9 @@ struct DiaryPlacementCanvas99: View {
                     let fy = min(Self.maxFy(forContentHeight: size.height),
                                  max(0.04,
                         start.fy + Double(value.translation.height / Self.fieldRefHeight)))
+                    // (116) A③：松手提交一次＋回锚（同照片）。
+                    onMove?(placement.name, fx, fy)
+                    liveDrag116["s:" + placement.name] = nil
                     let pt = Self.point(fx: fx, fy: fy)
                     Breadcrumbs.log("p110 diary coord drag name=\(placement.name) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
                     // (114) 第 1 条：落点回锚（同照片口径）。

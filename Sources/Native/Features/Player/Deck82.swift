@@ -1361,6 +1361,10 @@ enum DeckShell110 {
             DeckProbe114.schedulePixelProbe(
                 host: host, page: page, bar: bar,
                 spec: spec.themeSpec, when: "morph-mid", delay: 0.15)
+            // (116) B⑦：整窗合成采样同点调度（morph 中点）。
+            DeckProbe114.scheduleWindowBand116(
+                host: host, page: page, bar: bar,
+                when: "morph-mid", delay: 0.15)
         }
         let delay = max(0.1, morphDuration)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -1488,6 +1492,82 @@ enum DeckProbe114 {
             + " bl=\(corners[2]) br=\(corners[3])"
             + " r=\(String(format: "%.1f", radius))"
             + " ok=\(hard == 0 ? 1 : 0)")
+    }
+
+    static func scheduleWindowBand116(host: String, page: String,
+                                      bar: UIView, when: String,
+                                      delay: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            windowBandProbe116(host: host, page: page, bar: bar, when: when)
+        }
+    }
+
+    /// (116) B⑦：整窗合成采样探针——(114) px 探针是台
+    /// 身子树隔离渲染（台外透明），看不到台与下层内容
+    /// （缝/墙面）合成后的接缝；Miller 图 3 的毛边横线
+    /// 位于台体上沿、跨页面存在，正落在隔离口径盲区，
+    /// (114) 三层探针全过仍未定源（判读 §2⑦）。本探
+    /// 针改整窗渲染：取台身窗口帧上沿外侧 3pt 横带逐
+    /// 列采样，算带内相邻行最大亮度阶跃——成片列出现
+    /// 一致阶跃＝合成缝签名（soft fringe/缝背景透出/
+    /// mask 合成缝下轮按阶跃形态分判）。落痕 p116
+    /// deck win：cols 采样列数、stepCols 阶跃列数
+    /// （>40/255）、maxStep 最大阶跃、meanTop/meanBot
+    /// 带上下沿均亮（缝的明暗方向判读用）。
+    static func windowBandProbe116(host: String, page: String,
+                                   bar: UIView, when: String) {
+        guard let window = bar.window, bar.bounds.width > 4 else {
+            Breadcrumbs.log("p116 deck win host=\(host) page=\(page)"
+                + " when=\(when) skip=nowindow")
+            return
+        }
+        let barFrame = bar.convert(bar.bounds, to: window)
+        let bandH: CGFloat = 3
+        guard barFrame.minY > bandH + 1, barFrame.width > 8 else {
+            Breadcrumbs.log("p116 deck win host=\(host) page=\(page)"
+                + " when=\(when) skip=noband")
+            return
+        }
+        let region = CGRect(x: barFrame.minX,
+                            y: barFrame.minY - bandH,
+                            width: barFrame.width, height: bandH + 2)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let img = UIGraphicsImageRenderer(size: region.size,
+                                          format: format).image { ctx in
+            ctx.cgContext.translateBy(x: -region.minX, y: -region.minY)
+            window.drawHierarchy(in: window.bounds,
+                                 afterScreenUpdates: false)
+        }
+        guard let cg = img.cgImage, let raw = cg.dataProvider?.data,
+              let ptr = CFDataGetBytePtr(raw) else {
+            Breadcrumbs.log("p116 deck win host=\(host) page=\(page)"
+                + " when=\(when) skip=nodata")
+            return
+        }
+        let bpr = cg.bytesPerRow
+        func lum(_ x: Int, _ y: Int) -> Int {
+            let o = y * bpr + x * 4
+            return (Int(ptr[o]) * 299 + Int(ptr[o + 1]) * 587
+                + Int(ptr[o + 2]) * 114) / 1000
+        }
+        var stepCols = 0, maxStep = 0
+        var topSum = 0, botSum = 0
+        for x in 0..<cg.width {
+            var colMax = 0
+            for y in 0..<(cg.height - 1) {
+                colMax = max(colMax, abs(lum(x, y + 1) - lum(x, y)))
+            }
+            if colMax > 40 { stepCols += 1 }
+            maxStep = max(maxStep, colMax)
+            topSum += lum(x, 0)
+            botSum += lum(x, cg.height - 1)
+        }
+        let cols = max(cg.width, 1)
+        Breadcrumbs.log("p116 deck win host=\(host) page=\(page)"
+            + " when=\(when) cols=\(cg.width) stepCols=\(stepCols)"
+            + " maxStep=\(maxStep)"
+            + " meanTop=\(topSum / cols) meanBot=\(botSum / cols)")
     }
 
     /// 约束层：layout 完成点读台身生效约束（宿主视图上

@@ -701,17 +701,45 @@ enum DiaryDogFrame102 {
     }
 }
 
+/// (116) A①：日记 APNG 承载容器——StickerView 本体在
+/// init 写死 isUserInteractionEnabled=false（宠物全场共
+/// 用、关交互是别处的承重设定，不许动全局开关），作
+/// representable 根视图时 UIKit 命中测试整棵子树跳过，
+/// 落在狗身上的触摸永远到不了 SwiftUI 手势层（log-114
+/// 判读 §1(a) 代码坐实：全会话狗手势落痕为零、静态件
+/// 全套对照）。修法只在日记承载侧：外包一层可交互的
+/// 透明容器作根视图，StickerView 作子视图填满——容器
+/// 命中测试返回自身，触摸由此投递给包裹它的 SwiftUI
+/// 手势（拖动/点选/捏合/旋转）；StickerView 自身行为
+/// （解码/循环/相位）逐值不变。
+final class DiaryAPNGStickerContainer116: UIView {
+    let stickerView = StickerView()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = true
+        backgroundColor = .clear
+        stickerView.backgroundColor = .clear
+        addSubview(stickerView)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        stickerView.frame = bounds
+    }
+}
+
 /// SwiftUI 承载 StickerView（APNG 循环）。
+/// (116) A①：根视图改 DiaryAPNGStickerContainer116
+/// （可交互承载，见上注）；调用点（画布/贴纸抽屉）零改动。
 struct DiaryAPNGStickerView102: UIViewRepresentable {
     let name: String
-    func makeUIView(context: Context) -> StickerView {
-        let view = StickerView()
-        view.backgroundColor = .clear
-        view.setSticker(name, mode: .loop)
+    func makeUIView(context: Context) -> DiaryAPNGStickerContainer116 {
+        let view = DiaryAPNGStickerContainer116()
+        view.stickerView.setSticker(name, mode: .loop)
         return view
     }
-    func updateUIView(_ view: StickerView, context: Context) {
-        view.setSticker(name, mode: .loop)
+    func updateUIView(_ view: DiaryAPNGStickerContainer116, context: Context) {
+        view.stickerView.setSticker(name, mode: .loop)
     }
 }
 
