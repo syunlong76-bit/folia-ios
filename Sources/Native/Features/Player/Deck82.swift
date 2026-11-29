@@ -1047,8 +1047,8 @@ enum DeckGeometry102 {
                 v.isNaN ? "-" : String(format: "%.1f", v)
             }
             Breadcrumbs.log("p110 deck edge host=\(host)"
-                + " dTheme=\(dTheme.map(fmt).joined(separator: \",\"))"
-                + " dMask=\(dMask.map(fmt).joined(separator: \",\"))"
+                + " dTheme=\(dTheme.map(fmt).joined(separator: ","))"
+                + " dMask=\(dMask.map(fmt).joined(separator: ","))"
                 + " topT=\(fmt(dMask[1])) topMidx=\(fmt(topMid))"
                 + " edgeEq=\(edgeEq)")
             // (110) A 改版验收落痕：presentationLayer 实测。
@@ -1134,12 +1134,16 @@ enum DeckGeometry102 {
         }
         let orient = (bar.window?.bounds.width ?? 0)
             > (bar.window?.bounds.height ?? 0) ? "land" : "port"
+        let cornersStr = presCorners.map(fmt).joined(separator: "/")
+        let expStr = spec.map {
+            $0.corners.map(fmt).joined(separator: "/")
+        } ?? "-/-/-/-"
         Breadcrumbs.log("p110 deck pres host=\(host)"
             + " form=\(spec?.formName ?? "-")"
             + " orient=\(orient)"
             + " w=\(Int(barLayer.bounds.width))"
-            + " corners=\(presCorners.map(fmt).joined(separator: \"/"))"
-            + " exp=\(spec.map { $0.corners.map(fmt).joined(separator: \"/") } ?? "-/-/-/-")"
+            + " corners=\(cornersStr)"
+            + " exp=\(expStr)"
             + " cornerOk=\(cornerOk)"
             + " topT=\(fmt(topT)) topMid=\(fmt(topMid)) topOk=\(topOk)"
             + " maskbbox=\(maskBBoxEq)"
