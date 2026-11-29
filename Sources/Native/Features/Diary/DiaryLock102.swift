@@ -745,9 +745,34 @@ enum DiaryBodyFont102 {
         .init(id: "song", display: "宋体", psName: "Songti SC", size: 17, dy: 7),
     ]
 
+    /// (110) 终包追加：逐款字体贴线客观量落痕（每启动
+    /// 一次，首次取 spec 时触发）。lh/asc/desc 为真机
+    /// UIFont 实测度量，spacing=32−lh 即正文行距补格值；
+    /// 逐款贴线精度属视觉签收（Miller 真机），此落痕只
+    /// 代验度量与 dy 表是否齐全、字体是否可解析。
+    private static var metricsLogged110 = false
+    static func logMetrics110() {
+        guard !metricsLogged110 else { return }
+        metricsLogged110 = true
+        for s in specs110 {
+            if let ui = UIFont(name: s.psName, size: s.size) {
+                Breadcrumbs.log("p110 diary font id=\(s.id) ok=1"
+                    + " lh=\(String(format: "%.2f", ui.lineHeight))"
+                    + " asc=\(String(format: "%.2f", ui.ascender))"
+                    + " desc=\(String(format: "%.2f", ui.descender))"
+                    + " size=\(Int(s.size)) dy=\(Int(s.dy))"
+                    + " spacing=\(String(format: "%.2f", 32 - ui.lineHeight))")
+            } else {
+                Breadcrumbs.log("p110 diary font id=\(s.id) ok=0"
+                    + " size=\(Int(s.size)) dy=\(Int(s.dy))")
+            }
+        }
+    }
+
     /// 旧档 fontName 归一：spec id 原样、PostScript 名与
     /// 旧系统名映射、未知值回落楷体。
     static func spec(for name: String?) -> DiaryFontSpec110 {
+        logMetrics110()
         guard let name, !name.isEmpty else { return specs110[0] }
         if let hit = specs110.first(where: { $0.id == name || $0.psName == name }) {
             return hit
