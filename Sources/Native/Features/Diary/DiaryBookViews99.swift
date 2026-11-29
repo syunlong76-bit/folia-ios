@@ -3609,6 +3609,7 @@ enum DiaryPrintBaseProbe116 {
         }
         let zoneH = CGFloat(max(1, lineCount)) * 32 + 32
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+          Task { @MainActor in
             let scale: CGFloat = 2
             func render(_ withText: Bool) -> CGImage? {
                 let r = ImageRenderer(content: DiaryPrintBaseZone116(
@@ -3694,6 +3695,7 @@ enum DiaryPrintBaseProbe116 {
                 + " d=\(deltas.map(String.init).joined(separator: ","))"
                 + " desc=\(String(format: "%.1f", -ui.descender))"
                 + " asc=\(String(format: "%.1f", ui.ascender))")
+          }
         }
     }
 }
