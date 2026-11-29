@@ -110,7 +110,14 @@ struct DiaryEntry99: Codable, Identifiable, Equatable {
     var dateKey: String
     var createdAt: TimeInterval
     var text: String
-    /// 情绪标签（预设：开心/低落/失眠/通勤/平静/想哭/兴奋），可空。
+    /// (110) G #18：条目标题（样板 DiaryPage 标题行：正文
+    /// 字号+3、粗体、就地可编辑）；旧档缺键回落空串。
+    var title: String = ""
+    /// (110) G #19：歌曲卡歌词行（记一笔时取当时当前歌
+    /// 词行）；旧档缺键回落 nil、不渲染。
+    var lyric: String? = nil
+    /// 情绪标签（(110) G #21 改回样板 6 个：开心/平静/
+    /// 低落/失眠/通勤/想念），可空。
     var mood: String?
     /// 贴纸相对路径（Diary/Stickers/<类>/<名>.png 里的 <类>/<名>），正文区小图呈现。
     var stickerNames: [String]
@@ -144,6 +151,7 @@ extension DiaryEntry99 {
         case songId, songTitle, songArtist, songArtwork, fromDraft
         case fontName, scanAllowed
         case photos, tags
+        case title, lyric
     }
 
     /// 旧档兼容解码：placements 缺键回落空数组，其余键与
@@ -154,6 +162,8 @@ extension DiaryEntry99 {
         dateKey = try c.decode(String.self, forKey: .dateKey)
         createdAt = try c.decode(TimeInterval.self, forKey: .createdAt)
         text = try c.decode(String.self, forKey: .text)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        lyric = try c.decodeIfPresent(String.self, forKey: .lyric)
         mood = try c.decodeIfPresent(String.self, forKey: .mood)
         stickerNames = try c.decode([String].self, forKey: .stickerNames)
         placements = try c.decodeIfPresent(
@@ -176,6 +186,8 @@ extension DiaryEntry99 {
         try c.encode(dateKey, forKey: .dateKey)
         try c.encode(createdAt, forKey: .createdAt)
         try c.encode(text, forKey: .text)
+        try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(lyric, forKey: .lyric)
         try c.encodeIfPresent(mood, forKey: .mood)
         try c.encode(stickerNames, forKey: .stickerNames)
         try c.encode(placements, forKey: .placements)
@@ -200,7 +212,10 @@ final class DiaryStore99: ObservableObject {
 
     static let shared = DiaryStore99()
 
-    static let moods = ["开心", "低落", "失眠", "通勤", "平静", "想哭", "兴奋"]
+    /// (110) G #21：心情清单改回样板 6 个逐值（旧 7 个含
+    /// 想哭/兴奋、缺想念——旧条目若存了想哭/兴奋，抽屉无
+    /// 对应 chip、按未设置显示，数据不删）。
+    static let moods = ["开心", "平静", "低落", "失眠", "通勤", "想念"]
 
     @Published private(set) var entries: [DiaryEntry99] = []
     @Published private(set) var trashed: [DiaryEntry99] = []
@@ -291,12 +306,15 @@ final class DiaryStore99: ObservableObject {
                   fontName: String? = nil,
                   scanAllowed: Bool = true,
                   photos: [DiaryPhotoPlacement109] = [],
-                  tags: [String] = []) -> DiaryEntry99 {
+                  tags: [String] = [],
+                  title: String = "",
+                  lyric: String? = nil) -> DiaryEntry99 {
         let entry = DiaryEntry99(
             id: UUID().uuidString,
             dateKey: Self.dateKey(for: Date()),
             createdAt: Date().timeIntervalSince1970,
-            text: text, mood: mood, stickerNames: stickerNames,
+            text: text, title: title, lyric: lyric,
+            mood: mood, stickerNames: stickerNames,
             placements: placements,
             songId: song?.id, songTitle: song?.title, songArtist: song?.artist,
             songArtwork: song?.artwork, fromDraft: false, fontName: fontName,
@@ -310,23 +328,64 @@ final class DiaryStore99: ObservableObject {
 
     func updateEntry(_ entry: DiaryEntry99) {
         guard let idx = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        let wasScanAllowed = entries[idx].scanAllowed
         entries[idx] = entry
         save()
         Breadcrumbs.log("p99 diary save")
+        // (110) H：已发布条目再编辑保存 → 重新上行覆盖；
+        // 扫码开关由开变关 → 撤下（契约 §3.1/§3.3）。
+        if entry.scanAllowed {
+            DiaryVisitorUpload110.upload(entry)
+        } else if wasScanAllowed {
+            DiaryVisitorUpload110.remove(entryId: entry.id)
+        }
+    }
+
+    /// (110) H：上行 409 时为条目换新 UUID（契约 §2），
+    /// 返回换 id 后的条目供重试一次。
+    @discardableResult
+    func regenerateEntryId(_ oldId: String) -> DiaryEntry99? {
+        if let idx = entries.firstIndex(where: { $0.id == oldId }) {
+            entries[idx].id = UUID().uuidString
+            save()
+            return entries[idx]
+        }
+        if let idx = trashed.firstIndex(where: { $0.id == oldId }) {
+            trashed[idx].id = UUID().uuidString
+            save()
+            return trashed[idx]
+        }
+        return nil
+    }
+
+    /// (110) G #48：页脚真序号——全部条目（正式＋回收
+    /// 站）按创建时间升序的位次（1 起），代旧 id 哈希派
+    /// 生（同条目恒定性让位于真序号语义；彻底删除会使
+    /// 其后序号前移，属序号本性）。
+    func serialNumber(for entryId: String) -> Int {
+        let all = (entries + trashed).sorted { $0.createdAt < $1.createdAt }
+        guard let idx = all.firstIndex(where: { $0.id == entryId }) else { return 0 }
+        return idx + 1
     }
 
     /// 删除进回收站（可恢复）。
     func trashEntry(id: String) {
         guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
-        trashed.insert(entries.remove(at: idx), at: 0)
+        let entry = entries.remove(at: idx)
+        trashed.insert(entry, at: 0)
         save()
+        // (110) H：移入回收站即撤下访客页（契约 §3.3）。
+        if entry.scanAllowed { DiaryVisitorUpload110.remove(entryId: id) }
     }
 
     func restoreEntry(id: String) {
         guard let idx = trashed.firstIndex(where: { $0.id == id }) else { return }
-        entries.insert(trashed.remove(at: idx), at: 0)
+        let entry = trashed.remove(at: idx)
+        entries.insert(entry, at: 0)
         entries.sort { $0.createdAt > $1.createdAt }
         save()
+        // (110) H：恢复条目按契约重新上行（开关开时）。
+        if entry.scanAllowed { DiaryVisitorUpload110.upload(entry) }
     }
 
     func purgeEntry(id: String) {
@@ -337,6 +396,8 @@ final class DiaryStore99: ObservableObject {
         }
         trashed.removeAll { $0.id == id }
         save()
+        // (110) H：彻底删除再发一次撤下（幂等兜底）。
+        DiaryVisitorUpload110.remove(entryId: id)
     }
 
     func setEditorAutosave(_ text: String) {

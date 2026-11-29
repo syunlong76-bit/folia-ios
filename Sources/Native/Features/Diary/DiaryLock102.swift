@@ -529,13 +529,28 @@ private struct DiaryLockScreen102: View {
 final class DiaryFontSignature102: ObservableObject {
     static let shared = DiaryFontSignature102()
 
-    /// 可选字体（运行时按设备可用性过滤）：手写体优先。
+    /// (110) G #51：签名字体清单改样板 SIG_FONTS 六款
+    /// （马善政体/志莽行书/龙藏体/刘建毛草/Caveat/
+    /// Dancing Script）——全部随 App 打包（OFL），不再
+    /// 运行时按系统名过滤（旧口径真机只剩两款英文体）。
+    /// 存量值为 PostScript 名，与新清单同名制、零迁移。
     static let candidateFonts = [
-        "HanziPen SC", "Wawati SC", "Yuppy SC",
-        "Bradley Hand", "Snell Roundhand", "Kaiti SC",
+        "MaShanZheng-Regular", "ZhiMangXing-Regular",
+        "LongCang-Regular", "LiuJianMaoCao-Regular",
+        "Caveat-Regular", "DancingScript-Regular",
     ]
-    static var availableFonts: [String] {
-        candidateFonts.filter { UIFont(name: $0, size: 20) != nil }
+    static var availableFonts: [String] { candidateFonts }
+    /// 显示名（抽屉 chip 用）。
+    static func displayName(for psName: String) -> String {
+        switch psName {
+        case "MaShanZheng-Regular": return "马善政体"
+        case "ZhiMangXing-Regular": return "志莽行书"
+        case "LongCang-Regular": return "龙藏体"
+        case "LiuJianMaoCao-Regular": return "刘建毛草"
+        case "Caveat-Regular": return "Caveat"
+        case "DancingScript-Regular": return "Dancing Script"
+        default: return psName
+        }
     }
 
     @Published var text: String {
@@ -557,9 +572,11 @@ final class DiaryFontSignature102: ObservableObject {
     }
 
     private init() {
-        text = defaults.string(forKey: Key.text) ?? ""
+        // (110) G #50：字体签名缺省文字「石云龙」（Miller
+        // 本名，样板定版缺省）；已存过空串的用户保持空。
+        text = defaults.string(forKey: Key.text) ?? "石云龙"
         fontName = defaults.string(forKey: Key.font)
-            ?? Self.availableFonts.first ?? "Bradley Hand"
+            ?? Self.availableFonts.first ?? "MaShanZheng-Regular"
         channel = defaults.string(forKey: Key.channel) ?? "hand"
     }
 
@@ -602,12 +619,22 @@ enum DiaryQRCode102 {
         return UIImage(cgImage: cg)
     }
 
-    /// 条目短链（访客页地址的编码源；扫码打开这一页）。
+    /// (110) H：印码基础地址单一常量（契约 §1 定版）——
+    /// GitHub Pages 访客页。将来注册 virelai.app 只改此
+    /// 一处（访客页同时解析路径末段 id，平滑切换）。
+    static let visitorBase110 =
+        "https://syunlong76-bit.github.io/folia-showcase-assets/visitor/d.html?id="
+    /// 条目公开 id（契约 §2：UUID 前 8 位小写十六进制）。
+    static func publicId(for entryId: String) -> String {
+        String(entryId.prefix(8)).lowercased()
+    }
+    /// 纸面小字短链（同源拼出，去协议头分两段显示防溢出）。
     static func shortLink(for entryId: String) -> String {
-        "virelai.app/d/\(entryId.prefix(8).lowercased())"
+        "syunlong76-bit.github.io/folia-showcase-assets/visitor/d.html?id="
+            + publicId(for: entryId)
     }
     static func shortURL(for entryId: String) -> String {
-        "https://" + shortLink(for: entryId)
+        visitorBase110 + publicId(for: entryId)
     }
     /// 页脚序号：由条目 id 确定性派生（同条目恒同号）。
     static func serial(for entryId: String) -> String {
@@ -654,21 +681,64 @@ struct DiaryAPNGStickerView102: UIViewRepresentable {
     }
 }
 
-/// 正文字体（102 第 2 项：编辑态可选、随条目持久化、
-/// 打印按所选字体输出）。默认 Songti SC。
+/// (110) G #25/#27/#28：正文字体清单改样板 BODY_FONTS
+/// 六款逐值（id 与访客页契约/样板 lib 同名，跨面单源）：
+/// 楷体 17 dy7、马善政体 16 dy5、志莽行书 15 dy6、龙藏
+/// 体 16 dy4、刘建毛草 15 dy8、宋体 17 dy7。字体文件随
+/// App 打包（Resources/DiaryFonts，UIAppFonts 注册，全
+/// 部 OFL 开源字体）：马善政体/志莽行书/龙藏体/刘建毛
+/// 草为 Google Fonts 官方 TTF；楷体无同名开源字体，以
+/// 霞鹜文楷（LXGW WenKai，OFL，GB2312 子集）代「楷体」
+/// 槽位（字形为楷书风格，报告明示）；宋体用系统 Songti
+/// SC（iOS 内置、真机恒在）。缺省回落楷体（样板口径）。
+/// 条目 fontName 存 spec id；旧档存量值（"Songti SC"
+/// 等 PostScript 名）按映射表归一，读旧档零迁移。
+struct DiaryFontSpec110 {
+    let id: String
+    let display: String
+    let psName: String
+    let size: CGFloat
+    let dy: CGFloat
+}
+
 enum DiaryBodyFont102 {
-    static let candidates = ["Songti SC", "Kaiti SC", "HanziPen SC",
-                             "Wawati SC", "Yuppy SC"]
-    static var available: [String] {
-        candidates.filter { UIFont(name: $0, size: 16) != nil }
-    }
-    static func font(name: String?, size: CGFloat) -> Font {
-        if let name, available.contains(name) {
-            return .custom(name, size: size)
+    static let specs110: [DiaryFontSpec110] = [
+        .init(id: "kai", display: "楷体", psName: "LXGWWenKai-Regular", size: 17, dy: 7),
+        .init(id: "mashanzheng", display: "马善政体", psName: "MaShanZheng-Regular", size: 16, dy: 5),
+        .init(id: "zhimangxing", display: "志莽行书", psName: "ZhiMangXing-Regular", size: 15, dy: 6),
+        .init(id: "longcang", display: "龙藏体", psName: "LongCang-Regular", size: 16, dy: 4),
+        .init(id: "liujianmaocao", display: "刘建毛草", psName: "LiuJianMaoCao-Regular", size: 15, dy: 8),
+        .init(id: "song", display: "宋体", psName: "Songti SC", size: 17, dy: 7),
+    ]
+
+    /// 旧档 fontName 归一：spec id 原样、PostScript 名与
+    /// 旧系统名映射、未知值回落楷体。
+    static func spec(for name: String?) -> DiaryFontSpec110 {
+        guard let name, !name.isEmpty else { return specs110[0] }
+        if let hit = specs110.first(where: { $0.id == name || $0.psName == name }) {
+            return hit
         }
-        return .custom("Songti SC", size: size)
+        switch name {
+        case "Kaiti SC": return specs110[0]
+        case "Songti SC": return specs110[5]
+        default: return specs110[0]
+        }
     }
+
+    /// 字体抽屉/工具行后缀用的 id 清单（样板序）。
+    static var available: [String] { specs110.map(\.id) }
+
+    static func font(name: String?, size: CGFloat) -> Font {
+        .custom(spec(for: name).psName, size: size)
+    }
+
+    /// 正文专用：字号走 spec（15–17 逐款值，#22）。
+    static func bodyFont(name: String?) -> Font {
+        let s = spec(for: name)
+        return .custom(s.psName, size: s.size)
+    }
+
     static func displayName(_ name: String?) -> String {
-        name ?? "Songti SC"
+        spec(for: name).display
     }
 }

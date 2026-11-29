@@ -56,6 +56,16 @@ targets:
       # 由 XmasGLB103 最小加载器读取）
       - path: Resources/ChristmasTown
         type: folder
+      # (110) G：日记样板字体（正文 4 款手写体＋楷体代用＋签
+      # 名拉丁 2 款，全部 OFL 开源字体；逐文件收录走 UIAppFonts
+      # 注册，不用 folder reference——字体须以独立资源入包）
+      - path: Resources/DiaryFonts/MaShanZheng-Regular.ttf
+      - path: Resources/DiaryFonts/ZhiMangXing-Regular.ttf
+      - path: Resources/DiaryFonts/LongCang-Regular.ttf
+      - path: Resources/DiaryFonts/LiuJianMaoCao-Regular.ttf
+      - path: Resources/DiaryFonts/LXGWWenKai-Regular.ttf
+      - path: Resources/DiaryFonts/Caveat-Regular.ttf
+      - path: Resources/DiaryFonts/DancingScript-Regular.ttf
     info:
       path: Info.plist
       # 注意：XcodeGen 在 generate 时按这里的 properties 重写 Info.plist，
@@ -93,6 +103,16 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         UIBackgroundModes:
           - audio
+        # (110) G：日记样板字体注册（Resources/DiaryFonts 逐
+        # 文件入包；PostScript 名见 DiaryFonts110 清单）。
+        UIAppFonts:
+          - MaShanZheng-Regular.ttf
+          - ZhiMangXing-Regular.ttf
+          - LongCang-Regular.ttf
+          - LiuJianMaoCao-Regular.ttf
+          - LXGWWenKai-Regular.ttf
+          - Caveat-Regular.ttf
+          - DancingScript-Regular.ttf
         # (75) 真 Live Activity 总开关（缺此键系统恒不呈现
         # 活动、request 直接失败）。
         NSSupportsLiveActivities: true
