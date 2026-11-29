@@ -2613,6 +2613,14 @@ final class WallPrototypeViewController: UIViewController,
         // 璃明度差分界，与控制台浮层同口径）。
         menu.clipsToBounds = true
         menu.layer.cornerRadius = PlaylistLayout101.styleMenuCorner
+        // (110) 追加（全 App 弹出菜单统一毛玻璃）：描边与
+        // 本文件胶囊台玻璃层同值（1pt 白 0.30，见台面
+        // glassTint 描边），圆角沿用 styleMenuCorner=18；
+        // 底无实心层——blur 本体＋其上 tint 黑 28/28/31
+        // alpha 0.55 半透色层（透主题色），opaque=0。
+        menu.layer.borderWidth = 1
+        menu.layer.borderColor = UIColor.white
+            .withAlphaComponent(0.30).cgColor
         menu.isHidden = true
         menu.alpha = 0
         // (107) 第 3 项：不再改 layer.anchorPoint——(106)
@@ -2877,6 +2885,10 @@ final class WallPrototypeViewController: UIViewController,
                b > r + 0.05, !(r > 0.9 && g > 0.9) { blueFlag = 1 }
         }
         Breadcrumbs.log("p110 menu deblue rows=\(styleMenuRows106.count) blue=\(blueFlag)")
+        // (110) 追加：毛玻璃口径落痕（材质/字色/底不透明
+        // 与否），视觉效果本身待真机签收。
+        Breadcrumbs.log("p110 menu glass host=playlist"
+            + " material=systemUltraThinMaterialDark tint=#FFFFFF opaque=0")
         styleMenuDismiss106?.isHidden = false
         menu.isHidden = false
         // (107) 第 3 项：自右上角（样式钮正下方锚点）弹

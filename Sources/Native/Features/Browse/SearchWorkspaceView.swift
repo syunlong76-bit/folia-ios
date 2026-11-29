@@ -113,6 +113,11 @@ struct SearchWorkspaceView: View {
     /// 进面包屑。
     @State private var qqEnabled62 = SettingsStore.searchProviderQQEnabled62
     @State private var kugouEnabled62 = SettingsStore.searchProviderKugouEnabled62
+    /// (110) 追加（Miller 15:06 点名）：平台菜单开合——系统
+    /// SwiftUI Menu 的呈现层是系统实心卡（浅色主题下纯白），
+    /// 压在毛玻璃搜索页上突兀且无 API 可改材质；改自绘毛
+    /// 玻璃下拉（providerDropdown110），开合走本状态。
+    @State private var providerMenuOpen110 = false
     /// (62) §7 批量收进：多选态与已选集（行长按进入）。
     @State private var selecting62 = false
     @State private var selectedIds62: Set<String> = []
@@ -228,6 +233,32 @@ struct SearchWorkspaceView: View {
                 .padding(.top, isLandscape99 ? 8 : 14)
             }
 
+            // (110) 追加：平台毛玻璃下拉（开时）——透明命中
+            // 层在下（点任意处收起、含再点胶囊本体），面板
+            // 在其上锚头部右缘：顶距＝头部顶 padding＋胶囊
+            // 高 40＋间隙 6，右距与头部横 padding 同 20。
+            if providerMenuOpen110 {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.32,
+                                               dampingFraction: 0.85)) {
+                            providerMenuOpen110 = false
+                        }
+                    }
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        Spacer()
+                        providerDropdown110
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, (isLandscape99 ? 8 : 16) + 46)
+                .transition(.opacity.combined(
+                    with: .scale(scale: 0.95, anchor: .topTrailing)))
+            }
+
             // (62) §7 多选底栏：收进日记本（addBatch）/ 加入
             // 队列 / 取消。收进后退出多选态并 toast 回执。
             if selecting62 {
@@ -321,24 +352,20 @@ struct SearchWorkspaceView: View {
     /// 菜单＝(106) 三行构成：网易云恒勾选不可点、QQ音乐/
     /// 酷狗按开关状态勾选，点击切换开关。
     private var providerMenu108: some View {
-        Menu {
-            Button {} label: {
-                Label("网易云", systemImage: "checkmark")
+        // (110) 追加：胶囊本体不变（收起恒显「网易云」＋箭
+        // 头、Capsule＋高 40＋field101），点按改开自绘毛玻
+        // 璃下拉（providerDropdown110，本体在 body 顶层锚
+        // 右上），不再走系统 Menu 实心卡。
+        Button {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                providerMenuOpen110.toggle()
             }
-            .disabled(true)
-            Button { toggleQQ99() } label: {
-                if qqEnabled62 {
-                    Label("QQ音乐", systemImage: "checkmark")
-                } else {
-                    Text("QQ音乐")
-                }
-            }
-            Button { toggleKugou99() } label: {
-                if kugouEnabled62 {
-                    Label("酷狗", systemImage: "checkmark")
-                } else {
-                    Text("酷狗")
-                }
+            if providerMenuOpen110 {
+                Breadcrumbs.log("p110 menu glass host=search"
+                    + " material=ultraThinMaterial"
+                    + " tint=\(stageLight101 ? "#211D18" : "#F4F4F5") opaque=0")
+                Breadcrumbs.log("p108 search prov menu open"
+                    + " qq=\(qqEnabled62 ? 1 : 0) kg=\(kugouEnabled62 ? 1 : 0)")
             }
         } label: {
             HStack(spacing: 4) {
@@ -354,13 +381,69 @@ struct SearchWorkspaceView: View {
             .frame(height: 40)
             .background(Capsule().fill(field101))
         }
-        // (108) 落痕：胶囊菜单打开一条（与 Menu 自身点按
-        // 并行触发，不拦截开合）。
-        .simultaneousGesture(TapGesture().onEnded {
-            Breadcrumbs.log("p108 search prov menu open"
-                + " qq=\(qqEnabled62 ? 1 : 0) kg=\(kugouEnabled62 ? 1 : 0)")
-        })
+        .buttonStyle(.plain)
         .accessibilityLabel("搜索平台：网易云")
+    }
+
+    /// (110) 追加：平台下拉本体——毛玻璃单源与全页同构
+    /// （ultraThinMaterial 打底＋glassTint101 主题色层透出
+    /// 下层主题色，无任何实心底）；圆角 18＋描边 1pt 白
+    /// 0.30 与歌单样式菜单/胶囊台玻璃圆钮同语言（样式菜
+    /// 单 styleMenuCorner=18、玻璃描边白 0.30 既有值）；
+    /// 行高 44、字 15 与样式菜单行同值；文字/勾走 ink 主
+    /// 题前景单源（随主题深浅翻色），不许系统蓝。三行构
+    /// 成与 (108) 一致：网易云恒勾选不可点、QQ音乐/酷狗
+    /// 点行切换聚合开关（toggle 通路不变），点后收起。
+    private var providerDropdown110: some View {
+        VStack(spacing: 0) {
+            providerRow110(title: "网易云", checked: true, enabled: false) {}
+            providerRow110(title: "QQ音乐", checked: qqEnabled62, enabled: true) {
+                toggleQQ99()
+            }
+            providerRow110(title: "酷狗", checked: kugouEnabled62, enabled: true) {
+                toggleKugou99()
+            }
+        }
+        .padding(6)
+        .frame(width: 168)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 18).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 18).fill(glassTint101)
+            })
+        .overlay(RoundedRectangle(cornerRadius: 18)
+            .stroke(Color.white.opacity(0.30), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func providerRow110(title: String, checked: Bool,
+                                enabled: Bool,
+                                action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                providerMenuOpen110 = false
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 15))
+                    .foregroundColor(ink)
+                Spacer()
+                if checked {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(ink)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white.opacity(checked ? 0.13 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 
     // MARK: - 头部（(101) 定版一行：搜索框 40 + 页签并排 + 平台胶囊）

@@ -3043,6 +3043,10 @@ struct DiaryShareView99: View {
     @State private var signatureFraction: Double = 0
     @State private var printDone = false
     @State private var printRun = 0
+    /// (110) 追加（全 App 弹出菜单统一毛玻璃）：完成栏
+    /// 「状态·心情」菜单开合——原走系统 SwiftUI Menu 实
+    /// 心卡，改自绘毛玻璃下拉（moodDropdown110）。
+    @State private var moodMenuOpen110 = false
     @State private var showActivity = false
     @State private var shareItems: [Any] = []
     @State private var paperOffset: CGSize = .zero
@@ -3222,19 +3226,35 @@ struct DiaryShareView99: View {
                 }
             }
             HStack(spacing: 18) {
-                Menu {
-                    ForEach([nil as String?] + DiaryStore99.moods.map { $0 as String? },
-                            id: \.self) { mood in
-                        Button(mood ?? "未设置") {
-                            var updated = entry
-                            updated.mood = mood
-                            DiaryStore99.shared.updateEntry(updated)
-                        }
+                // (110) 追加：心情选择改自绘毛玻璃下拉（向
+                // 上展开，面板见 moodDropdown110）；写盘通路
+                // 不变（updateEntry），点行即收。再点本体收起。
+                Button {
+                    withAnimation(.spring(response: 0.32,
+                                          dampingFraction: 0.85)) {
+                        moodMenuOpen110.toggle()
+                    }
+                    if moodMenuOpen110 {
+                        Breadcrumbs.log("p110 menu glass host=diary"
+                            + " material=ultraThinMaterial"
+                            + " tint=#F3EDE1 opaque=0")
                     }
                 } label: {
                     Text("状态 · \(entry.mood ?? "未设置")")
                         .font(DiaryPaper99.song(13))
                         .foregroundColor(.white.opacity(0.75))
+                }
+                .buttonStyle(.plain)
+                .overlay(alignment: .topLeading) {
+                    if moodMenuOpen110 {
+                        moodDropdown110
+                            // 面板高＝内距 6×2＋行 44×7＝320，
+                            // 底缘停在本体顶上方 8。
+                            .offset(y: -328)
+                            .transition(.opacity.combined(
+                                with: .scale(scale: 0.95,
+                                             anchor: .bottomLeading)))
+                    }
                 }
                 Button {
                     printRun += 1
@@ -3249,6 +3269,58 @@ struct DiaryShareView99: View {
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 14)
+    }
+
+    /// (110) 追加：心情毛玻璃下拉——ultraThinMaterial 打
+    /// 底＋黑 0.25 半透色层（与本覆层深底同族、无实心
+    /// 底），圆角 18＋描边 1pt 白 0.30 与全 App 弹出菜单
+    /// 同语言；行高 44、文字走面板前景单源 panelText，
+    /// 当前项白 0.13 高亮＋勾（panelText 色），不许系统蓝。
+    /// 行集与旧 Menu 同：未设置＋DiaryStore99.moods 六档。
+    private var moodDropdown110: some View {
+        VStack(spacing: 0) {
+            ForEach([nil as String?] + DiaryStore99.moods.map { $0 as String? },
+                    id: \.self) { mood in
+                Button {
+                    var updated = entry
+                    updated.mood = mood
+                    DiaryStore99.shared.updateEntry(updated)
+                    withAnimation(.spring(response: 0.32,
+                                          dampingFraction: 0.85)) {
+                        moodMenuOpen110 = false
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(mood ?? "未设置")
+                            .font(DiaryPaper99.song(14))
+                            .foregroundColor(DiaryPaper99.panelText)
+                        Spacer()
+                        if entry.mood == mood {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(DiaryPaper99.panelText)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(width: 150, height: 44)
+                    .background(RoundedRectangle(cornerRadius: 12)
+                        .fill(Color.white.opacity(
+                            entry.mood == mood ? 0.13 : 0)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 18).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(Color.black.opacity(0.25))
+            })
+        .overlay(RoundedRectangle(cornerRadius: 18)
+            .stroke(Color.white.opacity(0.30), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 
     private func completionCapsule110(_ title: String, primary: Bool,
