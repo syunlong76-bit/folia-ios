@@ -1319,6 +1319,12 @@ struct DiaryEntryPage104: View {
             // 内容不超页时禁用滚动（与旧整页形态无差、贴纸
             // 拖动手势零干扰）；超页才成可滚长纸。
             .scrollDisabled(contentHeight110 <= pageGeo.size.height + 1)
+            // (111) 打印格式对照（书页侧）：pageGeo 只在
+            // 本闭包内，落痕在此打（出现＋宽度变化各一枚）。
+            .onAppear { logPageFmt111(width: pageGeo.size.width) }
+            .onChange(of: pageGeo.size.width) { _, w in
+                logPageFmt111(width: w)
+            }
             // (110) DS 二轮 A2：滚动偏移读取坐标空间（页
             // 内容自报 minY 取负＝已滚距离）。
             .coordinateSpace(name: "diaryScroll110")
@@ -1355,18 +1361,22 @@ struct DiaryEntryPage104: View {
                 let pt = DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy)
                 Breadcrumbs.log("p110 diary printcoord side=book photo=\(ph.id) x=\(Int(pt.x)) y=\(Int(pt.y)) slice=\(DiaryPlacementCanvas99.sliceIndex(forContentY: pt.y)) inY=\(Int(DiaryPlacementCanvas99.sliceOffsetY(forContentY: pt.y)))")
             }
-            // (111) 打印格式对照（书页侧）：字体/行距/正文
-            // 宽与打印面 p111 diary print 同名字段对账——
-            // 字体与行距须逐值相同，断行差只许来自 bodyw 差。
-            let lh = (UIFont(name: bodySpec110.psName,
-                             size: bodySpec110.size)
-                      ?? UIFont.systemFont(ofSize: bodySpec110.size)).lineHeight
-            Breadcrumbs.log("p111 diary pagefmt id=\(entry.id)"
-                + " font=\(bodySpec110.id)"
-                + " bodyw=\(Int(pageGeo.size.width - 48))"
-                + " spacing=\(String(format: "%.2f", 32 - lh))"
-                + " dy=\(Int(bodySpec110.dy))")
         }
+    }
+
+    /// (111) 打印格式对照落痕（书页侧）：字体/行距/正文宽
+    /// 与打印面 p111 diary print 同名字段对账——字体与
+    /// 行距须逐值相同，断行差只许来自 bodyw 差（书页正文宽
+    /// ＝页宽−48，与页内 .padding(.horizontal, 24) 同账）。
+    private func logPageFmt111(width: CGFloat) {
+        let lh = (UIFont(name: bodySpec110.psName,
+                         size: bodySpec110.size)
+                  ?? UIFont.systemFont(ofSize: bodySpec110.size)).lineHeight
+        Breadcrumbs.log("p111 diary pagefmt id=\(entry.id)"
+            + " font=\(bodySpec110.id)"
+            + " bodyw=\(Int(width - 48))"
+            + " spacing=\(String(format: "%.2f", 32 - lh))"
+            + " dy=\(Int(bodySpec110.dy))")
     }
 
     /// (110) DS 二轮 A2 落痕：贴纸内容坐标与当前滚动偏

@@ -2068,10 +2068,12 @@ final class WallPrototypeViewController: UIViewController,
         // (111) pres 落痕补齐 playlist 宿主：(110) 日志里出
         // 事的歌单详情页 pres 零采样——形态收口点同行打全
         // 套几何＋呈现值行，覆盖矩阵补上 playlist 一列。
-        DeckGeometry102.log(host: "playlist", bar: miniBar,
-                            blur: miniBlurView, glass: miniGlassTint,
-                            theme: miniThemeLayer,
-                            knob: miniProgressKnob)
+        if let miniBar, let miniThemeLayer {
+            DeckGeometry102.log(host: "playlist", bar: miniBar,
+                                blur: miniBlurView, glass: miniGlassTint,
+                                theme: miniThemeLayer,
+                                knob: miniProgressKnob)
+        }
         // 收起态命中带（3.7 (21.1)）：视觉仍 16pt，纵向命中
         // 扩到 44pt（上下各 14pt）；展开态归零，原分发不变。
         // 全部形态切换（收起/展开/边沿复位）都经此收口，开关
