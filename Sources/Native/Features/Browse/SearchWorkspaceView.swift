@@ -29,7 +29,7 @@ struct SearchCollection: Identifiable {
 /// 平台胶囊排（选中奶油填充）、文字页签 + 金色短下划线、结果为
 /// 2–4 列错落拍立得卡（奶油白边卡面 + 封面 + 题注区歌名/歌手、
 /// 轻微不规则倾斜、第二列下沉）。功能通路与旧排版完全一致：
-/// 三平台单选（(107) 第 5 项）、单曲/专辑/歌单三页签、请求与数据流、点卡播放/
+/// 三平台勾选聚合（(62) 模型，(108) 回滚 (107) 单选后恢复）、单曲/专辑/歌单三页签、请求与数据流、点卡播放/
 /// 开集合均不变（锚点见各段注释）。专辑 / 歌单走代理 /search
 /// 的 type=10 / 1000（实测支持，见交付报告）。
 /// 点单曲行 = 以当前结果整列为队列播放该曲：默认实现直接调 QueueManager（沿现有
@@ -105,35 +105,14 @@ struct SearchWorkspaceView: View {
     /// 「收藏到歌单」弹层的目标歌曲（(55) 工作流 F）：加号点按
     /// 置入后由 sheet 呈 AddToPlaylistViewController。
     @State private var addTarget: SongItem?
-    /// (107) 第 5 项：平台单选——胶囊只显当前平台名＋下拉
-    /// 箭头，菜单三平台单选、选中即切换并重搜。（62）的
-    /// 网易云恒开＋QQ/酷狗多选聚合模型就此退役：聚合注记
-    /// 行（曾露「后端未通」等内部文案）一并删除，无结果
-    /// 平台静默（(107) 第 4 项④）。选择以 UserDefaults
-    /// 持久化（folia.search.provider107），缺省网易云。
-    private enum Provider107: Int, CaseIterable {
-        case netease, qq, kugou
-
-        var label: String {
-            switch self {
-            case .netease: return "网易云"
-            case .qq: return "QQ音乐"
-            case .kugou: return "酷狗"
-            }
-        }
-
-        var source: AudioSourceType {
-            switch self {
-            case .netease: return .netease
-            case .qq: return .qq
-            case .kugou: return .kugou
-            }
-        }
-    }
-
-    @State private var provider107: Provider107 =
-        Provider107(rawValue: UserDefaults.standard
-            .integer(forKey: "folia.search.provider107")) ?? .netease
+    /// (62) §3 来源范围：网易云恒开，QQ/酷狗为多选开关
+    /// （SettingsStore 两键持久化）。(108) 回滚：(107) 的
+    /// 平台单选（provider107 / folia.search.provider107
+    /// 持久化键）退役、不再读取，恢复本聚合模型；聚合
+    /// 失败注记不进界面（(107) 第 4 项④口径保留），只
+    /// 进面包屑。
+    @State private var qqEnabled62 = SettingsStore.searchProviderQQEnabled62
+    @State private var kugouEnabled62 = SettingsStore.searchProviderKugouEnabled62
     /// (62) §7 批量收进：多选态与已选集（行长按进入）。
     @State private var selecting62 = false
     @State private var selectedIds62: Set<String> = []
@@ -306,36 +285,53 @@ struct SearchWorkspaceView: View {
         }
     }
 
-    /// (107) 第 5 项：平台单选切换——置当前平台、持久化、
-    /// 已搜即以新平台重搜（通路与 (62)/(99) 的切换后重搜
-    /// 一致，只换选择模型为单选）。
-    private func selectProvider107(_ provider: Provider107) {
-        guard provider != provider107 else { return }
-        provider107 = provider
-        UserDefaults.standard.set(provider.rawValue,
-                                  forKey: "folia.search.provider107")
-        Breadcrumbs.log("p107 search prov=\(provider.label)")
+    /// (99) 第 5 项／(108) 恢复：平台开关切换——切换 +
+    /// SettingsStore 持久化 + 已搜重搜的通路与 (62) 胶囊
+    /// 完全一致（(107) 单选时曾退役，(108) 按 (106) 原样
+    /// 恢复）。
+    private func toggleQQ99() {
+        qqEnabled62.toggle()
+        SettingsStore.searchProviderQQEnabled62 = qqEnabled62
+        Breadcrumbs.log("p108 search prov qq=\(qqEnabled62 ? 1 : 0)")
         if !submittedQuery.isEmpty { submitSearch() }
     }
 
-    /// (107) 第 5 项：平台胶囊——只显当前平台名＋下拉箭头，
-    /// 与搜索框同款胶囊形（Capsule＋同高 40＋同材质
-    /// field101）；点开菜单列三平台单选（勾选＝当前），
-    /// 选中即切换、菜单收起、胶囊文字随当前平台更新。
-    private var providerMenu107: some View {
+    private func toggleKugou99() {
+        kugouEnabled62.toggle()
+        SettingsStore.searchProviderKugouEnabled62 = kugouEnabled62
+        Breadcrumbs.log("p108 search prov kg=\(kugouEnabled62 ? 1 : 0)")
+        if !submittedQuery.isEmpty { submitSearch() }
+    }
+
+    /// (108) 平台胶囊：与 (106) 的唯一显示差异——收起态
+    /// 只显示「网易云」＋下拉箭头，不再拼启用中的平台名
+    /// （(106) 为 providerSummary99 拼接）。胶囊形保留
+    /// (107) 的 Capsule＋同高 40＋同材质 field101。点开
+    /// 菜单＝(106) 三行构成：网易云恒勾选不可点、QQ音乐/
+    /// 酷狗按开关状态勾选，点击切换开关。
+    private var providerMenu108: some View {
         Menu {
-            ForEach(Provider107.allCases, id: \.self) { provider in
-                Button { selectProvider107(provider) } label: {
-                    if provider == provider107 {
-                        Label(provider.label, systemImage: "checkmark")
-                    } else {
-                        Text(provider.label)
-                    }
+            Button {} label: {
+                Label("网易云", systemImage: "checkmark")
+            }
+            .disabled(true)
+            Button { toggleQQ99() } label: {
+                if qqEnabled62 {
+                    Label("QQ音乐", systemImage: "checkmark")
+                } else {
+                    Text("QQ音乐")
+                }
+            }
+            Button { toggleKugou99() } label: {
+                if kugouEnabled62 {
+                    Label("酷狗", systemImage: "checkmark")
+                } else {
+                    Text("酷狗")
                 }
             }
         } label: {
             HStack(spacing: 4) {
-                Text(provider107.label)
+                Text("网易云")
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -347,7 +343,13 @@ struct SearchWorkspaceView: View {
             .frame(height: 40)
             .background(Capsule().fill(field101))
         }
-        .accessibilityLabel("搜索平台：\(provider107.label)")
+        // (108) 落痕：胶囊菜单打开一条（与 Menu 自身点按
+        // 并行触发，不拦截开合）。
+        .simultaneousGesture(TapGesture().onEnded {
+            Breadcrumbs.log("p108 search prov menu open"
+                + " qq=\(qqEnabled62 ? 1 : 0) kg=\(kugouEnabled62 ? 1 : 0)")
+        })
+        .accessibilityLabel("搜索平台：网易云")
     }
 
     // MARK: - 头部（(101) 定版一行：搜索框 40 + 页签并排 + 平台胶囊）
@@ -408,16 +410,16 @@ struct SearchWorkspaceView: View {
                     }
                 }
 
-                providerMenu107
+                providerMenu108
             }
-            // (107) 第 4 项④：(62) 聚合注记行整行删除——曾露
-            // 「后端未通」类内部状态文案；
-            // 单选模型下无结果平台静默，只剩下方状态行的
-            // 来源名＋计数。
+            // (107) 第 4 项④／(108) 保留：(62) 聚合注记行不
+            // 恢复——「后端未通」类内部状态文案不许以用户
+            // 可见文案回来；聚合失败/无结果静默（注记只进
+            // 面包屑），只剩下方状态行的来源名＋计数。
 
             // 状态行（11px 等宽：来源名 + 结果数 + 发丝线延伸，信息保留）。
             HStack(spacing: 12) {
-                Text(provider107.label)
+                Text("网易云")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .tracking(11 * 0.1)
                 if hasSearched, !isSearching, totalCount > 0 {
@@ -938,45 +940,37 @@ struct SearchWorkspaceView: View {
     }
 
     private func performSearch(generation: Int, offset: Int) async {
+        // (108) 落痕：搜索发起（首面）时记聚合开关态。
+        if offset == 0 {
+            Breadcrumbs.log("p108 search agg"
+                + " qq=\(qqEnabled62 ? 1 : 0) kg=\(kugouEnabled62 ? 1 : 0)")
+        }
         do {
             switch kind {
             case .song:
-                if provider107 == .netease {
-                    let page = try await fetchSongPage(keywords: submittedQuery, offset: offset)
-                    guard generation == searchGeneration else { return }
-                    if offset == 0 {
-                        songs = page.items
-                    } else {
-                        let known = Set(songs.map(\.id))
-                        songs.append(contentsOf: page.items.filter { !known.contains($0.id) })
-                    }
-                    totalCount = page.total
-                } else if offset == 0 {
-                    // (107) 第 5 项：QQ/酷狗单选直查（searchRaw
-                    // ＋(62) 宽松解析器复用）；失败/无结果静默
-                    // 为空（第 4 项④），不进整页错误态。无分
-                    // 页：total = 本页数，canLoadMore 恒假。
-                    let items = await fetchProviderSongs107()
-                    guard generation == searchGeneration else { return }
-                    songs = items
-                    totalCount = items.count
+                let page = try await fetchSongPage(keywords: submittedQuery, offset: offset)
+                guard generation == searchGeneration else { return }
+                if offset == 0 {
+                    songs = page.items
+                    // (62) §3 来源聚合：勾选的 QQ/酷狗在首面
+                    // 追加（客户端聚合，按标题+歌手去重）。
+                    await aggregateExtraProviders62(generation: generation)
+                } else {
+                    let known = Set(songs.map(\.id))
+                    songs.append(contentsOf: page.items.filter { !known.contains($0.id) })
                 }
+                totalCount = page.total
             case .album, .playlist:
-                if provider107 == .netease {
-                    let page = try await fetchCollectionPage(kind: kind, keywords: submittedQuery, offset: offset)
-                    guard generation == searchGeneration else { return }
-                    if offset == 0 {
-                        collections = page.items
-                    } else {
-                        let known = Set(collections.map(\.id))
-                        collections.append(contentsOf: page.items.filter { !known.contains($0.id) })
-                    }
-                    totalCount = page.total
-                } else if offset == 0 {
-                    // QQ/酷狗无专辑/歌单搜索通路：静默空结果。
-                    collections = []
-                    totalCount = 0
+                // (108) 恢复 (106)：专辑/歌单页签走网易云通路。
+                let page = try await fetchCollectionPage(kind: kind, keywords: submittedQuery, offset: offset)
+                guard generation == searchGeneration else { return }
+                if offset == 0 {
+                    collections = page.items
+                } else {
+                    let known = Set(collections.map(\.id))
+                    collections.append(contentsOf: page.items.filter { !known.contains($0.id) })
                 }
+                totalCount = page.total
             }
             hasSearched = true
             searchFailed = false
@@ -1003,31 +997,58 @@ struct SearchWorkspaceView: View {
         }
     }
 
-    /// (107) 第 5 项：QQ/酷狗单曲直查——searchRaw＋(62)
-    /// 宽松解析器（QQ 形状未实测核对，解不出即空、不塞假
-    /// 结果；酷狗按实测形状解析）。失败即空：(107) 第 4
-    /// 项④静默口径，界面不露任何内部状态文案，结果只由
-    /// 状态行的来源名＋计数表达。原 (62) 聚合注记通路
-    /// （「后端未通」类注记）随单选模型整段删除。
-    private func fetchProviderSongs107() async -> [SongItem] {
-        do {
-            let data = try await EdgeOneAPIClient.shared.searchRaw(
-                provider: provider107.source, keywords: submittedQuery,
-                limit: pageSize)
-            let items = provider107 == .qq
-                ? Self.parseQQSearch62(data)
-                : Self.parseKugouSearch62(data)
-            Breadcrumbs.log("p107 search prov=\(provider107.label) n=\(items.count)")
-            return items
-        } catch {
-            Breadcrumbs.log("p107 search prov=\(provider107.label) failed")
-            return []
+    /// (62) §3 来源聚合（首面、单曲页）：QQ 真发请求——
+    /// 失败只记面包屑不塞假结果；酷狗按实测形状宽松解析
+    /// （data.lists：FileHash/OriSongName/SingerName/
+    /// AlbumName/Duration，2026-11-21 本机实测）。(108)
+    /// 与 (106) 的口径差异：原聚合注记（曾含「后端未通」
+    /// 类内部文案）不进界面、只进面包屑（(107) 第 4 项
+    /// ④保留）；并入与去重逻辑与 (106) 一致（QQ 按曲
+    /// id、酷狗按标题+歌手）。
+    private func aggregateExtraProviders62(generation: Int) async {
+        if qqEnabled62 {
+            do {
+                let data = try await EdgeOneAPIClient.shared.searchRaw(
+                    provider: .qq, keywords: submittedQuery, limit: pageSize)
+                // QQ 形状未实测核对：宽松解析 data.song.list，
+                // 解不出即不并入（防假结果），只记面包屑。
+                let items = Self.parseQQSearch62(data)
+                guard generation == searchGeneration else { return }
+                if items.isEmpty {
+                    Breadcrumbs.log("p108 search agg qq empty")
+                } else {
+                    let known = Set(songs.map { $0.track.id })
+                    songs.append(contentsOf: items.filter { !known.contains($0.track.id) })
+                    Breadcrumbs.log("p108 search agg qq n=\(items.count)")
+                }
+            } catch {
+                Breadcrumbs.log("p108 search agg qq failed")
+            }
+        }
+        if kugouEnabled62 {
+            do {
+                let data = try await EdgeOneAPIClient.shared.searchRaw(
+                    provider: .kugou, keywords: submittedQuery, limit: pageSize)
+                let items = Self.parseKugouSearch62(data)
+                guard generation == searchGeneration else { return }
+                let known = Set(songs.map {
+                    "\($0.track.title.lowercased())|\($0.track.artist.lowercased())"
+                })
+                let fresh = items.filter {
+                    !known.contains(
+                        "\($0.track.title.lowercased())|\($0.track.artist.lowercased())")
+                }
+                songs.append(contentsOf: fresh)
+                Breadcrumbs.log("p108 search agg kg n=\(fresh.count)")
+            } catch {
+                Breadcrumbs.log("p108 search agg kg failed")
+            }
         }
     }
 
     /// QQ 搜索宽松解析（形状未核对，QQMusicApi 常见形状
     /// data.song.list：songmid/name/singer[].name/albumname/
-    /// interval）：解不出即空，由调用方诚实注记。
+    /// interval）：解不出即空，调用方只记面包屑、不并入。
     private static func parseQQSearch62(_ data: Data) -> [SongItem] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let dataObj = root["data"] as? [String: Any],
