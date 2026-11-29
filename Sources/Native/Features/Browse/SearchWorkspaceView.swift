@@ -481,8 +481,15 @@ struct SearchWorkspaceView: View {
         if isSearching {
             // 搜索中：加载动画整体替换列表（分支优先级与旧版一致；
             // 加载更多不置 isSearching，不受影响）。
-            SearchLoaderShapes(ink: ink, accent: accent)
+            // (110) 追加：旧「加载三形」（橙方块/黑圆/灰条，网页
+            // CSS loader 移植）真机读作半成品几何形，Miller 点
+            // 名删除——换歌单加载 P1 定版同口径：捂脸哭小猫真
+            // 动效贴纸（cat-live APNG 原帧循环、72pt），全 App
+            // 加载态只此一种长相。
+            StickerViewRepresentable(asset: "cat-live", mode: .loop)
+                .frame(width: 72, height: 72)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear { Breadcrumbs.log("p110 search loader=cat-live") }
         } else if searchFailed && currentResultCount == 0 {
             voidState(text: "搜索失败，请重试。", showRetry: true)
         } else if currentResultCount == 0 {
@@ -1206,44 +1213,10 @@ private struct AddToPlaylistSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
 }
 
-/// 加载三形（search.css .search-loader）：18×18 强调方块 / 18×18 ink 圆 / 42×6 ink 横条，
-/// 底部对齐、高 36，依次起落（延迟 0 / 150 / 300ms，落差 14，opacity 0.35 ↔ 1）。
-private struct SearchLoaderShapes: View {
-    let ink: Color
-    let accent: Color
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            SearchLoaderShape(delay: 0) {
-                Rectangle().fill(accent).frame(width: 18, height: 18)
-            }
-            SearchLoaderShape(delay: 0.15) {
-                Circle().fill(ink).frame(width: 18, height: 18)
-            }
-            SearchLoaderShape(delay: 0.3) {
-                Rectangle().fill(ink).frame(width: 42, height: 6)
-            }
-        }
-        .frame(height: 36)
-    }
-}
-
-private struct SearchLoaderShape<Content: View>: View {
-    let delay: Double
-    @ViewBuilder let content: () -> Content
-    @State private var up = false
-
-    var body: some View {
-        content()
-            .offset(y: up ? -14 : 0)
-            .opacity(up ? 1 : 0.35)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true).delay(delay)) {
-                    up = true
-                }
-            }
-    }
-}
+/// (110) 追加：旧「加载三形」（橙方块/黑圆/灰条）整组删除——
+/// 加载态改用捂脸哭小猫 cat-live（歌单加载 P1 定版同口径，
+/// 见 resultsArea 的 isSearching 分支），此处不留任何几何
+/// 占位组件。
 
 // MARK: - 网易云 /search 原始响应 DTO（按 2026-11-16 实测形状；新旧键互为回退）
 

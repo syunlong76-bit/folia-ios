@@ -2184,6 +2184,14 @@ final class WallPrototypeViewController: UIViewController,
         // (93) C3：歌单缝三段胶囊——写同一持久化键＋走交
         // 叉淡化切换（switchPlaylistLayout93，不整墙重刷）。
         seam.onLayoutMode93 = { [weak self] mode in
+            // (110) 追加：胶囊第 4 段＝海报——mode 3 不写
+            // playlistLayout91（海报是叠加态），直接进海报；
+            // 0–2 段同旧路先退海报再切版式。
+            if mode == 3 {
+                self?.activatePoster102()
+                Breadcrumbs.log("p110 seam capsule seg=3 poster")
+                return
+            }
             // (102) 第 1 项：缝内切版式同退海报形态。
             self?.deactivatePoster102()
             self?.switchPlaylistLayout93(mode)
@@ -2343,9 +2351,13 @@ final class WallPrototypeViewController: UIViewController,
             // 层此前未随写、与台身 30 不共心）。
             miniGlassTint?.layer.cornerRadius =
                 PlaylistLayout101.capsuleTwoRowCorner
-            // (110) A：主题层改走同源 mask（半径同为两行角）。
-            miniThemeLayer?.applyShellMask110(
-                PlaylistLayout101.capsuleTwoRowCorner)
+            // (110) A：主题层改走同源 mask（半径同为两行角）；
+            // 追加：轮廓 rect 以壳 bounds 换算（同 DeckShell110 口径）。
+            if let theme = miniThemeLayer {
+                theme.applyShellMask110(
+                    PlaylistLayout101.capsuleTwoRowCorner,
+                    rect: theme.convert(bar.bounds, from: bar))
+            }
             for (index, c) in miniMainCenterY.enumerated() {
                 c.constant = index == 0
                     ? PlaylistLayout101.capsuleRowTopOffset
@@ -2381,6 +2393,51 @@ final class WallPrototypeViewController: UIViewController,
             + " seam=\(Int(seamW))")
     }
 
+    /// (110) 追加（14:47 图证）：视图切换收口强制重断言——
+    /// 切到海报后天台卡死变形（挤在右下角的圆角块、暂停钮
+    /// 压成竖椭圆、尺寸/位置全错）的根治口：每次视图切换
+    /// 结束（网格/列表/拍立得/海报任意互切、海报进出），把
+    /// 台的 transform/两行胶囊判定/形态收口从 DeckLayout
+    /// 单源整组重断言一遍，前后 frame 对照落痕。ok 判据：
+    /// 帧高与单源期望全等（±1）、transform 恒等、播放钮
+    /// 宽高比 ∈ (0.9, 1.1)（竖椭圆即不过）。
+    private func reassertDeckAfterViewSwitch110(_ tag: String) {
+        guard let bar = miniBar else { return }
+        let before = bar.frame
+        bar.transform = .identity
+        // 两行胶囊：强制重走判定分支（同值守卫先翻转再调，
+        // 使整组约束/半径/行位无条件重写一次）。
+        let wantTwo = PlaylistLayout101.capsuleTwoRowActive(
+            viewWidth: view.bounds.width,
+            viewHeight: view.bounds.height,
+            seamExpanded: seamExpanded85) && !miniBarCollapsed
+        if capsuleTwoRow101 == wantTwo {
+            capsuleTwoRow101 = !wantTwo
+        }
+        applyCapsuleLayout101()
+        setMiniBarForm(collapsed: miniBarCollapsed)
+        view.layoutIfNeeded()
+        let after = bar.frame
+        let expectH = capsuleTwoRow101
+            ? PlaylistLayout101.capsuleTwoRowHeight
+            : (miniBarCollapsed ? DeckLayout82.collapsedHeight
+               : MiniBarQuickRowView.expandedBarHeight)
+        var ok = abs(after.height - expectH) < 1
+            && bar.transform == .identity
+        var btnRatio: CGFloat = -1
+        if let play = miniPlayButton {
+            btnRatio = play.bounds.height > 0
+                ? play.bounds.width / play.bounds.height : -1
+            ok = ok && btnRatio > 0.9 && btnRatio < 1.1
+        }
+        Breadcrumbs.log("p110 deck reassert switch=\(tag)"
+            + " before=\(Int(before.width))x\(Int(before.height))@\(Int(before.minX)),\(Int(before.minY))"
+            + " after=\(Int(after.width))x\(Int(after.height))@\(Int(after.minX)),\(Int(after.minY))"
+            + " expectH=\(Int(expectH))"
+            + " btn=\(String(format: "%.2f", btnRatio))"
+            + " ok=\(ok ? 1 : 0)")
+    }
+
     // MARK: - (102) 海报视图本体＋(106) 歌单页顶行与样式菜单
 
     /// (106) 样式四视图字形（菜单行/钮面共用）：网格/列
@@ -2397,7 +2454,10 @@ final class WallPrototypeViewController: UIViewController,
         case 0: base = SeamGlyph93.image(.layoutGrid, pointSize: size)
         case 1: base = SeamGlyph93.image(.layoutList, pointSize: size)
         case 2: base = SeamGlyph93.image(.layoutAlbum, pointSize: size)
-        default: base = PosterGlyph102.image(pointSize: size)
+        // (110) 追加：海报字形并入 SeamGlyph93 单一工厂
+        // （与缝胶囊第 4 段同字形同几何，PosterGlyph102 退
+        // 为历史件不再被样式面引用）。
+        default: base = SeamGlyph93.image(.layoutPoster, pointSize: size)
         }
         return base?.withRenderingMode(.alwaysTemplate)
     }
@@ -2578,6 +2638,12 @@ final class WallPrototypeViewController: UIViewController,
         for i in 0..<4 {
             let row = UIButton(type: .custom)
             row.tag = i
+            // (110) 追加（录屏 15s 图证）：菜单行字形在创建
+            // 时刻即钉 tint（白系）——(109) 时行 tint 只靠
+            // refresh 回写、首帧前默认系统蓝穿帮；创建钉＋
+            // refresh 同钉双保险，imageView 同步钉。
+            row.tintColor = UIColor.white.withAlphaComponent(0.62)
+            row.imageView?.tintColor = row.tintColor
             row.setImage(styleGlyph106(i), for: .normal)
             row.setTitle(names[i], for: .normal)
             row.titleLabel?.font = .systemFont(
@@ -2686,6 +2752,7 @@ final class WallPrototypeViewController: UIViewController,
             // 未选 0.62/选中全白同语言），不许系统蓝。
             row.tintColor = selected
                 ? .white : UIColor.white.withAlphaComponent(0.62)
+            row.imageView?.tintColor = row.tintColor
             row.setTitleColor(selected
                 ? .white : UIColor.white.withAlphaComponent(0.6), for: .normal)
             row.titleLabel?.font = .systemFont(
@@ -2797,6 +2864,15 @@ final class WallPrototypeViewController: UIViewController,
         }
         styleMenuOpen106 = true
         refreshStyleChrome106()
+        // (110) 追加：菜单去蓝自证——四行 tint 逐行读回，
+        // 任一行带蓝色分量（b>r+0.05 且非白系）即 blue=1。
+        var blueFlag = 0
+        for row in styleMenuRows106 {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            if row.tintColor.getRed(&r, green: &g, blue: &b, alpha: &a),
+               b > r + 0.05, !(r > 0.9 && g > 0.9) { blueFlag = 1 }
+        }
+        Breadcrumbs.log("p110 menu deblue rows=\(styleMenuRows106.count) blue=\(blueFlag)")
         styleMenuDismiss106?.isHidden = false
         menu.isHidden = false
         // (107) 第 3 项：自右上角（样式钮正下方锚点）弹
@@ -2867,6 +2943,10 @@ final class WallPrototypeViewController: UIViewController,
                        initialSpringVelocity: 0,
                        options: [.allowUserInteraction]) {
             poster.alpha = 1
+        } completion: { [weak self] _ in
+            // (110) 追加：海报进入收口重断言台形态（14:47 图证
+            // 的变形正发生在此路径）。
+            self?.reassertDeckAfterViewSwitch110("poster-in")
         }
         if let current = PlaybackEngine.shared.currentTrack,
            let idx = entries.firstIndex(where: { $0.id == current.id }) {
@@ -2887,9 +2967,11 @@ final class WallPrototypeViewController: UIViewController,
                            initialSpringVelocity: 0,
                            options: [.allowUserInteraction]) {
                 poster.alpha = 0
-            } completion: { _ in
+            } completion: { [weak self] _ in
                 poster.isHidden = true
                 poster.alpha = 1
+                // (110) 追加：海报退出收口重断言台形态（14:47）。
+                self?.reassertDeckAfterViewSwitch110("poster-out")
             }
         }
         syncPosterChrome102()
@@ -3612,6 +3694,16 @@ final class WallPrototypeViewController: UIViewController,
         if locateCurrentTrackWhenReady, !entries.isEmpty {
             locateCurrentTrackWhenReady = false
             locateCurrentTrack()
+        }
+        // (110) 追加：主页缝胶囊第 4 段（海报）的待办请求——
+        // 主页侧只立旗（不写 playlistLayout91 键，海报是叠
+        // 加态），歌单页露面时消费一次进海报。
+        if UserDefaults.standard.bool(forKey: "foliaPosterRequest110") {
+            UserDefaults.standard.removeObject(forKey: "foliaPosterRequest110")
+            if !entries.isEmpty {
+                activatePoster102()
+                Breadcrumbs.log("p110 poster req consumed src=home-seam")
+            }
         }
         Breadcrumbs.samplerStart()
         refreshMiniBar()
@@ -6762,6 +6854,13 @@ extension WallPrototypeViewController: UITableViewDataSource, UITableViewDelegat
     /// 淡入、落定才隐藏旧视图——不走整墙 reloadData、不
     /// 露黑底。A/B 本体行为（定点刷新等）不动。
     fileprivate func switchPlaylistLayout93(_ mode: Int, src95: String = "seam") {
+        // (110) 追加守卫：mode 3＝海报叠加态，永不写键、不
+        // 进三视图互换（缝胶囊回调已拦截，此为纵深防线）。
+        if mode == 3 {
+            activatePoster102()
+            Breadcrumbs.log("p110 layout sw=poster guard src=\(src95)")
+            return
+        }
         UserDefaults.standard.set(mode, forKey: "foliaPlaylistLayout91")
         Breadcrumbs.log("p93 layout sw=\(SeamGlyph93.layoutName93(mode))")
         guard mode != playlistLayout91 else { return }
@@ -7173,6 +7272,8 @@ extension WallPrototypeViewController: UITableViewDataSource, UITableViewDelegat
             }
             swapTarget110?.alpha = 1
             self?.syncPlaylistSeamHighlightToMountedView91()
+            // (110) 追加：切换收口强制重断言台形态（14:47）。
+            self?.reassertDeckAfterViewSwitch110("layout-\(mode)")
         }
         Breadcrumbs.log("p110 view switch mode=\(mode) spring=0.45/0.92")
         // (99) 第 2 条：互换提交同帧坐标系原子结算（见
@@ -7198,7 +7299,12 @@ extension WallPrototypeViewController: UITableViewDataSource, UITableViewDelegat
     /// 缓互换，不是废弃用户选的版式。
     private func syncPlaylistSeamHighlightToMountedView91() {
         let mounted: Int?
-        if !collectionView.isHidden, collectionView.alpha > 0 {
+        // (110) 追加：海报在位时胶囊高亮第 4 段（海报是叠加
+        // 态、三视图皆隐藏，旧判定落 nil 段高亮停在旧段）。
+        if posterActive102, let poster = posterView102,
+           !poster.isHidden, poster.alpha > 0 {
+            mounted = 3
+        } else if !collectionView.isHidden, collectionView.alpha > 0 {
             mounted = 0
         } else if magazineTable91?.isHidden == false, (magazineTable91?.alpha ?? 0) > 0 {
             mounted = 1

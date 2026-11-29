@@ -4330,6 +4330,15 @@ extension HomeWallViewController {
         // （foliaPlaylistLayout91），歌单页出现时重读对齐；
         // 初值由缝视图自读同一键，不在此另设。
         seam.onLayoutMode92 = { mode in
+            // (110) 追加：胶囊第 4 段＝海报是叠加态、不写
+            // playlistLayout91 键（键只许 0–2），改立待办旗，
+            // 歌单页露面时消费进海报（见 WallPrototype）。
+            if mode == 3 {
+                UserDefaults.standard.set(true,
+                    forKey: "foliaPosterRequest110")
+                Breadcrumbs.log("p110 seam capsule seg=3 poster-req src=home")
+                return
+            }
             UserDefaults.standard.set(mode, forKey: "foliaPlaylistLayout91")
             Breadcrumbs.log("p92 plist mode=\(mode) src=seam")
             Breadcrumbs.log("p93 layout sw=\(SeamGlyph93.layoutName93(mode))")

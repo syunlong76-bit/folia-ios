@@ -824,7 +824,20 @@ enum DeckShell110 {
         bar?.layer.cornerRadius = radius
         blur?.layer.cornerRadius = radius
         glass?.layer.cornerRadius = radius
-        theme?.applyShellMask110(radius)
+        // (110) 追加（14:43 图证）：主题层 mask 轮廓以壳
+        // bounds 为唯一源——把壳 bounds 换算进主题层本地
+        // 坐标作路径 rect，主题层自身帧错位多少 mask 都
+        // 只描壳轮廓（列表宿主竖屏顶边弧带的根治点）。
+        if let theme {
+            var rect: CGRect?
+            if let bar, bar !== theme {
+                bar.layoutIfNeeded()
+                rect = theme.convert(bar.bounds, from: bar)
+            }
+            theme.applyShellMask110(radius, rect: rect)
+            // 细条/展开同断言：主题图恒 aspect-fill 裁切。
+            theme.assertThemeCrop110()
+        }
     }
 }
 
@@ -900,6 +913,35 @@ enum DeckGeometry102 {
                 + " maskR=\(maskRStr)"
                 + " corners=\(maskRStr)/\(maskRStr)/\(maskRStr)/\(maskRStr)"
                 + " maskbbox=\(maskBBoxEq)")
+            // (110) 追加（14:43 图证）：逐边对齐自证——不
+            // 只验四角/宽高：主题层轮廓与 mask 路径轮廓逐
+            // 边换算到台坐标，与壳 bounds 四边逐边比差，
+            // 顶边中点单独出值（midX 对齐＋顶边差）。判读：
+            // edgeEq=1（八个边差全 <1pt）才算贴合；顶边差
+            // topT/topM 任一 ≥1 即 14:43 弧带复现路径未断。
+            let tInBar = bar.convert(theme.bounds, from: theme)
+            let dTheme: [CGFloat] = [tInBar.minX - b.minX, tInBar.minY - b.minY,
+                                     tInBar.maxX - b.maxX, tInBar.maxY - b.maxY]
+            var dMask: [CGFloat] = [.nan, .nan, .nan, .nan]
+            var topMid: CGFloat = .nan
+            if let mask = theme.layer.mask as? CAShapeLayer,
+               let path = mask.path {
+                let mb = theme.convert(path.boundingBoxOfPath, to: bar)
+                dMask = [mb.minX - b.minX, mb.minY - b.minY,
+                         mb.maxX - b.maxX, mb.maxY - b.maxY]
+                topMid = mb.midX - b.midX
+            }
+            let all = (dTheme + dMask).filter { !$0.isNaN }
+            let edgeEq = all.count == 8
+                && all.allSatisfy { abs($0) < 1 } ? 1 : 0
+            func fmt(_ v: CGFloat) -> String {
+                v.isNaN ? "-" : String(format: "%.1f", v)
+            }
+            Breadcrumbs.log("p110 deck edge host=\(host)"
+                + " dTheme=\(dTheme.map(fmt).joined(separator: \",\"))"
+                + " dMask=\(dMask.map(fmt).joined(separator: \",\"))"
+                + " topT=\(fmt(dMask[1])) topMidx=\(fmt(topMid))"
+                + " edgeEq=\(edgeEq)")
         }
     }
 }

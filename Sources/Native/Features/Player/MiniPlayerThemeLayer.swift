@@ -193,13 +193,26 @@ final class MiniPlayerThemeLayer: UIView {
 
     private(set) var shellRadius110: CGFloat?
     private var shellMask110: CAShapeLayer?
+    /// (110) 追加（14:43 图证）：mask 轮廓的单源 rect——
+    /// 由 DeckShell110 以「外壳 bounds 换算到本层坐标」
+    /// 写入，不再以本层自身 bounds 为准。旧制以主题层
+    /// bounds 建路径：主题层帧一旦与壳错位（列表宿主竖
+    /// 屏顶边弧带即此），mask 弧线跟着主题层走、探出壳
+    /// 外。rect 尺寸与本层 bounds 尺寸脱钩时（旋转未收
+    /// 口）refresh 自行回落 bounds，宿主形态收口再重写。
+    private(set) var shellRect110: CGRect?
 
     /// 与胶囊外壳共用同一 mask 单源（DeckLayout82
     /// .shellPath110）：DeckShell110 形态收口时调用；bounds
     /// 变化（旋转）由 layoutSubviews 以同半径同函数重建
     /// 路径，半径与路径生成函数全程只有一个出处。
     func applyShellMask110(_ radius: CGFloat) {
+        applyShellMask110(radius, rect: nil)
+    }
+
+    func applyShellMask110(_ radius: CGFloat, rect: CGRect?) {
         shellRadius110 = radius
+        if let rect { shellRect110 = rect }
         layer.cornerRadius = radius
         refreshShellMask110()
     }
@@ -207,15 +220,31 @@ final class MiniPlayerThemeLayer: UIView {
     private func refreshShellMask110() {
         guard let radius = shellRadius110,
               bounds.width > 0, bounds.height > 0 else { return }
+        var rect = bounds
+        if let stored = shellRect110,
+           abs(stored.width - bounds.width) < 1,
+           abs(stored.height - bounds.height) < 1 {
+            rect = stored
+        }
         let mask = shellMask110 ?? CAShapeLayer()
         mask.frame = bounds
-        mask.path = DeckLayout82.shellPath110(bounds: bounds,
+        mask.path = DeckLayout82.shellPath110(bounds: rect,
                                               radius: radius)
         mask.fillColor = UIColor.black.cgColor
         if shellMask110 == nil {
             shellMask110 = mask
             layer.mask = mask
         }
+    }
+
+    /// (110) 追加（14:45 图证）：细条形态主题裁切断言——
+    /// 背景图恒 aspect-fill 裁切（不许缩放拉伸），由
+    /// DeckShell110 在收口时按形态调用；展开态同值重申
+    /// （防任何路径改过 contentMode 后细条继承错值）。
+    func assertThemeCrop110() {
+        bgImageView.contentMode = .scaleAspectFill
+        bgImageView.clipsToBounds = true
+        clipsToBounds = true
     }
 
     // MARK: 宿主接口

@@ -114,7 +114,7 @@ enum SeamGlyph93 {
     enum Kind {
         case search, gear, list, more, consoleNotes
         case heart, cloud, book, server, expandCorners
-        case layoutGrid, layoutList, layoutAlbum
+        case layoutGrid, layoutList, layoutAlbum, layoutPoster
     }
 
     static func image(_ kind: Kind, pointSize: CGFloat = 16) -> UIImage? {
@@ -311,14 +311,29 @@ enum SeamGlyph93 {
                 stroke(UIBezierPath(ovalIn: CGRect(
                     x: 8.9 * scale, y: 8.9 * scale,
                     width: 6.2 * scale, height: 6.2 * scale)), w: 1.9)
+            case .layoutPoster:
+                // (110) 追加：海报段——与歌单样式菜单海报字
+                // 形（PosterGlyph102）同几何（方框＋日点＋山
+                // 脊线），在本工厂同线宽 1.7 描画，四段同款
+                // 同色（模板白），不许另起一厂。
+                stroke(rrect(4.5, 4.5, 15, 15, 2.5), w: 1.7)
+                dot(9.7, 9.7, 1.7)
+                let ridge = UIBezierPath()
+                ridge.move(to: p(5.5, 17.5))
+                ridge.addLine(to: p(10.5, 12.8))
+                ridge.addLine(to: p(14, 15.6))
+                ridge.addLine(to: p(16, 13.8))
+                ridge.addLine(to: p(18.5, 17.5))
+                stroke(ridge, w: 1.7)
             }
         }
         return image.withRenderingMode(.alwaysTemplate)
     }
 
-    /// (93) C3 排版名（面包屑 p93 layout sw= 插值用）。
+    /// (93) C3 排版名（面包屑 p93 layout sw= 插值用）；
+    /// (110) 追加第 4 段 poster。
     static func layoutName93(_ mode: Int) -> String {
-        ["wall", "magazine", "shelf"][max(0, min(2, mode))]
+        ["wall", "magazine", "shelf", "poster"][max(0, min(3, mode))]
     }
 }
 
@@ -852,8 +867,10 @@ final class SeamMaster: UIView {
             UIColor.white.withAlphaComponent(0.16).cgColor
         capsuleView.layer.cornerRadius = 18
         mainContent.addSubview(capsuleView)
-        let capsuleGlyphs: [SeamGlyph93.Kind] = [.layoutGrid, .layoutList, .layoutAlbum]
-        let capsuleNames = ["现行版式", "杂志式", "唱片架式"]
+        // (110) 追加：胶囊补齐四段（网格/列表/拍立得/海报），
+        // 与歌单页四视图口径一致（Miller (109) 验收点名缺第 4 个）。
+        let capsuleGlyphs: [SeamGlyph93.Kind] = [.layoutGrid, .layoutList, .layoutAlbum, .layoutPoster]
+        let capsuleNames = ["现行版式", "杂志式", "唱片架式", "海报式"]
         for (index, glyph) in capsuleGlyphs.enumerated() {
             let button = UIButton(type: .system)
             button.setImage(SeamGlyph93.image(glyph, pointSize: 16), for: .normal)
@@ -1031,7 +1048,7 @@ final class SeamMaster: UIView {
     }
 
     func setLayoutMode(_ mode: Int, notify: Bool) {
-        layoutMode = max(0, min(2, mode))
+        layoutMode = max(0, min(3, mode))
         refreshCapsule()
         if notify { onLayoutMode?(layoutMode) }
     }
@@ -2030,7 +2047,8 @@ final class SeamMaster: UIView {
             capsuleView.frame = CGRect(
                 x: (contentW - capsuleW) / 2, y: y, width: capsuleW, height: 36)
             let inner = capsuleW - 6
-            let buttonW = (inner - 4) / 3
+            let buttonW = (inner - 2 * CGFloat(capsuleButtons.count - 1))
+                / CGFloat(max(1, capsuleButtons.count))
             for (index, button) in capsuleButtons.enumerated() {
                 button.frame = CGRect(
                     x: 3 + CGFloat(index) * (buttonW + 2), y: 3,

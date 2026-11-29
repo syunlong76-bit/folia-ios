@@ -138,6 +138,8 @@ struct DiaryBookRootView99: View {
     /// 编辑 sheet 的呈现路径自此退役（DiaryEditorView99
     /// 文件保留备查，书流程不再呈出）。
     @State private var editingEntryId110: String?
+    /// (110) 追加：头部控制台展开态（功能钮收进一个按钮）。
+    @State private var consoleOpen110 = false
     /// (110) G：书内底部抽屉（贴纸/心情/字体/标签/签名/
     /// 锁设置），自工具行与页内入口唤起，点了才出。
     @State private var drawer110: DiaryBookDrawer110?
@@ -257,20 +259,32 @@ struct DiaryBookRootView99: View {
                 .padding(.top, 8)
                 .gesture(
                     DragGesture(minimumDistance: 24)
-                        .onChanged { dragOffset = $0.translation.width }
+                        .onChanged { value in
+                            // (110) 追加：横向主导才跟随卷页——
+                            // 长文页内竖滚（条目页 ScrollView）
+                            // 的纵向拖动不许带动翻页卷角。
+                            if abs(value.translation.width)
+                                > abs(value.translation.height) * 1.2 {
+                                dragOffset = value.translation.width
+                            }
+                        }
                         .onEnded { value in
                             // (110) G #60：翻页判定改样板口径
                             // ——拖过页宽 35% 或甩动（预测落点
                             // 过 35%）即换页；落定 580ms 样板
                             // 曲线 cubic-bezier(0.32,1.35,0.42,1)。
+                            // 追加：纵向主导的拖动（页内滚动）
+                            // 不参与翻页判定。
                             var next = spreadIndex
                             let threshold = geo.size.width * 0.35
-                            if value.translation.width < -threshold
-                                || value.predictedEndTranslation.width < -threshold {
+                            let horizontal = abs(value.translation.width)
+                                > abs(value.translation.height) * 1.2
+                            if horizontal, value.translation.width < -threshold
+                                || horizontal && value.predictedEndTranslation.width < -threshold {
                                 next = min(spreadIndex + 1, spreads.count - 1)
                             }
-                            if value.translation.width > threshold
-                                || value.predictedEndTranslation.width > threshold {
+                            if horizontal, value.translation.width > threshold
+                                || horizontal && value.predictedEndTranslation.width > threshold {
                                 next = max(spreadIndex - 1, 0)
                             }
                             Breadcrumbs.log("p110 diary flip turned=\(next != spreadIndex ? 1 : 0) i=\(next)")
@@ -324,58 +338,106 @@ struct DiaryBookRootView99: View {
         return spreads
     }
 
-    /// (110) G #1/#2/#3/#5：头部改样板构成——无标题块，
-    /// 单行 pill 工具条：[隐私锁][日历][时间轴][回收站]
-    /// （图标＋文字、宋体 13、白 8% 底、文字不换行）＋
-    /// Spacer ＋ [记一笔 accent pill／编辑中为完成] ＋
-    /// 40pt 关闭圆钮。「按歌曲」撤出头部（面板本体保留
-    /// 待 Miller 裁定，审计 #4 原生自创项）。
+    /// (110) 追加（14:42 图证，覆盖同包头部第一稿）：标题
+    /// 区回归并独占横向空间——「音乐日记本」宋体 21 半粗
+    /// ＋副题「以歌为线索，记下每一个时刻」宋体 11，均
+    /// fixedSize 横排、layoutPriority 最高，右侧只许一个
+    /// 控制台按钮（40pt 圆钮）＋编辑中的「完成」pill。
+    /// 全部功能（隐私锁/日历/时间轴/按歌曲/回收站/记一
+    /// 笔/关闭）收进控制台：点开在头部下方展开一排 pill
+    /// （横滑兜底），点任一项即收起，不许一排圆钮常驻
+    /// 挤占标题（(108) 头部塌版的根因形态）。
     private var header: some View {
-        HStack(spacing: 6) {
-            headerPill110(icon: DiaryLockStore102.shared.configured
-                              ? "lock.fill" : "lock.open",
-                          label: DiaryLockStore102.shared.configured
-                              ? "隐私锁" : "设置锁") {
-                drawer110 = .lock
-            }
-            headerPill110(icon: "calendar", label: "日历") {
-                panel104 = .calendar
-            }
-            headerPill110(icon: "list.bullet", label: "时间轴") {
-                panel104 = .timeline
-            }
-            headerPill110(icon: "trash", label: "回收站") {
-                panel104 = .trash
-            }
-            Spacer(minLength: 4)
-            if editingEntryId110 != nil {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("音乐日记本")
+                        .font(DiaryPaper99.song(21))
+                        .fontWeight(.semibold)
+                        .foregroundColor(DiaryPaper99.panelText)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text("以歌为线索，记下每一个时刻")
+                        .font(DiaryPaper99.song(11))
+                        .foregroundColor(DiaryPaper99.panelDim)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 8)
+                if editingEntryId110 != nil {
+                    Button {
+                        editingEntryId110 = nil
+                        Breadcrumbs.log("p110 diary edit exit reason=done")
+                    } label: {
+                        Text("完成")
+                            .font(DiaryPaper99.song(13))
+                            .fontWeight(.semibold)
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(Capsule().fill(DiaryPaper99.accent))
+                    }
+                }
                 Button {
-                    editingEntryId110 = nil
-                    Breadcrumbs.log("p110 diary edit exit reason=done")
+                    let next = !consoleOpen110
+                    withAnimation(.spring(response: 0.35,
+                                          dampingFraction: 0.9)) {
+                        consoleOpen110 = next
+                    }
+                    Breadcrumbs.log("p110 diary console open=\(next ? 1 : 0)")
                 } label: {
-                    Text("完成")
-                        .font(DiaryPaper99.song(13))
-                        .fontWeight(.semibold)
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(Capsule().fill(DiaryPaper99.accent))
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(DiaryPaper99.panelClose))
+                        .foregroundColor(DiaryPaper99.panelText)
                 }
-            } else {
-                Button(action: createEntry110) {
-                    Label("记一笔", systemImage: "pencil")
-                        .font(DiaryPaper99.song(13))
-                        .fontWeight(.semibold)
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(Capsule().fill(DiaryPaper99.accent))
-                }
+                .accessibilityLabel("控制台")
             }
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(DiaryPaper99.panelClose))
-                    .foregroundColor(DiaryPaper99.panelText)
+            if consoleOpen110 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        headerPill110(icon: DiaryLockStore102.shared.configured
+                                          ? "lock.fill" : "lock.open",
+                                      label: DiaryLockStore102.shared.configured
+                                          ? "隐私锁" : "设置锁") {
+                            consoleOpen110 = false
+                            drawer110 = .lock
+                        }
+                        headerPill110(icon: "calendar", label: "日历") {
+                            consoleOpen110 = false
+                            panel104 = .calendar
+                        }
+                        headerPill110(icon: "list.bullet", label: "时间轴") {
+                            consoleOpen110 = false
+                            panel104 = .timeline
+                        }
+                        headerPill110(icon: "music.note.list", label: "按歌曲") {
+                            consoleOpen110 = false
+                            panel104 = .songs
+                        }
+                        headerPill110(icon: "trash", label: "回收站") {
+                            consoleOpen110 = false
+                            panel104 = .trash
+                        }
+                        if editingEntryId110 == nil {
+                            Button {
+                                consoleOpen110 = false
+                                createEntry110()
+                            } label: {
+                                Label("记一笔", systemImage: "pencil")
+                                    .font(DiaryPaper99.song(13))
+                                    .fontWeight(.semibold)
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 14).padding(.vertical, 7)
+                                    .background(Capsule().fill(DiaryPaper99.accent))
+                            }
+                        }
+                        headerPill110(icon: "xmark", label: "关闭") {
+                            onClose()
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .padding(.horizontal, 16)
@@ -1024,6 +1086,14 @@ private final class DiaryGeoBox104 {
 /// 访客同口径）。心情不上页（样板定版）。(110) G 起
 /// 点页身＝就地编辑：标题/正文原位变输入框、贴纸照片
 /// 页上直接拖，独立编辑 sheet 呈现路径退役。
+/// (110) 追加：条目页内容实测高（长文长纸滚动判定）。
+private struct DiaryPageHeightKey110: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 struct DiaryEntryPage104: View {
     let entry: DiaryEntry99
     /// (110) G #6：就地编辑态（根视图持有、翻页即清）。
@@ -1048,6 +1118,8 @@ struct DiaryEntryPage104: View {
     @State private var draftsLoaded110 = false
     @State private var selectedSticker110: String?
     @State private var selectedPhoto110: String?
+    /// (110) 追加：内容实测高（长文支持）。
+    @State private var contentHeight110: CGFloat = 0
     @FocusState private var focus110: DiaryField110?
 
     private enum DiaryField110: Hashable { case title, body }
@@ -1088,6 +1160,51 @@ struct DiaryEntryPage104: View {
     }
 
     var body: some View {
+        GeometryReader { pageGeo in
+            ScrollView(.vertical, showsIndicators: false) {
+                pageSheet110(pageGeo)
+            }
+            // 内容不超页时禁用滚动（与旧整页形态无差、贴纸
+            // 拖动手势零干扰）；超页才成可滚长纸。
+            .scrollDisabled(contentHeight110 <= pageGeo.size.height + 1)
+        }
+        .onPreferenceChange(DiaryPageHeightKey110.self) { h in
+            if abs(h - contentHeight110) > 0.5 {
+                contentHeight110 = h
+                Breadcrumbs.log("p110 diary page contenth=\(Int(h)) id=\(entry.id)")
+            }
+        }
+    }
+
+    /// 正文区最小高：页高减去本页固定件（日期/标题/歌曲
+    /// 卡/标签/页脚/边距）的估值，短文也铺满整页。
+    private func bodyMinHeight110(_ pageGeo: GeometryProxy) -> CGFloat {
+        var chrome: CGFloat = 32 + 32 + 32 + 64
+        if entry.songTitle != nil { chrome += 104 }
+        if !entry.title.isEmpty || editing { chrome += 50 }
+        if !entry.tags.isEmpty { chrome += 62 }
+        return max(140, pageGeo.size.height - chrome)
+    }
+
+    /// 长文估高（编辑态 TextEditor 定高用）：按正文 spec
+    /// 字号估每行字数（CJK 全角≈字号宽），逐段折行×32。
+    private func estimatedBodyHeight110(text: String,
+                                        pageWidth: CGFloat) -> CGFloat {
+        let charsPerLine = max(8, Int((pageWidth - 48) / bodySpec110.size))
+        var lines = 0
+        for para in text.split(separator: "\n",
+                               omittingEmptySubsequences: false) {
+            lines += max(1, Int(ceil(Double(para.count)
+                                     / Double(charsPerLine))))
+        }
+        return CGFloat(max(1, lines)) * Self.grid + 16
+    }
+
+    /// (110) 追加：长纸本体——页面不再写死一屏：内容实测
+    /// 高超页高时整页成一张可竖滚的长纸（正文写几千字不
+    /// 截断、格线随正文区生长跟随）；贴纸/照片场仍以页
+    /// 宽场高契约（原点＝长纸顶部）定位，滚动不改坐标。
+    private func pageSheet110(_ pageGeo: GeometryProxy) -> some View {
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 0) {
                 // 日期行（样板 DiaryPage：宋体 15 半粗＋星
@@ -1164,6 +1281,8 @@ struct DiaryEntryPage104: View {
                     if editing {
                         // 就地编辑：正文原位变 TextEditor，
                         // 字体/行距/基线偏移与读态逐值同。
+                        // (110) 追加：编辑器定高随草稿估高生长
+                        // （长文边写边长，外层长纸随之可滚）。
                         TextEditor(text: $draftText110)
                             .font(DiaryBodyFont102.bodyFont(name: entry.fontName))
                             .foregroundColor(DiaryPaper99.ink)
@@ -1172,6 +1291,11 @@ struct DiaryEntryPage104: View {
                             .focused($focus110, equals: .body)
                             .padding(.top, bodySpec110.dy - 2)
                             .padding(.horizontal, -5)
+                            .frame(height: max(
+                                bodyMinHeight110(pageGeo),
+                                estimatedBodyHeight110(
+                                    text: draftText110,
+                                    pageWidth: pageGeo.size.width)))
                     } else {
                         Text(entry.text)
                             .font(DiaryBodyFont102.bodyFont(name: entry.fontName))
@@ -1181,7 +1305,12 @@ struct DiaryEntryPage104: View {
                     }
                 }
                 .padding(.top, Self.grid)
-                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                // (110) 追加：正文区改 minHeight——读态 Text
+                // 自然高可把本区（连同格线）撑长，短文由
+                // bodyMinHeight110 铺满整页（旧 maxHeight
+                // .infinity 写死一屏、长文截断即此）。
+                .frame(maxWidth: .infinity,
+                       minHeight: bodyMinHeight110(pageGeo),
                        alignment: .topLeading)
                 if !entry.tags.isEmpty {
                     HStack(spacing: 6) {
@@ -1216,6 +1345,12 @@ struct DiaryEntryPage104: View {
             .padding(.horizontal, 24)
             .padding(.top, 32)
             .padding(.bottom, 20)
+            // (110) 追加：内容自然高回传（长纸滚动判定）。
+            .background(GeometryReader { proxy in
+                Color.clear.preference(
+                    key: DiaryPageHeightKey110.self,
+                    value: proxy.size.height)
+            })
             // 贴纸/照片场：全页覆盖、场高契约坐标。样板口
             // 径读态即可直接拖（就地编辑的一部分），点选
             // 出手柄（✕/↻/⤢）；视频播放标可点原地播放。
@@ -1303,6 +1438,9 @@ struct DiaryEntryPage104: View {
                     })
             }
         }
+        .frame(width: pageGeo.size.width,
+               height: max(pageGeo.size.height, contentHeight110),
+               alignment: .topLeading)
         .contentShape(Rectangle())
         .onTapGesture {
             if editing {
