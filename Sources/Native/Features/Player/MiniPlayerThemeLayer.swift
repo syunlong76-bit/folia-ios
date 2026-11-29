@@ -185,7 +185,37 @@ final class MiniPlayerThemeLayer: UIView {
             emitter.emitterPosition = CGPoint(x: bounds.width / 2, y: -4)
             emitter.emitterSize = CGSize(width: bounds.width, height: 1)
         }
+        refreshShellMask110()
         positionFin()
+    }
+
+    // MARK: (110) A 同源 mask
+
+    private(set) var shellRadius110: CGFloat?
+    private var shellMask110: CAShapeLayer?
+
+    /// 与胶囊外壳共用同一 mask 单源（DeckLayout82
+    /// .shellPath110）：DeckShell110 形态收口时调用；bounds
+    /// 变化（旋转）由 layoutSubviews 以同半径同函数重建
+    /// 路径，半径与路径生成函数全程只有一个出处。
+    func applyShellMask110(_ radius: CGFloat) {
+        shellRadius110 = radius
+        layer.cornerRadius = radius
+        refreshShellMask110()
+    }
+
+    private func refreshShellMask110() {
+        guard let radius = shellRadius110,
+              bounds.width > 0, bounds.height > 0 else { return }
+        let mask = shellMask110 ?? CAShapeLayer()
+        mask.frame = bounds
+        mask.path = DeckLayout82.shellPath110(bounds: bounds,
+                                              radius: radius)
+        mask.fillColor = UIColor.black.cgColor
+        if shellMask110 == nil {
+            shellMask110 = mask
+            layer.mask = mask
+        }
     }
 
     // MARK: 宿主接口

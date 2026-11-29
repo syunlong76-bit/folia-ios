@@ -436,17 +436,15 @@ final class SearchDeck104: UIView {
         guard want != collapsed else { return }
         collapsed = want
         MiniBarSingleHost.shared.sharedCollapsed = want
-        let radius = DeckLayout82.radius102(
-            collapsed: want,
-            barHeight: MiniBarQuickRowView.expandedBarHeight)
         heightC.constant = want ? DeckLayout82.collapsedHeight
             : MiniBarQuickRowView.expandedBarHeight
         // (107) 第 6 项：台身本体圆角与三层同写单源值（五
         // 层同值共心，本体 clipsToBounds 恒开收口裁剪）。
-        layer.cornerRadius = radius
-        blurView.layer.cornerRadius = radius
-        glassTint.layer.cornerRadius = radius
-        themeLayer.setCornerRadius(radius)
+        // (110) A：收口改走 DeckShell110（四层半径＋主题层
+        // 同源 mask），与三宿主同一入口。
+        DeckShell110.apply(bar: self, blur: blurView,
+                           glass: glassTint, theme: themeLayer,
+                           collapsed: want)
         for content in [coverView, titleLabel, artistLabel, prevButton,
                         playButton, nextButton, consoleButton, rimLight,
                         knobView] {

@@ -1250,6 +1250,16 @@ final class StageViewController: UIViewController {
         p104RotHitchSettle()
         stageRotationFrozen = false
         p94RotCatchUpLayout()
+        // (110) A：横屏落痕补口——landed 当场以当刻形态重
+        // 收口并落一轮 deck 几何自证（(108) 日志里横屏
+        // stage 的 deck clip/radii 落痕为零、出事路径无证）。
+        DeckShell110.apply(bar: stageBar, blur: stageBlurView,
+                           glass: stageGlassTint, theme: stageThemeLayer,
+                           collapsed: stageBarCollapsed)
+        DeckGeometry102.log(host: "stage", bar: stageBar,
+                            blur: stageBlurView, glass: stageGlassTint,
+                            theme: stageThemeLayer,
+                            knob: stageProgressKnob)
         let dt = Int((CACurrentMediaTime() - p94RotStart) * 1000)
         Breadcrumbs.log("p98 rot rel dt=\(dt)"
             + " rdy=\(p94RotStageReady ? 1 : 0)")
@@ -4524,13 +4534,11 @@ final class StageViewController: UIViewController {
         // 起态不再压平（同两面墙）。
         stageProgressKnob?.transform = .identity
         // (102) 第 5 项：圆角四层同写单源值（同两面墙）。
-        let radius: CGFloat = DeckLayout82.radius102(
-            collapsed: collapsed,
-            barHeight: MiniBarQuickRowView.expandedBarHeight)
-        stageBar.layer.cornerRadius = radius
-        stageBlurView?.layer.cornerRadius = radius
-        stageGlassTint?.layer.cornerRadius = radius
-        stageThemeLayer?.setCornerRadius(radius)
+        // (110) A：收口改走 DeckShell110——四层半径同源＋
+        // 主题层同源 mask（图一横屏舞台溢出即此路径）。
+        DeckShell110.apply(bar: stageBar, blur: stageBlurView,
+                           glass: stageGlassTint, theme: stageThemeLayer,
+                           collapsed: collapsed)
         stageBar.hitExpansionY = collapsed ? 14 : 0
         // (84) 第 1 条：主题层复原 (80) 形态口径（同两面墙）。
         stageThemeLayer?.isHidden = collapsed

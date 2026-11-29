@@ -863,6 +863,19 @@ final class HomeWallViewController: UIViewController,
                 + " size=\(Int(size.width))x\(Int(size.height))"
                 + " instances=\(self.wallLayout.instances.count)"
                 + " latticeComputes=\(self.wallLayout.latticeComputeCount)")
+            // (110) A：横屏落痕补口——landed 当场以当刻形态
+            // 重收口并落一轮 deck 几何自证（主页墙横屏同口）。
+            if let bar = self.miniBar {
+                DeckShell110.apply(bar: bar, blur: self.miniBlurView,
+                                   glass: self.miniGlassTint,
+                                   theme: self.miniThemeLayer,
+                                   collapsed: self.miniBarCollapsed)
+                DeckGeometry102.log(host: "home", bar: bar,
+                                    blur: self.miniBlurView,
+                                    glass: self.miniGlassTint,
+                                    theme: self.miniThemeLayer,
+                                    knob: self.miniProgressKnob)
+            }
         }
     }
 
@@ -2945,13 +2958,11 @@ final class HomeWallViewController: UIViewController,
         // (102) 第 5 项：圆角四层同写单源值（旧字面量
         // 36 只写台身/毛玻璃、玻璃罩停 42、主题层 35，
         // 不共心露边即此）；展开 = 当前台高之半、收起 8。
-        let radius: CGFloat = DeckLayout82.radius102(
-            collapsed: collapsed,
-            barHeight: MiniBarQuickRowView.expandedBarHeight)
-        miniBar?.layer.cornerRadius = radius
-        miniBlurView?.layer.cornerRadius = radius
-        miniGlassTint?.layer.cornerRadius = radius
-        miniThemeLayer?.setCornerRadius(radius)
+        // (110) A：收口改走 DeckShell110——四层半径同源＋
+        // 主题层同源 mask（逐角同半径路径），本处不再手写。
+        DeckShell110.apply(bar: miniBar, blur: miniBlurView,
+                           glass: miniGlassTint, theme: miniThemeLayer,
+                           collapsed: collapsed)
         // 收起态命中带（3.7 (21.1)）：视觉仍 16pt，纵向命中
         // 扩到 44pt（上下各 14pt）；展开态归零，原分发不变。
         // 全部形态切换（收起/展开/边沿复位）都经此收口，开关

@@ -2061,13 +2061,10 @@ final class WallPrototypeViewController: UIViewController,
         // 起态不再压平（同主页墙）。
         miniProgressKnob.transform = .identity
         // (102) 第 5 项：圆角四层同写单源值（同主页墙）。
-        let radius: CGFloat = DeckLayout82.radius102(
-            collapsed: collapsed,
-            barHeight: MiniBarQuickRowView.expandedBarHeight)
-        miniBar?.layer.cornerRadius = radius
-        miniBlurView?.layer.cornerRadius = radius
-        miniGlassTint?.layer.cornerRadius = radius
-        miniThemeLayer?.setCornerRadius(radius)
+        // (110) A：收口改走 DeckShell110（同主页墙）。
+        DeckShell110.apply(bar: miniBar, blur: miniBlurView,
+                           glass: miniGlassTint, theme: miniThemeLayer,
+                           collapsed: collapsed)
         // 收起态命中带（3.7 (21.1)）：视觉仍 16pt，纵向命中
         // 扩到 44pt（上下各 14pt）；展开态归零，原分发不变。
         // 全部形态切换（收起/展开/边沿复位）都经此收口，开关
@@ -2344,7 +2341,8 @@ final class WallPrototypeViewController: UIViewController,
             // 层此前未随写、与台身 30 不共心）。
             miniGlassTint?.layer.cornerRadius =
                 PlaylistLayout101.capsuleTwoRowCorner
-            miniThemeLayer?.setCornerRadius(
+            // (110) A：主题层改走同源 mask（半径同为两行角）。
+            miniThemeLayer?.applyShellMask110(
                 PlaylistLayout101.capsuleTwoRowCorner)
             for (index, c) in miniMainCenterY.enumerated() {
                 c.constant = index == 0

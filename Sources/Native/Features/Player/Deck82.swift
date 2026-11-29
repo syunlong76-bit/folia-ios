@@ -796,6 +796,36 @@ enum DeckLayout82 {
         collapsed ? collapsedBarRadius102 : barHeight / 2
     }
     static let collapsedBarRadius102: CGFloat = 8
+
+    /// (110) A：胶囊轮廓路径单源——主题层 mask 与胶囊外壳
+    /// 的裁剪几何只许出自本函数（逐角同一半径、钳到短边
+    /// 之半）。(107) 的教训：四层各持 cornerRadius、落痕
+    /// 只验帧等式＋clip 布尔，半径打架（wall 42 vs stage 8）
+    /// 无从对账、横屏舞台零覆盖。本版起主题层装与外壳同
+    /// 源的 CAShapeLayer mask，DeckShell110 为唯一写入口。
+    static func shellPath110(bounds: CGRect, radius: CGFloat) -> CGPath {
+        let r = max(0, min(radius, min(bounds.width, bounds.height) / 2))
+        return CGPath(roundedRect: bounds, cornerWidth: r,
+                      cornerHeight: r, transform: nil)
+    }
+}
+
+/// (110) A：播放台四层几何收口唯一入口——四层圆角同写
+/// radius102 单源值，主题层另装 DeckLayout82.shellPath110
+/// 同源 mask（mask 半径登记在案，DeckGeometry102 的 p110
+/// 行读回对账：四层半径逐值＋mask 半径＋mask 路径 bbox 与
+/// 台面 bounds 等式＋当刻台宽，横屏 852 宽同样落痕）。
+enum DeckShell110 {
+    static func apply(bar: UIView?, blur: UIView?, glass: UIView?,
+                      theme: MiniPlayerThemeLayer?, collapsed: Bool) {
+        let radius = DeckLayout82.radius102(
+            collapsed: collapsed,
+            barHeight: MiniBarQuickRowView.expandedBarHeight)
+        bar?.layer.cornerRadius = radius
+        blur?.layer.cornerRadius = radius
+        glass?.layer.cornerRadius = radius
+        theme?.applyShellMask110(radius)
+    }
 }
 
 /// (102) 第 5 项自证：形态收口后由三宿主各调一次——
@@ -849,6 +879,27 @@ enum DeckGeometry102 {
                 + " bgeq=\(eqF ? 1 : 0)"
                 + " barclip=\(bar.clipsToBounds ? 1 : 0)"
                 + " themeclip=\(theme.clipsToBounds ? 1 : 0)")
+            // (110) A：半径同源对账——四层 cornerRadius 读
+            // 回值＋主题层 mask 半径（DeckShell110 登记值）
+            // ＋mask 路径 bbox 与台面 bounds 等式＋当刻台宽。
+            // 判读：radii 四值与 maskR 五者全等且 maskbbox=1
+            // 才算同源落地；w 即当刻台宽，横屏须见 852 级
+            // 宽度行（(108) 日志横屏零覆盖的补口）。
+            let maskR = theme.shellRadius110
+            var maskBBoxEq = 0
+            if let mask = theme.layer.mask as? CAShapeLayer,
+               let path = mask.path {
+                let bb = path.boundingBoxOfPath
+                maskBBoxEq = (abs(bb.width - b.width) < 1
+                    && abs(bb.height - b.height) < 1) ? 1 : 0
+            }
+            let maskRStr = maskR.map { String(format: "%.1f", $0) } ?? "-"
+            Breadcrumbs.log("p110 deck mask host=\(host)"
+                + " w=\(Int(b.width))"
+                + " radii=\(vals.joined(separator: "/"))"
+                + " maskR=\(maskRStr)"
+                + " corners=\(maskRStr)/\(maskRStr)/\(maskRStr)/\(maskRStr)"
+                + " maskbbox=\(maskBBoxEq)")
         }
     }
 }
