@@ -1091,6 +1091,12 @@ final class StageViewController: UIViewController {
             fxRotOldSize110 = view.bounds.size
             fxRotProofWork110?.cancel()
             fxRotProofWork110 = nil
+            // (111) 四时刻落痕之一（freeze）：同步落盘防
+            // 日志窗外丢失（rot84 同纪律）。
+            Breadcrumbs.logSync("p111 fx rotate phase=freeze"
+                + " gen=\(generation) style=\(activeStyleId)"
+                + " from=\(Int(view.bounds.width))x\(Int(view.bounds.height))"
+                + " to=\(Int(size.width))x\(Int(size.height))")
         }
         coordinator.animate(alongsideTransition: { [weak self] _ in
             guard let self else { return }
@@ -1104,15 +1110,29 @@ final class StageViewController: UIViewController {
             // 旗、直调即排），记录已排几何；转场期间的布
             // 局请求只记 pending，completion 几何一致即零
             // 补轮。
+            // (111) 回归修复（Miller 18:35 定性＋DS 二轮裁
+            // 决）：(86) 第 9 条把解冻挪到 completion、转场
+            // 期只许一轮排版，砍掉了渲染方的「落定纠偏轮」
+            // ——特效旋转自 (86) 起回归（≤(85) 与墙 (73) 同
+            // 构时正常）。本点恢复 (73)/(76) 语义：alongside
+            // 首帧先解冻再排版，解冻后转场余下每次
+            // viewDidLayoutSubviews 正常跑 layoutStage（与
+            // 主页墙/歌单页同一机制），特效层强制重排以渲
+            // 染方实际帧 rendererContainer.bounds 为准。
+            if self.webEmbedStyleId == nil {
+                self.stageRotationFrozen = false
+                Breadcrumbs.logSync("p111 fx rotate phase=alongside"
+                    + " gen=\(generation) unfreeze=1")
+            }
             if self.stageLayoutPending {
                 self.stageLayoutPending = false
                 self.layoutStage()
                 self.pushSnapshot()
-                // (110) 方案 (c)：帧已落新 bounds——遮面下
-                // 即刻经协议 v3 重建特效层（与 landed 结算
-                // 点的同名调用代际互斥，只执行先到的一次）。
-                self.rebuildFxForRotation110(generation: generation,
-                                             targetSize: size)
+                // (111)：帧已落新 bounds——特效层强制重排
+                // （墙 invalidateLayout 的渲染方等价物）。
+                self.rebuildFxForRotation111(generation: generation,
+                                             phase: "alongside",
+                                             force: false)
                 self.stageRotLaidSize86 = size
                 self.stageRotLaidInsets86 = self.view.safeAreaInsets
                 // (82) 第 6 条：rot82 ready 量测点——新尺寸
@@ -1291,13 +1311,24 @@ final class StageViewController: UIViewController {
             Breadcrumbs.log("p94 rot lyric x=\(left)"
                 + " w=\(Int(view.bounds.width) - left - right)")
         }
-        // (110) 方案 (c)：揭盖前最后一道——alongside 未及
-        // 执行时在此补建（代际守卫保证每代只建一次），确
-        // 保特效层重建完成于遮面揭开之前；随后排揭盖后
-        // 取证（读实际呈现值落 p110 fx rotate）。
+        // (111) 揭盖前硬门（DS 二轮裁决）：alongside 未及
+        // 执行时在此补建；随后无条件校验呈现值，不达标
+        // 强制二次重建＋复验，结论落 p111 fx rotate
+        // （landed 时刻）；仍不过也照常揭盖（盖不滞留），
+        // fail 痕留待日志定案。随后排揭盖后取证。
         if webEmbedStyleId == nil, renderer != nil {
-            rebuildFxForRotation110(generation: stageRotationGeneration,
-                                    targetSize: p94RotTargetSize)
+            rebuildFxForRotation111(generation: stageRotationGeneration,
+                                    phase: "landed", force: false)
+            var verify = fxRotVerify111()
+            if !verify.0 {
+                rebuildFxForRotation111(
+                    generation: stageRotationGeneration,
+                    phase: "landed-retry", force: true)
+                verify = fxRotVerify111()
+            }
+            Breadcrumbs.logSync("p111 fx rotate phase=landed-verify"
+                + " gen=\(stageRotationGeneration)"
+                + " ok=\(verify.0 ? 1 : 0) \(verify.1)")
             scheduleFxRotationProof110(generation: stageRotationGeneration)
         }
         // (102) 第 6 项：原生盖在 landed 当场揭——盖下布
@@ -1529,21 +1560,66 @@ final class StageViewController: UIViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
     }
 
-    /// (110) 方案 (c)：遮面下经协议 v3 重建特效层。每代
-    /// 只执行一次（alongside 布局点与 landed 结算点先到
-    /// 者执行、后到者空转）；scale 取窗口实际 backing
-    /// scale，bounds 为渲染方自身坐标（origin .zero）。
-    private func rebuildFxForRotation110(generation: Int, targetSize: CGSize) {
-        guard generation != fxRotRebuiltGen110,
-              let renderer, webEmbedStyleId == nil else { return }
-        fxRotRebuiltGen110 = generation
+    /// (111) 特效层旋转重建（回归修复版）：bounds 恒取
+    /// 渲染方实际帧 rendererContainer.bounds（layoutStage
+    /// 刚钉的值），不再传整台 targetSize——(110) 传整台尺
+    /// 寸时若渲染方帧未变，渲染方 layoutIfNeeded 空转、
+    /// 重建静默失效（DS 二轮「直接失败机制」）。force=
+    /// false 时每代只建一次（alongside 先到者执行）；
+    /// landed 校验不达标时以 force=true 强制二次重建。
+    /// 跳过必落痕带 reason，不许静默消失（(110) 教训）。
+    private var fxRotBuiltGen111 = 0
+    private func rebuildFxForRotation111(generation: Int, phase: String,
+                                         force: Bool) {
+        guard let renderer, webEmbedStyleId == nil else {
+            Breadcrumbs.logSync("p111 fx rotate phase=\(phase)"
+                + " skip reason=\(webEmbedStyleId != nil ? "web" : "norenderer")"
+                + " gen=\(generation)")
+            return
+        }
+        if !force, fxRotBuiltGen111 == generation {
+            Breadcrumbs.logSync("p111 fx rotate phase=\(phase)"
+                + " skip reason=gen-done gen=\(generation)"
+                + " token=\(renderer.rotationRebuildToken)")
+            return
+        }
+        fxRotBuiltGen111 = generation
+        let b = rendererContainer.bounds
         let scale = view.window?.screen.scale ?? UIScreen.main.scale
-        renderer.rebuildForRotation(
-            bounds: CGRect(origin: .zero, size: targetSize), scale: scale)
-        Breadcrumbs.log("p110 fx rebuild style=\(activeStyleId)"
+        renderer.rebuildForRotation(bounds: b, scale: scale)
+        Breadcrumbs.logSync("p111 fx rotate phase=\(phase)"
+            + " style=\(activeStyleId) gen=\(generation)"
             + " token=\(renderer.rotationRebuildToken)"
-            + " to=\(Int(targetSize.width))x\(Int(targetSize.height))"
-            + " scale=\(String(format: "%.1f", scale))")
+            + " to=\(Int(b.width))x\(Int(b.height))"
+            + " scale=\(String(format: "%.1f", scale))"
+            + " force=\(force ? 1 : 0)")
+    }
+
+    /// (111) landed 揭盖前校验（读呈现侧现值，不读自报）：
+    /// 渲染方帧与容器帧等式（±1pt）＋proof tex 与帧×scale
+    /// 等式（±1px）＋glyphAR ≤1%（有值时）。返回 (ok, 明细)。
+    private func fxRotVerify111() -> (Bool, String) {
+        guard let renderer else { return (false, "norenderer") }
+        let cb = rendererContainer.bounds.size
+        let rb = renderer.view.bounds.size
+        let frameEq = abs(rb.width - cb.width) <= 1
+            && abs(rb.height - cb.height) <= 1
+        let proof = renderer.rotationProof110()
+        let scale = view.window?.screen.scale ?? UIScreen.main.scale
+        let texEq = abs(proof.texPixelSize.width - cb.width * scale) <= 1
+            && abs(proof.texPixelSize.height - cb.height * scale) <= 1
+        var glyphOk = true
+        var glyphStr = "-1"
+        if let g = proof.glyphAspectErrorPct {
+            glyphOk = g <= 1.0
+            glyphStr = String(format: "%.2f", g)
+        }
+        let ok = frameEq && texEq && glyphOk
+        return (ok, "frameEq=\(frameEq ? 1 : 0) texEq=\(texEq ? 1 : 0)"
+            + " glyphAR=\(glyphStr)"
+            + " rb=\(Int(rb.width))x\(Int(rb.height))"
+            + " cb=\(Int(cb.width))x\(Int(cb.height))"
+            + " tex=\(Int(proof.texPixelSize.width.rounded()))x\(Int(proof.texPixelSize.height.rounded()))")
     }
 
     /// (110) 揭盖后取证排程：0.4s 后（盖 0.25s 淡出已完、
@@ -1579,7 +1655,10 @@ final class StageViewController: UIViewController {
         let oldSize = fxRotOldSize110
         let texW = Int(proof.texPixelSize.width.rounded())
         let texH = Int(proof.texPixelSize.height.rounded())
+        // (111)：圣诞网页渲染方的画面在 WebContent 进程内、
+        // layer.render 抓不到（同 Metal），同样走替代证据。
         let isMetal = renderer is ChristmasTreeStageRenderer
+            || renderer is ChristmasWebStageRenderer111
         var note = ""
         let blackEdge: Double
         if isMetal {
@@ -1601,6 +1680,22 @@ final class StageViewController: UIViewController {
             + " token=\(renderer.rotationRebuildToken)"
             + " blackEdge=\(blackEdge >= 0 ? String(format: "%.4f", blackEdge) : "-1")"
             + " glyphAR=\(glyphText)" + note)
+        // (111) 四时刻之四（reveal）：同值机器判读行——
+        // tex 等式（±1px）＋黑边（CA 类须 0；Metal 走 -1
+        // 替代证据不判负）＋glyphAR（有值须 ≤1%）。
+        let texEq111 = abs(proof.texPixelSize.width
+                           - newSize.width * scale) <= 1
+            && abs(proof.texPixelSize.height
+                    - newSize.height * scale) <= 1
+        let edgeOk111 = isMetal || blackEdge == 0
+        let glyphOk111 = proof.glyphAspectErrorPct.map { $0 <= 1.0 } ?? true
+        let ok111 = texEq111 && edgeOk111 && glyphOk111
+        Breadcrumbs.logSync("p111 fx rotate phase=reveal style=\(style)"
+            + " ok=\(ok111 ? 1 : 0)"
+            + " texEq=\(texEq111 ? 1 : 0)"
+            + " edgeOk=\(edgeOk111 ? 1 : 0)"
+            + " glyphOk=\(glyphOk111 ? 1 : 0)"
+            + " token=\(renderer.rotationRebuildToken)")
     }
 
     /// (110) 黑边离屏采样：整台视图渲染进 96 宽小图（既

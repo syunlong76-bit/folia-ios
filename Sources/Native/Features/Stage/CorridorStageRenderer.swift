@@ -212,13 +212,30 @@ final class CorridorStageRenderer: NSObject, LyricStageRenderer {
 
     private(set) var rotationRebuildToken = 0
 
+    /// (111) 强制宽度重建旗：旋转重建置位、performLayout
+    /// 消费——早退门（springInFlight）与宽度等式都不得吞
+    /// 掉这一轮（(110) 的 layoutIfNeeded 在帧不变时空转、
+    /// 弹簧门吞唯一一轮，即 (111) 回归的直接失败机制）。
+    private var forceWidthRebuild111 = false
+
     /// 遮面下按新 bounds 重排：帧先落新 bounds 并强制一轮
     /// 布局——performLayout 的宽度变化分支会按新宽重建活字
     /// （buildLive 实测折算）、快照按新宽重烘（缓存 key 含
     /// 宽度、旧图自动失效），透视父层/灭点渐变帧同步新
     /// bounds，即本样式的旋转重建本体；token 重建后递增。
+    /// (111)：在飞弹簧先摘（呈现层落回 model 值）并复位
+    /// springInFlight（弹簧 completion 迟到只会重复复位、
+    /// 无副作用），再置强制旗＋setNeedsLayout，杜绝空转。
     func rebuildForRotation(bounds: CGRect, scale: CGFloat) {
+        if springInFlight {
+            for (_, content) in contents {
+                content.layer.removeAllAnimations()
+            }
+            springInFlight = false
+        }
+        forceWidthRebuild111 = true
         rootView.frame = CGRect(origin: rootView.frame.origin, size: bounds.size)
+        rootView.setNeedsLayout()
         rootView.layoutIfNeeded()
         rotationRebuildToken += 1
     }
@@ -768,7 +785,10 @@ final class CorridorStageRenderer: NSObject, LyricStageRenderer {
             width: size, height: size)
         // 视口变化：无动画落位（快照按新宽在下次访问时重渲，
         // 缓存 key 含宽度）。
-        guard let base = baseIndex, !springInFlight else { return }
+        // (111)：强制重建旗在场时弹簧早退门让路——旋转的
+        // 唯一一轮重建不许被行切换弹簧吞掉（回归直接因）。
+        guard let base = baseIndex,
+              !springInFlight || forceWidthRebuild111 else { return }
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         // 宽度真变化时的内容重建（3.7 (53) 工作流 K）：旧版只
         // 改内容框尺寸——快照图被 scaleToFill 拉伸尚能落框，
@@ -776,9 +796,11 @@ final class CorridorStageRenderer: NSObject, LyricStageRenderer {
         // 行恒溢出新框。宽度变化时活字按新宽重建（buildLive
         // 内含实测折算）、快照按新宽重烘（缓存 key 含宽度、
         // 旧图自动失效）；高度-only 变化不触发。
-        let widthChanged = lastLayoutWidth > 0
-            && abs(bounds.width - lastLayoutWidth) > 0.5
+        let widthChanged = forceWidthRebuild111
+            || (lastLayoutWidth > 0
+                && abs(bounds.width - lastLayoutWidth) > 0.5)
         lastLayoutWidth = bounds.width
+        forceWidthRebuild111 = false
         for (lineIndex, content) in contents {
             let slot = lineIndex - base + 1
             guard (0..<4).contains(slot), let snapshot,

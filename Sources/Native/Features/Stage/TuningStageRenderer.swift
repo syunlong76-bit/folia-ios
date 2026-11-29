@@ -442,8 +442,14 @@ final class TuningStageRenderer: NSObject, LyricStageRenderer {
     /// 布局——performLayout 的根宽变化分支会以当前位 snap
     /// 重建在场两行（字号按新宽重算适配），即本样式的旋转
     /// 重建本体；token 在重建完成后递增。
+    /// (111) 强制重建旗：同 Corridor 口径——根宽等式不得
+    /// 吞掉旋转的这一轮重建。
+    private var forceRelayout111 = false
+
     func rebuildForRotation(bounds: CGRect, scale: CGFloat) {
+        forceRelayout111 = true
         rootView.frame = CGRect(origin: rootView.frame.origin, size: bounds.size)
+        rootView.setNeedsLayout()
         rootView.layoutIfNeeded()
         rotationRebuildToken += 1
     }
@@ -689,8 +695,10 @@ final class TuningStageRenderer: NSObject, LyricStageRenderer {
         // 算适配并落自检面包屑）；builtBoundsWidth 已在重
         // 建时更新，本路径不会自触发循环。
         if rootView.bounds.width > 0,
-           abs(rootView.bounds.width - builtBoundsWidth) > 0.5,
+           abs(rootView.bounds.width - builtBoundsWidth) > 0.5
+            || forceRelayout111,
            currentView != nil || nextView != nil {
+            forceRelayout111 = false
             transition(to: currentIndex,
                        position: lastPosition ?? context?.positionNow() ?? 0,
                        snap: true)

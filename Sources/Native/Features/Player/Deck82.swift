@@ -915,8 +915,24 @@ enum DeckShell110 {
                       bar: UIView?, blur: UIView?, glass: UIView?,
                       theme: MiniPlayerThemeLayer?) {
         let radius = spec.uniformRadius
+        // (111) 圆角互串根治：本收口常被宿主在 UIView 弹簧
+        // 动画块内调用（歌单页 collapse/expand 把 setMiniBar-
+        // Form 放进 animate 块「随动画走」），块内上下文给
+        // cornerRadius 挂上隐式动画——CATransaction 的
+        // disableActions 压不住 UIView 块动画的继承，
+        // presentationLayer 被采样到另一形态的插值（(110)
+        // 日志 pres 28 条中 17 条 ok=0、full/thin 互串实证）。
+        // 改：performWithoutAnimation 摘除块上下文＋逐层
+        // removeAnimation(forKey:"cornerRadius") 清存量，
+        // 半径写值即呈现值（形态切换的帧动画由宿主对 bar
+        // 帧本身的弹簧负责，与圆角无关）。
+        UIView.performWithoutAnimation {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        for layer in [bar?.layer, blur?.layer, glass?.layer,
+                      theme?.layer] {
+            layer?.removeAnimation(forKey: "cornerRadius")
+        }
         bar?.layer.cornerRadius = radius
         if let bar, bar.layer.shadowOpacity > 0 {
             bar.clipsToBounds = false
@@ -942,6 +958,50 @@ enum DeckShell110 {
             theme.assertThemeCrop110()
         }
         CATransaction.commit()
+        }
+    }
+
+    /// (111) 呈现值复核＋强制纠正（视图切换 completion 专用）：
+    /// 读 bar 呈现层帧宽与圆角、按钮宽高比，与期望逐项比对；
+    /// 不达标即以 performWithoutAnimation 重收口并复读，
+    /// 结论落 p111 deck settle。治「进列表播放台被挤压变
+    /// 形」：切换弹簧的中间态（w=257＋圆角 30）不许落定。
+    static func settle111(host: String, bar: UIView, blur: UIView?,
+                          glass: UIView?, theme: MiniPlayerThemeLayer?,
+                          spec: DeckThemeLayoutSpec,
+                          expectedWidth: CGFloat?,
+                          buttons: [UIView]) -> Bool {
+        func check() -> (Bool, String) {
+            let pres = bar.layer.presentation() ?? bar.layer
+            var bad: [String] = []
+            if abs(pres.cornerRadius - spec.uniformRadius) > 0.5 {
+                bad.append("radius=\(String(format: "%.1f", pres.cornerRadius))")
+            }
+            if let w = expectedWidth,
+               abs(pres.frame.width - w) > 1 {
+                bad.append("w=\(Int(pres.frame.width))/exp\(Int(w))")
+            }
+            for (i, b) in buttons.enumerated() {
+                let bp = b.layer.presentation() ?? b.layer
+                if bp.frame.height > 0,
+                   abs(bp.frame.width / bp.frame.height - 1) > 0.05 {
+                    bad.append("btn\(i)=\(Int(bp.frame.width))x\(Int(bp.frame.height))")
+                }
+            }
+            return (bad.isEmpty, bad.joined(separator: ","))
+        }
+        var result = check()
+        var fixed = 0
+        if !result.0 {
+            apply(spec: spec, bar: bar, blur: blur, glass: glass,
+                  theme: theme)
+            fixed = 1
+            result = check()
+        }
+        Breadcrumbs.log("p111 deck settle host=\(host)"
+            + " ok=\(result.0 ? 1 : 0) fixed=\(fixed)"
+            + (result.1.isEmpty ? "" : " bad=\(result.1)"))
+        return result.0
     }
 }
 

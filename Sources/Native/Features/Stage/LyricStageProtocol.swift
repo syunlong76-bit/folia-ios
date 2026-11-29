@@ -402,8 +402,15 @@ enum LyricStageRegistry {
         // (93) 圣诞树：粒子圣诞树＋歌词聚字原生样式（样片
         // sheng-dan-ge-ci-te-xiao-yang-pian 口径移植）；无网页
         // 运行（hasWebRuntime 排除名单已加 christmas）。
+        // (111) 止损线触发改走网页实现：场景＝已过审网页版
+        // （GLB 小镇＋粒子树、本地打包）、歌词由 App 播放经
+        // 协议快照/frameTick 同源驱动（ChristmasWebStage-
+        // Renderer111）；原生 Metal 渲染方代码保留、入口下
+        // 线（本工厂不再产出它）。isNativeAvailable 保持
+        // true——呈现走本工厂的台面内渲染方、不经 17 式
+        // WebEffectBridge 分流。
         .init(id: "christmas", displayName: "圣诞树", order: 180, styleVersion: 1, isNativeAvailable: true,
-              factory: { ChristmasTreeStageRenderer() }),
+              factory: { ChristmasWebStageRenderer111() }),
     ]
 
     static func info(for styleId: String) -> LyricStageStyleInfo? {

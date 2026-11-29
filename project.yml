@@ -56,6 +56,12 @@ targets:
       # 由 XmasGLB103 最小加载器读取）
       - path: Resources/ChristmasTown
         type: folder
+      # (111) 圣诞舞台网页实现静态包（已过审网页版 App 副本：
+      # index.html＋assets/*.glb＋three.min.js，内置歌已剔除；
+      # folder reference，运行时由 ChristmasWebStageRenderer111
+      # 经 app-xmas111 scheme 本地服务，零网络依赖）
+      - path: Resources/ChristmasWeb
+        type: folder
       # (110) G：日记样板字体（正文 4 款手写体＋楷体代用＋签
       # 名拉丁 2 款，全部 OFL 开源字体；逐文件收录走 UIAppFonts
       # 注册，不用 folder reference——字体须以独立资源入包）
@@ -75,7 +81,7 @@ targets:
         CFBundleDevelopmentRegion: zh-Hans
         CFBundleDisplayName: Virelai
         CFBundleShortVersionString: "3.7"
-        CFBundleVersion: "110"
+        CFBundleVersion: "111"
         LSRequiresIPhoneOS: true
         UIViewControllerBasedStatusBarAppearance: true
         # (60) 第 1 条：启动屏只留纯黑（LaunchBlack.colorset），
@@ -171,7 +177,7 @@ targets:
       properties:
         CFBundleDisplayName: FoliaWidgets
         CFBundleShortVersionString: "3.7"
-        CFBundleVersion: "110"
+        CFBundleVersion: "111"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

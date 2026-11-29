@@ -451,6 +451,16 @@ final class SearchDeck104: UIView {
                         knobView] {
             content?.isHidden = want
         }
+        // (111) 细条乱纹根治：收起态与主页墙/歌单宿主同口
+        // 径——主题层/毛玻璃/玻璃罩整组隐藏，只保留轨道
+        // （白 0.25 底）＋进度填充＋圆点。本台旧制细条仍挂
+        // 全幅主题层：16pt 高里主题图的积雪岸（17pt)/鲨鳍/
+        // 流星/雪 emitter 全挤进一条，即 Miller 两轮点名
+        // 的「细条乱纹」（其余宿主 (22) 定版早已去背景、
+        // 唯独搜索台漏改）。
+        blurView.isHidden = want
+        themeLayer.isHidden = want
+        glassTint.isHidden = want
         trackView.layer.cornerRadius = want
             ? DeckLayout82.collapsedTrackHeight / 2
             : DeckLayout82.expandedTrackHeight102 / 2

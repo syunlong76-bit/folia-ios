@@ -361,9 +361,12 @@ struct SearchWorkspaceView: View {
                 providerMenuOpen110.toggle()
             }
             if providerMenuOpen110 {
-                Breadcrumbs.log("p110 menu glass host=search"
-                    + " material=ultraThinMaterial"
-                    + " tint=\(stageLight101 ? "#211D18" : "#F4F4F5") opaque=0")
+                // (111) Miller 改令：弃中性毛玻璃，菜单改贴合
+                // 背景主题（跟随播放台主题色系）——本行落痕
+                // 随之改记主题面口径（见 menuFace111）。
+                Breadcrumbs.log("p111 menu theme host=search"
+                    + " theme=\(stageTheme101)"
+                    + " face=\(MiniPlayerThemeLayer.backgroundImage(for: stageTheme101) != nil ? "art" : "base")")
                 Breadcrumbs.log("p108 search prov menu open"
                     + " qq=\(qqEnabled62 ? 1 : 0) kg=\(kugouEnabled62 ? 1 : 0)")
             }
@@ -406,14 +409,53 @@ struct SearchWorkspaceView: View {
         }
         .padding(6)
         .frame(width: 168)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 18).fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 18).fill(glassTint101)
-            })
+        .background(menuFace111)
         .overlay(RoundedRectangle(cornerRadius: 18)
             .stroke(Color.white.opacity(0.30), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    /// (111) 平台菜单主题面（Miller (110) 验收改令：弃中性
+    /// 毛玻璃、改贴合背景主题，跟随播放台主题色系——本包
+    /// 只改这一处菜单）：面材与播放台主题层同源——主题画
+    /// 作（MiniPlayerThemeLayer.backgroundImage 单源）裁切
+    /// 铺满＋按主题深浅压一层同色系罩保文字可读；无主题
+    /// （.none）或无画作时回落主题基色实面（glassTint101
+    /// 的色相、alpha 提到 0.92，不再是半透毛玻璃）。文字/
+    /// 勾仍走 ink 主题前景单源、不许系统蓝。
+    private var menuFace111: some View {
+        ZStack {
+            if let art = MiniPlayerThemeLayer.backgroundImage(
+                for: stageTheme101) {
+                Image(uiImage: art)
+                    .resizable()
+                    .scaledToFill()
+                (stageLight101 ? Color.white.opacity(0.25)
+                 : Color.black.opacity(0.18))
+            } else {
+                menuBaseColor111
+            }
+        }
+    }
+
+    /// 主题基色实面（与 glassTint101 同色相、去透明）。
+    private var menuBaseColor111: Color {
+        switch stageTheme101 {
+        case .ocean:
+            return Color(red: 0x1B / 255, green: 0x3A / 255,
+                         blue: 0x6B / 255).opacity(0.92)
+        case .star:
+            return Color(red: 0x14 / 255, green: 0x1D / 255,
+                         blue: 0x4E / 255).opacity(0.92)
+        case .meadow:
+            return Color(red: 0xD9 / 255, green: 0xE8 / 255,
+                         blue: 0xCB / 255).opacity(0.92)
+        case .snow:
+            return Color(red: 0xEA / 255, green: 0xEF / 255,
+                         blue: 0xEC / 255).opacity(0.92)
+        case .none:
+            return paper.opacity(0.92)
+        }
     }
 
     private func providerRow110(title: String, checked: Bool,

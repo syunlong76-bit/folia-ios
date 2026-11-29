@@ -742,7 +742,14 @@ enum DiaryBodyFont102 {
         .init(id: "zhimangxing", display: "志莽行书", psName: "ZhiMangXing-Regular", size: 15, dy: 6),
         .init(id: "longcang", display: "龙藏体", psName: "LongCang-Regular", size: 16, dy: 4),
         .init(id: "liujianmaocao", display: "刘建毛草", psName: "LiuJianMaoCao-Regular", size: 15, dy: 8),
-        .init(id: "song", display: "宋体", psName: "Songti SC", size: 17, dy: 7),
+        // (111)：psName 须为 PostScript 名——旧值 "Songti SC"
+        // 是族名，UIFont(name:) 恒取不到（(110) 真机落痕
+        // id=song ok=0 实证），宋体正文的行高/dy 度量因此
+        // 一直以回落字体计算、贴线偏。改真 PS 名
+        // STSongti-SC-Regular；SwiftUI .custom 按族名/PS 名
+        // 均可解析，渲染面不变。旧档存 "Songti SC" 仍由
+        // spec(for:) 的映射表归一到本款。
+        .init(id: "song", display: "宋体", psName: "STSongti-SC-Regular", size: 17, dy: 7),
     ]
 
     /// (110) 终包追加：逐款字体贴线客观量落痕（每启动

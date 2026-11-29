@@ -336,11 +336,12 @@ struct DiaryBookRootView99: View {
                 Breadcrumbs.log("p110 diary drawer \(newValue == nil ? "close" : "open") page=\(currentEntry109(spreads: spreads, units: units)?.id ?? "none") probeid=\(probe.entryId.isEmpty ? "none" : probe.entryId) offset=\(Int(probe.offset))")
             }
             .onChange(of: spreadIndex) { _, newValue in
-                // (110) G #8：翻页即退出就地编辑（页内草稿
-                // 在编辑标志落下时已由条目页提交落盘）。
+                // (110) G #8：翻页即退出就地编辑。
+                // (111)：清标志前先经提交总线显式驱动落盘。
                 if editingEntryId110 != nil {
+                    DiaryEditCommitBus111.shared.request()
                     editingEntryId110 = nil
-                    Breadcrumbs.log("p110 diary edit exit reason=page-turn")
+                    Breadcrumbs.log("p111 diary edit exit reason=page-turn commit=bus")
                 }
                 let unitsNow = self.units()
                 let spreadsNow = makeSpreads(count: unitsNow.count,
@@ -397,8 +398,13 @@ struct DiaryBookRootView99: View {
                 Spacer(minLength: 8)
                 if editingEntryId110 != nil {
                     Button {
+                        // (111)：先经提交总线显式驱动在场页
+                        // 落盘，再清编辑标志（旧制只清标志、
+                        // 靠条目页 onChange 副作用提交，可静
+                        // 默丢失——(110) 日志实证）。
+                        DiaryEditCommitBus111.shared.request()
                         editingEntryId110 = nil
-                        Breadcrumbs.log("p110 diary edit exit reason=done")
+                        Breadcrumbs.log("p111 diary edit exit reason=done commit=bus")
                     } label: {
                         Text("完成")
                             .font(DiaryPaper99.song(13))
@@ -736,6 +742,8 @@ struct DiaryBookRootView99: View {
                               },
                               onExitEdit: {
                                   if editingEntryId110 == entry.id {
+                                      // (111)：退出前显式驱动提交。
+                                      DiaryEditCommitBus111.shared.request()
                                       editingEntryId110 = nil
                                   }
                               },
@@ -1220,6 +1228,18 @@ final class DiaryPageScrollProbe110 {
     var offset: CGFloat = 0
 }
 
+/// (111) 编辑提交总线：完成钮/翻页退出在清编辑标志之前
+/// 先经此总线显式驱动在场条目页提交——旧制只靠条目页
+/// onChange(of: editing) 的副作用，视图被分页器回收或标
+/// 志竞态时提交可静默丢失（(110) 日志 6 次 edit exit done
+/// 无一次伴随 save 实证）。提交本体幂等（基底取 store 现
+/// 行条目），总线与 onChange 双路同发不重复写。
+final class DiaryEditCommitBus111: ObservableObject {
+    static let shared = DiaryEditCommitBus111()
+    @Published var token = 0
+    func request() { token += 1 }
+}
+
 struct DiaryEntryPage104: View {
     let entry: DiaryEntry99
     /// (110) G #6：就地编辑态（根视图持有、翻页即清）。
@@ -1233,6 +1253,8 @@ struct DiaryEntryPage104: View {
     let onSignature: () -> Void
     @ObservedObject private var sigStore = DiarySignature99.shared
     @ObservedObject private var fontSig102 = DiaryFontSignature102.shared
+    /// (111) 提交总线观察（完成/翻页显式驱动提交）。
+    @ObservedObject private var commitBus111 = DiaryEditCommitBus111.shared
 
     /// 就地编辑草稿（标题/正文）：进入编辑时从条目装载，
     /// 退出编辑（完成/翻页/关书）时提交写穿。
@@ -1333,6 +1355,17 @@ struct DiaryEntryPage104: View {
                 let pt = DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy)
                 Breadcrumbs.log("p110 diary printcoord side=book photo=\(ph.id) x=\(Int(pt.x)) y=\(Int(pt.y)) slice=\(DiaryPlacementCanvas99.sliceIndex(forContentY: pt.y)) inY=\(Int(DiaryPlacementCanvas99.sliceOffsetY(forContentY: pt.y)))")
             }
+            // (111) 打印格式对照（书页侧）：字体/行距/正文
+            // 宽与打印面 p111 diary print 同名字段对账——
+            // 字体与行距须逐值相同，断行差只许来自 bodyw 差。
+            let lh = (UIFont(name: bodySpec110.psName,
+                             size: bodySpec110.size)
+                      ?? UIFont.systemFont(ofSize: bodySpec110.size)).lineHeight
+            Breadcrumbs.log("p111 diary pagefmt id=\(entry.id)"
+                + " font=\(bodySpec110.id)"
+                + " bodyw=\(Int(pageGeo.size.width - 48))"
+                + " spacing=\(String(format: "%.2f", 32 - lh))"
+                + " dy=\(Int(bodySpec110.dy))")
         }
     }
 
@@ -1684,6 +1717,12 @@ struct DiaryEntryPage104: View {
                 commit110()
             }
         }
+        // (111)：提交总线——完成/翻页在清标志前显式驱动
+        // 本页提交（仅编辑中的页有草稿、其余页 commit 自
+        // 守卫空转）。
+        .onChange(of: commitBus111.token) { _ in
+            if editing { commit110() }
+        }
         .onDisappear {
             if editing { commit110() }
         }
@@ -1697,27 +1736,38 @@ struct DiaryEntryPage104: View {
         Breadcrumbs.log("p110 diary page edit fields=insitu id=\(entry.id)")
     }
 
-    /// 草稿提交：标题/正文与条目不一致才写穿（trim 口径
-    /// 与旧编辑器 save() 一致）；未装载草稿不提交。
+    /// 草稿提交（(111) 重做）：基底取 store 现行条目（抽
+    /// 屉刚改的字体/心情/标签都在 store 里），只覆盖标题/
+    /// 正文草稿——旧制以页面 prop 为基底，prop 是翻页缓
+    /// 存的旧快照时，提交会把抽屉改的格式整条回退（Miller
+    /// (110)「点完成保存不了我改的格式」的结构因）；正文
+    /// 不再 trim——首行缩进用的全角空格 U+3000 在
+    /// .whitespacesAndNewlines 集内、尾部空行也是用户格
+    /// 式，旧 trim 会把首尾格式吃掉（与 mutate110 的不
+    /// trim 口径就此统一，标题仍 trim）。写后回读对账落
+    /// p111 diary save（id＋字体 id＋字节数＋回读校验）。
     private func commit110() {
         guard draftsLoaded110 else { return }
-        var updated = entry
+        let base = DiaryStore99.shared.entries
+            .first(where: { $0.id == entry.id }) ?? entry
+        var updated = base
         updated.title = draftTitle110.trimmingCharacters(in: .whitespacesAndNewlines)
-        updated.text = draftText110.trimmingCharacters(in: .whitespacesAndNewlines)
-        if updated.title != entry.title || updated.text != entry.text {
+        updated.text = draftText110
+        if updated.title != base.title || updated.text != base.text {
             onUpdate(updated)
-            Breadcrumbs.log("p110 diary edit commit id=\(entry.id)")
-            // (110) DS 二轮 A1 补：失焦即存逐字段落痕——
-            // 字段名＋存后回读值（自 store 单源回读，防
-            // 「存了但存错面」；长值截 40 字＋记全长）。
             let saved = DiaryStore99.shared.entries
                 .first(where: { $0.id == entry.id })
-            if updated.title != entry.title, let saved {
-                Breadcrumbs.log("p110 diary save field=title readback=\(String(saved.title.prefix(40))) len=\(saved.title.count)")
-            }
-            if updated.text != entry.text, let saved {
-                Breadcrumbs.log("p110 diary save field=text readback=\(String(saved.text.prefix(40))) len=\(saved.text.count)")
-            }
+            let wantBytes = updated.text.utf8.count
+            let readBytes = saved?.text.utf8.count ?? -1
+            let readFont = saved.map {
+                DiaryBodyFont102.spec(for: $0.fontName).id
+            } ?? "none"
+            let match = (saved != nil && readBytes == wantBytes
+                         && saved!.title == updated.title) ? 1 : 0
+            Breadcrumbs.log("p111 diary save id=\(entry.id)"
+                + " font=\(DiaryBodyFont102.spec(for: updated.fontName).id)"
+                + " bytes=\(wantBytes) readbytes=\(readBytes)"
+                + " readfont=\(readFont) match=\(match)")
         }
     }
 
@@ -3047,7 +3097,11 @@ struct DiaryShareCard99: View {
                         }
                         .padding(.top, 32)
                     }
-                    Spacer(minLength: 24)
+                    // (111)：弹性垫高——签名行连同页脚整组被
+                    // 推到卡底（printMinHeight110 已按最深贴
+                    // 纸坐标留位），杜绝旧制签名行停在流中段、
+                    // 被内容坐标场的拍立得压住（(110) 图证）。
+                    Spacer()
                     HStack(alignment: .bottom, spacing: 8) {
                         // 情绪状态不印上纸（定版）：左只留时间。
                         Text(DiaryEntryCard99.timeText(entry.createdAt)
@@ -3057,40 +3111,32 @@ struct DiaryShareCard99: View {
                         Spacer()
                         signatureZone110
                     }
-                    // 纸面页脚（定版）：左下「来自 Virelai」
-                    // ＋ Nº 真序号；右下组自上而下 = Virelai
-                    // 署名 → 印章风二维码 → 扫码小字＋短链。
-                    Divider().overlay(DiaryPaper99.dim.opacity(0.35))
-                        .padding(.top, 10)
-                    HStack(alignment: .bottom, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("来自 Virelai")
-                                .font(DiaryPaper99.song(11))
-                                .tracking(2.4)
-                                .foregroundColor(DiaryPaper99.dim)
-                            Text(String(format: "Nº %04d",
-                                        DiaryStore99.shared.serialNumber(
-                                            for: entry.id)))
-                                .font(DiaryPaper99.song(9))
-                                .foregroundColor(DiaryPaper99.dim.opacity(0.7))
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 4) {
-                            HStack(spacing: 5) {
-                                Image("AppIconMark110")
-                                    .resizable().scaledToFit()
-                                    .frame(width: 14, height: 14)
-                                    .clipShape(RoundedRectangle(cornerRadius: 3))
-                                Text("Virelai")
-                                    .font(DiaryPaper99.song(13))
-                                    .fontWeight(.semibold)
-                                    .tracking(1.8)
-                            }
-                            .foregroundColor(DiaryPaper99.ink)
-                            if entry.scanAllowed,
-                               let qr = DiaryQRCode102.image(
-                                   for: DiaryQRCode102.shortURL(for: entry.id),
-                                   ink: diaryInkUIColor102) {
+                    // 纸面页脚（(111) 终版，Miller 2026-11-29
+                    // 手绘草图＋18:25 审样片定稿，覆盖一切旧
+                    // 版式）：签名在印章上方（上方签名行）→
+                    // 右列印章二维码→印章正下方紧凑双行块
+                    // （上行「来自 Virelai」在印章下方居中、
+                    // 下行「扫码进入 · 所以你今天过的还好吗」
+                    // 右对齐、右端与最底行网址右端同线、两
+                    // 行紧行距合占约一格行、整块紧贴印章下
+                    // 沿）→最底行左端 Nº 靠拢到头、右端访客
+                    // 网址靠拢到头。页脚全区（签名行顶→最底
+                    // 行）共 8 格行＝256pt（下方弹性区吸收）。
+                    // (111) 第四节删除令同批执行：印章上方
+                    // 「Virelai」署名旁的 App 图标与压在码上
+                    // 沿的音符小签两个音乐图标全删（旧署名
+                    // 行整行退役、音符 overlay 摘除）。
+                    // 页脚区（Divider→最底行）定高 202：连同
+                    // 上方签名行（≈46）与分隔距（10）合计
+                    // ≈256＝8 格行（32×8），区内弹性垫吸收差额、
+                    // 最底行恒贴区底。
+                    VStack(alignment: .leading, spacing: 0) {
+                        Divider().overlay(DiaryPaper99.dim.opacity(0.35))
+                        if entry.scanAllowed,
+                           let qr = DiaryQRCode102.image(
+                               for: DiaryQRCode102.shortURL(for: entry.id),
+                               ink: diaryInkUIColor102) {
+                            VStack(alignment: .trailing, spacing: 0) {
                                 Image(uiImage: qr)
                                     .resizable().interpolation(.none)
                                     .frame(width: 64, height: 64)
@@ -3102,27 +3148,51 @@ struct DiaryShareCard99: View {
                                     .overlay(Rectangle()
                                         .stroke(DiaryPaper99.ink.opacity(0.6),
                                                 lineWidth: 0.8))
-                                    .overlay(alignment: .top) {
-                                        // 印章顶边音符签（样板口径）。
-                                        Image(systemName: "music.note")
-                                            .font(.system(size: 8, weight: .bold))
-                                            .foregroundColor(DiaryPaper99.paper)
-                                            .frame(width: 16, height: 12)
-                                            .background(Rectangle()
-                                                .fill(DiaryPaper99.ink))
-                                            .offset(y: -6)
-                                    }
-                                Text("扫码打开这一页 · 留下你的评论")
+                                // 紧凑双行块：紧贴印章下沿（顶距 3）。
+                                Text("来自 Virelai")
+                                    .font(DiaryPaper99.song(9))
+                                    .tracking(1.6)
+                                    .foregroundColor(DiaryPaper99.dim)
+                                    .frame(width: 81, alignment: .center)
+                                    .padding(.top, 3)
+                                Text("扫码进入 · 所以你今天过的还好吗")
                                     .font(DiaryPaper99.song(8.5))
                                     .foregroundColor(DiaryPaper99.dim)
+                                    .frame(maxWidth: .infinity,
+                                           alignment: .trailing)
+                                    .padding(.top, 1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.top, 8)
+                        } else {
+                            // 未开放扫码：无印章/网址，品牌行保留。
+                            Text("来自 Virelai")
+                                .font(DiaryPaper99.song(9))
+                                .tracking(1.6)
+                                .foregroundColor(DiaryPaper99.dim)
+                                .frame(maxWidth: .infinity,
+                                       alignment: .trailing)
+                                .padding(.top, 8)
+                        }
+                        Spacer()
+                        HStack(alignment: .bottom, spacing: 8) {
+                            Text(String(format: "Nº %04d",
+                                        DiaryStore99.shared.serialNumber(
+                                            for: entry.id)))
+                                .font(DiaryPaper99.song(9))
+                                .foregroundColor(DiaryPaper99.dim.opacity(0.7))
+                            Spacer(minLength: 8)
+                            if entry.scanAllowed {
                                 Text(DiaryQRCode102.shortLink(for: entry.id))
                                     .font(DiaryPaper99.song(8.5))
                                     .foregroundColor(DiaryPaper99.dim)
-                                    .multilineTextAlignment(.trailing)
-                                    .frame(maxWidth: 190, alignment: .trailing)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.5)
                             }
                         }
                     }
+                    .frame(height: 202, alignment: .top)
+                    .padding(.top, 10)
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 32)
@@ -3153,12 +3223,33 @@ struct DiaryShareCard99: View {
                     let pt = DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy)
                     Breadcrumbs.log("p110 diary printcoord side=print photo=\(ph.id) x=\(Int(pt.x)) y=\(Int(pt.y)) slice=\(DiaryPlacementCanvas99.sliceIndex(forContentY: pt.y)) inY=\(Int(DiaryPlacementCanvas99.sliceOffsetY(forContentY: pt.y)))")
                 }
+                // (111) 打印格式落痕（(110) 时代零落痕不可
+                // 判）：与书页 p111 diary pagefmt 同名字段
+                // 对账——字体/行距/dy 须逐值相同；bodyw 为
+                // 卡宽−48（已知结构差，断行差只许源于此）。
+                let lh = (UIFont(name: bodySpec110.psName,
+                                 size: bodySpec110.size)
+                          ?? UIFont.systemFont(ofSize: bodySpec110.size)).lineHeight
+                Breadcrumbs.log("p111 diary print id=\(entry.id)"
+                    + " font=\(bodySpec110.id)"
+                    + " bodyw=\(Int(cardWidth - 48))"
+                    + " spacing=\(String(format: "%.2f", 32 - lh))"
+                    + " dy=\(Int(bodySpec110.dy))"
+                    + " chars=\(entry.text.count)"
+                    + " cardh=\(Int(printMinHeight110))")
             }
     }
 
     /// (110) DS 二轮 A4：打印卡最小高须容下最深内容坐
     /// 标（长纸底段贴纸）——卡高＝max(场高＋210, 最深
     /// 贴纸/照片内容 y＋110)，切片落点不被卡高截断。
+    /// (111)：第二项改 maxY＋471——签名行与页脚整组被弹
+    /// 性垫推到卡底后，签名行顶＝卡高−287（底距 20＋页
+    /// 脚区 202＋分隔 10＋签名行 ≈55），须 ≥ 最深贴纸/
+    /// 照片底边（maxY＋其高，拍立得/贴纸高上限取 176）
+    /// ＋8 间隔 →卡高 ≥ maxY＋471。常见落点（fy ≤0.6、
+    /// maxY ≤346）下本项（≤817）与场高项（786）同量级、
+    /// 不显著拉长卡面；只有极深落点才延展。
     private var printMinHeight110: CGFloat {
         let fieldH = DiaryPlacementCanvas99.fieldHeight(forWidth: cardWidth)
         var maxY: CGFloat = 0
@@ -3168,7 +3259,7 @@ struct DiaryShareCard99: View {
         for ph in entry.photos {
             maxY = max(maxY, DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy).y)
         }
-        return max(fieldH + 210, maxY + 110)
+        return max(fieldH + 210, maxY + 471)
     }
 
     /// 签名落款（双通道，显形进度由打印状态机驱动）：

@@ -824,6 +824,9 @@ final class PetConcertStageRenderer: NSObject, LyricStageRenderer {
     /// 置，即本样式的旋转重建本体；token 重建后递增。
     func rebuildForRotation(bounds: CGRect, scale: CGFloat) {
         rootView.frame = CGRect(origin: rootView.frame.origin, size: bounds.size)
+        // (111)：帧不变时 layoutIfNeeded 空转——强制一轮
+        // 布局 pass（performLayout 无条件按新 bounds 重排）。
+        rootView.setNeedsLayout()
         rootView.layoutIfNeeded()
         rotationRebuildToken += 1
     }

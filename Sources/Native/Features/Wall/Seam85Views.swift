@@ -976,7 +976,13 @@ final class SeamMaster: UIView {
         contentView.addSubview(prevButton)
         playDisc110.backgroundColor = .white
         playDisc110.isUserInteractionEnabled = false
-        playButton.insertSubview(playDisc110, at: 0)
+        // (111) 字形空白修法：白盘移出 playButton——旧制盘
+        // 作按钮子视图插 at:0，与 UIButton 自管的 imageView
+        // 层级/布局互相干扰（主页缝真机字形空白、日志无证）。
+        // 改盘为 contentView 内、位于按钮身后的同级视图
+        // （先加盘、后加钮，z 序确定），坐标在 layout 内以
+        // 钮框中心结算；字形链只剩按钮自身 imageView 一级。
+        contentView.addSubview(playDisc110)
         playButton.tintColor = UIColor(red: 22.0 / 255, green: 22.0 / 255,
                                        blue: 27.0 / 255, alpha: 1)
         playButton.accessibilityLabel = "播放"
@@ -1115,7 +1121,69 @@ final class SeamMaster: UIView {
         playButton.setImage(
             DeckGlyph82.image(isPlaying94 ? .pause : .play, pointSize: 20),
             for: .normal)
+        // (111)：tint 在每次回刷时重申深色——防任何路径改
+        // 过钮 tint 后字形与白盘同色隐形（静态查无此写点，
+        // 此为对症防御＋探针 tint 分量落痕可判）。
+        playButton.tintColor = UIColor(red: 22.0 / 255, green: 22.0 / 255,
+                                       blue: 27.0 / 255, alpha: 1)
         playButton.accessibilityLabel = isPlaying94 ? "暂停" : "播放"
+    }
+
+    /// (111) 缝播放钮专属探针（仿 p94 deck render 口径）：
+    /// 钮本体离屏渲染、数中心 60% 区内深色不透明像素占比
+    /// （字形为深色模板、白盘已移出钮外不入镜）＋imageView
+    /// 帧/盘帧/tint 分量同行落痕，每 (态×钮宽) 一次。下份
+    /// 日志据 cov 判字形链存活（cov≈0＝字形仍空、看 iv/
+    /// tint 字段定环）。
+    private var seamProbed111 = Set<String>()
+    private func probeSeamRender111() {
+        guard playButton.bounds.width > 0,
+              playButton.window != nil else { return }
+        let key = "\(isPlaying94 ? "pause" : "play")"
+            + "|\(Int(playButton.bounds.width))"
+        guard !seamProbed111.contains(key) else { return }
+        seamProbed111.insert(key)
+        playButton.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = UIScreen.main.scale
+        let snapshot = UIGraphicsImageRenderer(
+            bounds: playButton.bounds, format: format).image { _ in
+            playButton.drawHierarchy(in: playButton.bounds,
+                                     afterScreenUpdates: false)
+        }
+        var cov = 0.0
+        if let cg = snapshot.cgImage {
+            let w = cg.width, h = cg.height
+            var data = [UInt8](repeating: 0, count: w * h * 4)
+            if let ctx = CGContext(
+                data: &data, width: w, height: h, bitsPerComponent: 8,
+                bytesPerRow: w * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+                let x0 = Int(CGFloat(w) * 0.2), x1 = w - x0
+                let y0 = Int(CGFloat(h) * 0.2), y1 = h - y0
+                var hit = 0
+                for y in y0..<y1 {
+                    var i = (y * w + x0) * 4
+                    for _ in x0..<x1 {
+                        if data[i + 3] > 200, data[i] < 90,
+                           data[i + 1] < 90, data[i + 2] < 90 { hit += 1 }
+                        i += 4
+                    }
+                }
+                cov = Double(hit) / Double(max(1, (x1 - x0) * (y1 - y0)))
+            }
+        }
+        let iv = playButton.imageView?.frame ?? .zero
+        var tr: CGFloat = -1, tg: CGFloat = -1, tb: CGFloat = -1
+        var ta: CGFloat = -1
+        playButton.tintColor.getRed(&tr, green: &tg, blue: &tb, alpha: &ta)
+        Breadcrumbs.log("p111 seam render cov=\(Int(cov * 1000))"
+            + " img=\(playButton.image(for: .normal) == nil ? "nil" : "ok")"
+            + " iv=\(Int(iv.width))x\(Int(iv.height))@\(Int(iv.minX)),\(Int(iv.minY))"
+            + " disc=\(Int(playDisc110.frame.width))x\(Int(playDisc110.frame.height))"
+            + " tint=\(String(format: "%.2f", tr)),\(String(format: "%.2f", tg)),\(String(format: "%.2f", tb))")
     }
 
     // MARK: 头像（(92) 定案同源：侧栏三家头像行同一资料
@@ -1926,12 +1994,15 @@ final class SeamMaster: UIView {
                                       width: 38, height: 38)
         }
         // (110) D：白盘按钮框内缩 8pt 居中（两档共用）。
+        // (111)：盘已移出按钮（contentView 同级、钮身后），
+        // 帧改以钮框中心在 contentView 坐标内结算。
         let discD = max(playButton.bounds.width - 8, 16)
         playDisc110.frame = CGRect(
-            x: (playButton.bounds.width - discD) / 2,
-            y: (playButton.bounds.height - discD) / 2,
+            x: playButton.frame.midX - discD / 2,
+            y: playButton.frame.midY - discD / 2,
             width: discD, height: discD)
         playDisc110.layer.cornerRadius = discD / 2
+        probeSeamRender111()
 
         // 主区/二维码区共用同一矩形（原地切换）。
         let mainY: CGFloat = 40

@@ -1251,6 +1251,12 @@ final class EntryIntroViewController: UIViewController {
             + " player=\(fmt(playerView.frame))"
             + " videoRect=\(fmt(playerView.playerLayer.videoRect))"
             + " window=\(Int(win.width))x\(Int(win.height))")
+        // (111) 黑边定源：三框代码层无内缩，真因是母带衍生
+        // 文件本身烤入黑带（离线逐帧实测：左 9px＋底 5px、
+        // 全片恒定，1280×720）。已裁切修复：打包内衍生
+        // 视频/海报/首帧图统一裁左 10px、底 6px → 1270×714
+        // （母带原文件不动）。本行记资产口径防再误判快照伪影。
+        Breadcrumbs.log("p111 entry asset crop=10,6 size=1270x714")
     }
 
     private func beginOpeningFadeIfReady() {

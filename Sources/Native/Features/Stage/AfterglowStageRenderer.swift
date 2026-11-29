@@ -192,8 +192,15 @@ final class AfterglowStageRenderer: NSObject, LyricStageRenderer {
     /// 行（字号重算适配、段指针按当前位跳过已唱段），幽灵
     /// 层/颗粒层帧同步新 bounds，即本样式的旋转重建本体；
     /// token 在重建完成后递增。
+    /// (111) 强制重建旗：同 Corridor 口径——尺寸等式不得
+    /// 吞掉旋转的这一轮重建（帧不变时 layoutIfNeeded 空转
+    /// 即 (110) 直接失败机制）。
+    private var forceRelayout111 = false
+
     func rebuildForRotation(bounds: CGRect, scale: CGFloat) {
+        forceRelayout111 = true
         rootView.frame = CGRect(origin: rootView.frame.origin, size: bounds.size)
+        rootView.setNeedsLayout()
         rootView.layoutIfNeeded()
         rotationRebuildToken += 1
     }
@@ -739,8 +746,11 @@ final class AfterglowStageRenderer: NSObject, LyricStageRenderer {
         grainView.frame = bounds
         // 只在尺寸真变化时重建当前行（旋转/分屏），避免普通
         // 布局 pass 反复重建冲掉段指针与余辉。
-        guard bounds.size != lastLayoutSize else { return }
+        // (111)：强制旗在场时等式让路（旋转重建专用）。
+        guard bounds.size != lastLayoutSize || forceRelayout111
+        else { return }
         lastLayoutSize = bounds.size
+        forceRelayout111 = false
         if let idx = currentIndex {
             buildCurrentLine(at: idx, position: lastPosition ?? 0)
             // 布局重建不补印：段指针按当前位跳过已唱段。
