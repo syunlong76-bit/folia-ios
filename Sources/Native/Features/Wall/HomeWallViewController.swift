@@ -875,6 +875,17 @@ final class HomeWallViewController: UIViewController,
                                     glass: self.miniGlassTint,
                                     theme: self.miniThemeLayer,
                                     knob: self.miniProgressKnob)
+                // (112) 帧级复核（主页墙宿主）：期望宽＝刚
+                // 在上方重写的约束单源值（min(宽,高)−24）、
+                // 期望中心＝宿主中线，呈现值对账＋不达标纠正。
+                _ = DeckShell110.settle112(
+                    host: "home", bar: bar, blur: self.miniBlurView,
+                    glass: self.miniGlassTint,
+                    theme: self.miniThemeLayer,
+                    spec: DeckThemeLayoutSpec.make(
+                        collapsed: self.miniBarCollapsed),
+                    expectedWidth: min(size.width, size.height) - 24,
+                    expectedCenterX: bar.superview?.bounds.midX)
             }
         }
     }
@@ -3008,6 +3019,15 @@ final class HomeWallViewController: UIViewController,
                                 blur: miniBlurView, glass: miniGlassTint,
                                 theme: miniThemeLayer,
                                 knob: miniProgressKnob)
+            // (112) 帧级复核（主页墙形态收口点）：期望宽＝
+            // 宽度约束单源（min(宽,高)−24 由布局点恒写）、
+            // 期望中心＝宿主中线。
+            _ = DeckShell110.settle112(
+                host: "home", bar: bar, blur: miniBlurView,
+                glass: miniGlassTint, theme: miniThemeLayer,
+                spec: DeckThemeLayoutSpec.make(collapsed: collapsed),
+                expectedWidth: miniBarWidthConstraint?.constant,
+                expectedCenterX: bar.superview?.bounds.midX)
         }
         // (63) 第 2 条形态面包屑：每次形态收口落一行——标志/
         // 几何高/三识别器启停位同行，下轮日志一次判清标志与

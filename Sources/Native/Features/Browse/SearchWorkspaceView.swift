@@ -116,7 +116,8 @@ struct SearchWorkspaceView: View {
     /// (110) 追加（Miller 15:06 点名）：平台菜单开合——系统
     /// SwiftUI Menu 的呈现层是系统实心卡（浅色主题下纯白），
     /// 压在毛玻璃搜索页上突兀且无 API 可改材质；改自绘毛
-    /// 玻璃下拉（providerDropdown110），开合走本状态。
+    /// 玻璃下拉（(112) 改三胶囊 providerCapsules112），
+    /// 开合走本状态。
     @State private var providerMenuOpen110 = false
     /// (62) §7 批量收进：多选态与已选集（行长按进入）。
     @State private var selecting62 = false
@@ -233,10 +234,13 @@ struct SearchWorkspaceView: View {
                 .padding(.top, isLandscape99 ? 8 : 14)
             }
 
-            // (110) 追加：平台毛玻璃下拉（开时）——透明命中
-            // 层在下（点任意处收起、含再点胶囊本体），面板
-            // 在其上锚头部右缘：顶距＝头部顶 padding＋胶囊
+            // (110) 追加→(112) 改版：平台展开层——透明命中
+            // 层在下（点任意处收起、含再点胶囊本体），展开
+            // 体在其上锚头部右缘：顶距＝头部顶 padding＋胶囊
             // 高 40＋间隙 6，右距与头部横 padding 同 20。
+            // (112) Miller 改版令（覆盖 (111) 油画菜单面）：
+            // 展开体改三条独立胶囊（见 providerCapsules112），
+            // 弹出/收起走系统弹簧＋缩放淡入（iOS 交互口径）。
             if providerMenuOpen110 {
                 Color.black.opacity(0.001)
                     .ignoresSafeArea()
@@ -245,18 +249,19 @@ struct SearchWorkspaceView: View {
                                                dampingFraction: 0.85)) {
                             providerMenuOpen110 = false
                         }
+                        logSearchPlatform112(event: "collapse")
                     }
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         Spacer()
-                        providerDropdown110
+                        providerCapsules112
                     }
                     Spacer()
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, (isLandscape99 ? 8 : 16) + 46)
                 .transition(.opacity.combined(
-                    with: .scale(scale: 0.95, anchor: .topTrailing)))
+                    with: .scale(scale: 0.92, anchor: .topTrailing)))
             }
 
             // (62) §7 多选底栏：收进日记本（addBatch）/ 加入
@@ -354,21 +359,18 @@ struct SearchWorkspaceView: View {
     private var providerMenu108: some View {
         // (110) 追加：胶囊本体不变（收起恒显「网易云」＋箭
         // 头、Capsule＋高 40＋field101），点按改开自绘毛玻
-        // 璃下拉（providerDropdown110，本体在 body 顶层锚
+        // 璃展开层（(112) 三胶囊，本体在 body 顶层锚
         // 右上），不再走系统 Menu 实心卡。
         Button {
             withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
                 providerMenuOpen110.toggle()
             }
             if providerMenuOpen110 {
-                // (111) Miller 改令：弃中性毛玻璃，菜单改贴合
-                // 背景主题（跟随播放台主题色系）——本行落痕
-                // 随之改记主题面口径（见 menuFace111）。
-                Breadcrumbs.log("p111 menu theme host=search"
-                    + " theme=\(stageTheme101)"
-                    + " face=\(MiniPlayerThemeLayer.backgroundImage(for: stageTheme101) != nil ? "art" : "base")")
+                // (112) 改版：展开三胶囊（providerCapsules112），
+                // 落痕改 p112 search platform（展开态＋聚合源数）。
                 Breadcrumbs.log("p108 search prov menu open"
                     + " qq=\(qqEnabled62 ? 1 : 0) kg=\(kugouEnabled62 ? 1 : 0)")
+                logSearchPlatform112(event: "expand")
             }
         } label: {
             HStack(spacing: 4) {
@@ -388,104 +390,75 @@ struct SearchWorkspaceView: View {
         .accessibilityLabel("搜索平台：网易云")
     }
 
-    /// (110) 追加：平台下拉本体——毛玻璃单源与全页同构
-    /// （ultraThinMaterial 打底＋glassTint101 主题色层透出
-    /// 下层主题色，无任何实心底）；圆角 18＋描边 1pt 白
-    /// 0.30 与歌单样式菜单/胶囊台玻璃圆钮同语言（样式菜
-    /// 单 styleMenuCorner=18、玻璃描边白 0.30 既有值）；
-    /// 行高 44、字 15 与样式菜单行同值；文字/勾走 ink 主
-    /// 题前景单源（随主题深浅翻色），不许系统蓝。三行构
-    /// 成与 (108) 一致：网易云恒勾选不可点、QQ音乐/酷狗
-    /// 点行切换聚合开关（toggle 通路不变），点后收起。
-    private var providerDropdown110: some View {
-        VStack(spacing: 0) {
-            providerRow110(title: "网易云", checked: true, enabled: false) {}
-            providerRow110(title: "QQ音乐", checked: qqEnabled62, enabled: true) {
+    /// (112) 平台三胶囊（Miller (111) 验收改版令，覆盖
+    /// (110) 下拉与 (111) 油画菜单面）：网易云／QQ音乐／
+    /// 酷狗各一条独立胶囊、毛玻璃材质；底色随**搜索页主题
+    /// 背景颜色**——面材与全页背景同构（ultraThinMaterial
+    /// ＋glassTint101 主题背景色层），不是点播台油画、不
+    /// 是主题画作。开关语义不变：网易云恒开（在态显示、
+    /// 不可点）、QQ/酷狗多选切换（(108) 聚合口径，toggle
+    /// 通路不变、点后不收起以便连改两源）。勾选态＝同色
+    /// 系加深＋勾＋全不透明，未选态退半透。弹出/收起由
+    /// 宿主转场（弹簧＋右上锚缩放淡入）承担，点单条胶囊
+    /// 本体另有按压回弹（buttonStyle）。
+    private var providerCapsules112: some View {
+        HStack(spacing: 8) {
+            providerCapsule112(title: "网易云", checked: true,
+                               enabled: false) {}
+            providerCapsule112(title: "QQ音乐", checked: qqEnabled62,
+                               enabled: true) {
                 toggleQQ99()
+                logSearchPlatform112(event: "toggle")
             }
-            providerRow110(title: "酷狗", checked: kugouEnabled62, enabled: true) {
+            providerCapsule112(title: "酷狗", checked: kugouEnabled62,
+                               enabled: true) {
                 toggleKugou99()
-            }
-        }
-        .padding(6)
-        .frame(width: 168)
-        .background(menuFace111)
-        .overlay(RoundedRectangle(cornerRadius: 18)
-            .stroke(Color.white.opacity(0.30), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-    }
-
-    /// (111) 平台菜单主题面（Miller (110) 验收改令：弃中性
-    /// 毛玻璃、改贴合背景主题，跟随播放台主题色系——本包
-    /// 只改这一处菜单）：面材与播放台主题层同源——主题画
-    /// 作（MiniPlayerThemeLayer.backgroundImage 单源）裁切
-    /// 铺满＋按主题深浅压一层同色系罩保文字可读；无主题
-    /// （.none）或无画作时回落主题基色实面（glassTint101
-    /// 的色相、alpha 提到 0.92，不再是半透毛玻璃）。文字/
-    /// 勾仍走 ink 主题前景单源、不许系统蓝。
-    private var menuFace111: some View {
-        ZStack {
-            if let art = MiniPlayerThemeLayer.backgroundImage(
-                for: stageTheme101) {
-                Image(uiImage: art)
-                    .resizable()
-                    .scaledToFill()
-                (stageLight101 ? Color.white.opacity(0.25)
-                 : Color.black.opacity(0.18))
-            } else {
-                menuBaseColor111
+                logSearchPlatform112(event: "toggle")
             }
         }
     }
 
-    /// 主题基色实面（与 glassTint101 同色相、去透明）。
-    private var menuBaseColor111: Color {
-        switch stageTheme101 {
-        case .ocean:
-            return Color(red: 0x1B / 255, green: 0x3A / 255,
-                         blue: 0x6B / 255).opacity(0.92)
-        case .star:
-            return Color(red: 0x14 / 255, green: 0x1D / 255,
-                         blue: 0x4E / 255).opacity(0.92)
-        case .meadow:
-            return Color(red: 0xD9 / 255, green: 0xE8 / 255,
-                         blue: 0xCB / 255).opacity(0.92)
-        case .snow:
-            return Color(red: 0xEA / 255, green: 0xEF / 255,
-                         blue: 0xEC / 255).opacity(0.92)
-        case .none:
-            return paper.opacity(0.92)
-        }
-    }
-
-    private func providerRow110(title: String, checked: Bool,
-                                enabled: Bool,
-                                action: @escaping () -> Void) -> some View {
-        Button {
-            action()
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                providerMenuOpen110 = false
-            }
-        } label: {
-            HStack(spacing: 8) {
+    private func providerCapsule112(title: String, checked: Bool,
+                                    enabled: Bool,
+                                    action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
                 Text(title)
-                    .font(.system(size: 15))
-                    .foregroundColor(ink)
-                Spacer()
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 if checked {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(ink)
+                        .font(.system(size: 10, weight: .bold))
                 }
             }
+            .foregroundColor(ink)
             .padding(.horizontal, 12)
-            .frame(height: 44)
-            .background(RoundedRectangle(cornerRadius: 12)
-                .fill(Color.white.opacity(checked ? 0.13 : 0)))
-            .contentShape(Rectangle())
+            .frame(height: 36)
+            .background(
+                ZStack {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(glassTint101.opacity(
+                        checked ? 0.9 : 0.45))
+                })
+            .overlay(Capsule()
+                .stroke(Color.white.opacity(0.30), lineWidth: 1))
+            .clipShape(Capsule())
+            .opacity(enabled ? 1 : 0.8)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ProviderCapsulePressStyle112())
         .disabled(!enabled)
+    }
+
+    /// (112) 平台胶囊落痕：三胶囊态＋聚合源数（网易云恒
+    /// 1＋QQ/酷狗开关），展开/收起/切换同行可判读。
+    private func logSearchPlatform112(event: String) {
+        let sources = 1 + (qqEnabled62 ? 1 : 0) + (kugouEnabled62 ? 1 : 0)
+        Breadcrumbs.log("p112 search platform event=\(event)"
+            + " open=\(providerMenuOpen110 ? 1 : 0)"
+            + " ne=1 qq=\(qqEnabled62 ? 1 : 0)"
+            + " kg=\(kugouEnabled62 ? 1 : 0)"
+            + " sources=\(sources)")
     }
 
     // MARK: - 头部（(101) 定版一行：搜索框 40 + 页签并排 + 平台胶囊）
@@ -1342,6 +1315,17 @@ private struct AddToPlaylistSheet: UIViewControllerRepresentable {
 /// 加载态改用捂脸哭小猫 cat-live（歌单加载 P1 定版同口径，
 /// 见 resultsArea 的 isSearching 分支），此处不留任何几何
 /// 占位组件。
+
+/// (112) 平台胶囊按压样式：按下 0.94 缩放、松手系统
+/// 弹簧回弹（iOS 交互口径，与全 App 玻璃圆钮同语言）。
+private struct ProviderCapsulePressStyle112: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7),
+                       value: configuration.isPressed)
+    }
+}
 
 // MARK: - 网易云 /search 原始响应 DTO（按 2026-11-16 实测形状；新旧键互为回退）
 

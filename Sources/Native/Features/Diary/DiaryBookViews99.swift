@@ -1321,7 +1321,13 @@ struct DiaryEntryPage104: View {
             .scrollDisabled(contentHeight110 <= pageGeo.size.height + 1)
             // (111) 打印格式对照（书页侧）：pageGeo 只在
             // 本闭包内，落痕在此打（出现＋宽度变化各一枚）。
-            .onAppear { logPageFmt111(width: pageGeo.size.width) }
+            // (112) 贴纸三面对账（书页面）：同条目贴纸坐标
+            // 与打印卡面逐值对照（见 logPlacements112）。
+            .onAppear {
+                logPageFmt111(width: pageGeo.size.width)
+                DiaryPlacementCanvas99.logPlacements112(
+                    surface: "page", entry: entry)
+            }
             .onChange(of: pageGeo.size.width) { _, w in
                 logPageFmt111(width: w)
             }
@@ -1493,7 +1499,12 @@ struct DiaryEntryPage104: View {
                     .padding(12)
                     .background(RoundedRectangle(cornerRadius: 16)
                         .fill(DiaryPaper99.ink.opacity(0.045)))
-                    .padding(.top, entry.title.isEmpty && !editing ? 24 : 16)
+                    // (112) 三面版式统一：歌卡顶距与打印卡逐
+                    // 值同式（title 空 24／非空 16）——旧式在
+                    // 编辑态空标题时给 16、打印给 24，歌卡及
+                    // 其下正文/贴纸相对位移 8pt（(111) 验收
+                    // 第 5 条①三面错位的版式侧实差之一）。
+                    .padding(.top, entry.title.isEmpty ? 24 : 16)
                 }
                 // (110) DS 二轮 A8：「＋」追加卡（同页多卡，
                 // 与主卡同式、无歌词行——追加歌无当时歌词
@@ -3084,14 +3095,28 @@ struct DiaryShareCard99: View {
                         .padding(.top, 16)
                     }
                     if !entry.text.isEmpty {
-                        Text(entry.text)
-                            .font(DiaryBodyFont102.bodyFont(name: entry.fontName))
-                            .foregroundColor(DiaryPaper99.ink)
-                            .lineSpacing(32 - (UIFont(
-                                name: bodySpec110.psName,
-                                size: bodySpec110.size)
-                                ?? UIFont.systemFont(ofSize: bodySpec110.size)).lineHeight)
-                            .padding(.top, 32 + bodySpec110.dy - 2)
+                        // (112) 打印补格线（Miller (111) 验收
+                        // 第 5 条⑥：打印没有横线）——打印＝页面
+                        // 原样复现：与书页正文区同构（ZStack 内
+                        // 格线在下、正文在上；格线距 32 单源、
+                        // 首线在区顶 +32、正文基线 dy 同值），
+                        // 印出的纸面与书页一样有横线。区高按书
+                        // 页同式估算（每行约 16 字）取整格＋一
+                        // 格余量，正文更长时随正文生长。
+                        ZStack(alignment: .topLeading) {
+                            DiaryRuledLines104()
+                            Text(entry.text)
+                                .font(DiaryBodyFont102.bodyFont(name: entry.fontName))
+                                .foregroundColor(DiaryPaper99.ink)
+                                .lineSpacing(32 - (UIFont(
+                                    name: bodySpec110.psName,
+                                    size: bodySpec110.size)
+                                    ?? UIFont.systemFont(ofSize: bodySpec110.size)).lineHeight)
+                                .padding(.top, bodySpec110.dy - 2)
+                        }
+                        .frame(minHeight: printBodyZoneHeight112,
+                               alignment: .topLeading)
+                        .padding(.top, 32)
                     }
                     if !entry.tags.isEmpty {
                         HStack(spacing: 6) {
@@ -3140,6 +3165,15 @@ struct DiaryShareCard99: View {
                     // 上方签名行（≈46）与分隔距（10）合计
                     // ≈256＝8 格行（32×8），区内弹性垫吸收差额、
                     // 最底行恒贴区底。
+                    // (112) 页脚改令（Miller (111) 验收第 5 条
+                    // ②，覆盖 (111) 终版的最底行排法）：Nº 与
+                    // 网址离太远——取消最底行两端对齐，Nº＋
+                    // 网址移到二维码下方右列、紧随「扫码进入」
+                    // 小字成组（同列右对齐）。其余元素不动：
+                    // 签名在印章上方、印章、紧凑双行块（来自
+                    // 在印章下方居中／扫码行右对齐）。页脚全
+                    // 区（签名行 ≈46＋分隔 10＋本区 168）＝
+                    // 224＝7 格行（(111) 为 8 格行）。
                     VStack(alignment: .leading, spacing: 0) {
                         Divider().overlay(DiaryPaper99.dim.opacity(0.35))
                         if entry.scanAllowed,
@@ -3171,37 +3205,43 @@ struct DiaryShareCard99: View {
                                     .frame(maxWidth: .infinity,
                                            alignment: .trailing)
                                     .padding(.top, 1)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .padding(.top, 8)
-                        } else {
-                            // 未开放扫码：无印章/网址，品牌行保留。
-                            Text("来自 Virelai")
-                                .font(DiaryPaper99.song(9))
-                                .tracking(1.6)
-                                .foregroundColor(DiaryPaper99.dim)
-                                .frame(maxWidth: .infinity,
-                                       alignment: .trailing)
-                                .padding(.top, 8)
-                        }
-                        Spacer()
-                        HStack(alignment: .bottom, spacing: 8) {
-                            Text(String(format: "Nº %04d",
-                                        DiaryStore99.shared.serialNumber(
-                                            for: entry.id)))
-                                .font(DiaryPaper99.song(9))
-                                .foregroundColor(DiaryPaper99.dim.opacity(0.7))
-                            Spacer(minLength: 8)
-                            if entry.scanAllowed {
+                                // (112) Nº＋网址组：紧随扫码行
+                                // 之下、同列右对齐成组。
+                                Text(String(format: "Nº %04d",
+                                            DiaryStore99.shared.serialNumber(
+                                                for: entry.id)))
+                                    .font(DiaryPaper99.song(9))
+                                    .foregroundColor(DiaryPaper99.dim.opacity(0.7))
+                                    .padding(.top, 3)
                                 Text(DiaryQRCode102.shortLink(for: entry.id))
                                     .font(DiaryPaper99.song(8.5))
                                     .foregroundColor(DiaryPaper99.dim)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.5)
+                                    .padding(.top, 1)
                             }
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.top, 8)
+                        } else {
+                            // 未开放扫码：无印章/网址，品牌行与
+                            // Nº 保留（同列右对齐成组）。
+                            VStack(alignment: .trailing, spacing: 0) {
+                                Text("来自 Virelai")
+                                    .font(DiaryPaper99.song(9))
+                                    .tracking(1.6)
+                                    .foregroundColor(DiaryPaper99.dim)
+                                Text(String(format: "Nº %04d",
+                                            DiaryStore99.shared.serialNumber(
+                                                for: entry.id)))
+                                    .font(DiaryPaper99.song(9))
+                                    .foregroundColor(DiaryPaper99.dim.opacity(0.7))
+                                    .padding(.top, 3)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.top, 8)
                         }
                     }
-                    .frame(height: 202, alignment: .top)
+                    .frame(height: 168, alignment: .top)
                     .padding(.top, 10)
                 }
                 .padding(.horizontal, 24)
@@ -3247,7 +3287,24 @@ struct DiaryShareCard99: View {
                     + " dy=\(Int(bodySpec110.dy))"
                     + " chars=\(entry.text.count)"
                     + " cardh=\(Int(printMinHeight110))")
+                // (112) 贴纸三面对账（打印面）：全量逐枚，
+                // 与书页 surface=page 逐值对照。
+                DiaryPlacementCanvas99.logPlacements112(
+                    surface: "print", entry: entry)
             }
+    }
+
+    /// (112) 打印正文区估高（格线区）：逐段按每行约 16
+    /// 字折行（与宿主 cardHeight110 同估口径）×32，另加
+    /// 一格余量——格线随区铺满、正文实高超出时 ZStack
+    /// 随正文生长（minHeight 语义）。
+    private var printBodyZoneHeight112: CGFloat {
+        var lines = 0
+        for para in entry.text.split(separator: "\n",
+                                      omittingEmptySubsequences: false) {
+            lines += max(1, Int(ceil(Double(para.count) / 16.0)))
+        }
+        return CGFloat(max(1, lines)) * 32 + 32
     }
 
     /// (110) DS 二轮 A4：打印卡最小高须容下最深内容坐
@@ -3260,6 +3317,9 @@ struct DiaryShareCard99: View {
     /// ＋8 间隔 →卡高 ≥ maxY＋471。常见落点（fy ≤0.6、
     /// maxY ≤346）下本项（≤817）与场高项（786）同量级、
     /// 不显著拉长卡面；只有极深落点才延展。
+    /// (112) 页脚改令后区高 202→168：签名行顶＝卡高−253
+    /// （底距 20＋页脚区 168＋分隔 10＋签名行 ≈55），第
+    /// 二项改 maxY＋437、场高项改场高＋176（同差 −34）。
     private var printMinHeight110: CGFloat {
         let fieldH = DiaryPlacementCanvas99.fieldHeight(forWidth: cardWidth)
         var maxY: CGFloat = 0
@@ -3269,7 +3329,7 @@ struct DiaryShareCard99: View {
         for ph in entry.photos {
             maxY = max(maxY, DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy).y)
         }
-        return max(fieldH + 210, maxY + 471)
+        return max(fieldH + 176, maxY + 437)
     }
 
     /// 签名落款（双通道，显形进度由打印状态机驱动）：
@@ -3318,6 +3378,13 @@ struct DiaryShareView99: View {
     @State private var jitter110: CGFloat = 0
     @State private var paperZoomed110 = false
     @State private var startedSong110 = false
+    /// (112) 打印页循环接管：进页时存主队列原播放模式、
+    /// 打印期置 .repeatOne（该篇的歌循环不停），退页还原。
+    @State private var priorPlayMode112: QueueManager.PlayMode?
+    /// (112) 保存成功提示（Miller (111) 验收第 5 条⑦：
+    /// 保存到相册后无完成提示）——系统风 HUD、约 1.6 秒
+    /// 自消。
+    @State private var savedToast112 = false
     @ObservedObject private var engine = PlaybackEngine.shared
 
     /// 打印卡宽（屏上与出图同宽，#41）。
@@ -3330,7 +3397,7 @@ struct DiaryShareView99: View {
             forWidth: Self.cardWidth110)
         let bodyLines = entry.text.isEmpty ? 0
             : Int(ceil(Double(entry.text.count) / 16.0))
-        var h = fieldH + 210 + CGFloat(bodyLines) * 32
+        var h = fieldH + 176 + CGFloat(bodyLines) * 32
         if entry.songTitle != nil { h += 96 }
         if !entry.title.isEmpty { h += 52 }
         return h
@@ -3399,6 +3466,24 @@ struct DiaryShareView99: View {
                         .padding(.vertical, 14)
                 }
             }
+            // (112) 保存完成提示 HUD（系统风：深色胶囊＋对
+            // 勾，顶部滑入、1.6 秒自消；见 saveImage102）。
+            if savedToast112 {
+                HStack(spacing: 7) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15))
+                    Text("已保存到相册")
+                        .font(DiaryPaper99.song(14))
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Capsule().fill(Color.black.opacity(0.72)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: .top)
+                .padding(.top, 60)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
         .colorScheme(.dark)
         .task(id: printRun) {
@@ -3414,6 +3499,14 @@ struct DiaryShareView99: View {
             // 打印中途离开：停掉本包起播的歌（不扰用户原
             // 队列里本就在播的歌——startedSong110 标记）。
             if startedSong110, engine.isPlaying { engine.pause() }
+            // (112) 循环接管还原：播放模式还给主队列（进页
+            // 前就在播的用户歌曲不暂停、只还模式）。
+            if let prior = priorPlayMode112 {
+                QueueManager.shared.playMode = prior
+                Breadcrumbs.log("p112 diary printloop off restore=\(prior.rawValue)"
+                    + " stopped=\(startedSong110 ? 1 : 0)")
+                priorPlayMode112 = nil
+            }
         }
         .sheet(isPresented: $showActivity) {
             if !shareItems.isEmpty {
@@ -3654,9 +3747,11 @@ struct DiaryShareView99: View {
 
     /// (110) G #33/#34/#35：针式打印状态机——逐行横扫
     /// （0.7 行时平滑步进）＋点列量化＋行末字车回程纸
-    /// 顿 −3.5＋全程微震；全程播该篇的歌（从头播、完
-    /// 成暂停）；行扫毕走签名显形（手写回放/字体横扫
-    /// 1.4s）后落定。行时 = clamp(15000/行数, 700, 1100)ms。
+    /// 顿 −3.5＋全程微震；全程播该篇的歌（从头播；(112)
+    /// 改：完成不暂停、页面在场期间单曲循环、退页才停，
+    /// 见 startEntrySong110/onDisappear）；行扫毕走签名
+    /// 显形（手写回放/字体横扫 1.4s）后落定。行时 =
+    /// clamp(15000/行数, 700, 1100)ms。
     @MainActor
     private func runPrint110() async {
         printProgress110 = 0
@@ -3702,7 +3797,10 @@ struct DiaryShareView99: View {
             if Task.isCancelled { return }
         }
         signatureFraction = 1
-        if startedSong110, engine.isPlaying { engine.pause() }
+        // (112) 打印页歌曲循环（Miller (111) 验收第 5 条
+        // ③）：打印完成不再暂停——只要人还在打印页，该篇
+        // 的歌就循环放（.repeatOne 已在起播时接管），退出
+        // 打印页才停（onDisappear 口径）。
         withAnimation(.spring(response: 0.46, dampingFraction: 0.8)) {
             printDone = true
         }
@@ -3714,6 +3812,15 @@ struct DiaryShareView99: View {
     /// 口径优先于旧「绝不切歌」自限，落痕可判）。
     private func startEntrySong110() {
         guard let songId = entry.songId else { return }
+        // (112) 循环接管：本页在场期间该篇的歌单曲循环——
+        // 原模式只存一次（再打印一份不覆盖原值），退页在
+        // onDisappear 还原。接管口径：打印页起播的歌退页
+        // 停播；进页前用户已在播的同一首不暂停、只借模式。
+        if priorPlayMode112 == nil {
+            priorPlayMode112 = QueueManager.shared.playMode
+            QueueManager.shared.playMode = .repeatOne
+            Breadcrumbs.log("p112 diary printloop on prev=\(priorPlayMode112!.rawValue) id=\(songId)")
+        }
         if engine.currentTrack?.id == songId {
             if !engine.isPlaying {
                 engine.play()
@@ -3748,34 +3855,81 @@ struct DiaryShareView99: View {
         return renderer.uiImage
     }
 
+    /// (112) 渲染前封面预载（Miller (111) 验收第 5 条⑦
+    /// 前半：保存图片歌卡封面灰占位）——歌卡封面在卡内走
+    /// DiaryCoverView99 异步加载，同步快照时图常未落内
+    /// 存缓存＝灰占位。三路出图（保存图/分享图/PDF）统
+    /// 一先把主歌＋追加歌封面经 NativeCoverLoader 拉进
+    /// 缓存（与 DiaryCoverView99 同一单例、同一 256 档）
+    /// 再渲染；逐张落痕供日志复核。
+    private func preloadCovers112() async {
+        var urls: [String] = []
+        if let u = entry.songArtwork, !u.isEmpty { urls.append(u) }
+        for s in entry.moreSongs {
+            if let u = s.artwork, !u.isEmpty { urls.append(u) }
+        }
+        if urls.isEmpty {
+            Breadcrumbs.log("p112 diary saveimg cover none")
+        }
+        for u in urls {
+            let img = await NativeCoverLoader.shared.image(for: u, tier: 256)
+            Breadcrumbs.log("p112 diary saveimg cover ok=\(img != nil ? 1 : 0)")
+        }
+    }
+
     /// 分享：只一个入口，调起系统分享窗口（定版）；
     /// (110) G #42 携带短链文本作兜底项。
+    /// (112)：渲染前先预载封面（见 preloadCovers112）。
     private func shareImage102() {
         if entry.scanAllowed { DiaryVisitorUpload110.upload(entry) }
-        if let image = renderedCardImage102() {
-            shareItems = [image, DiaryQRCode102.shortURL(for: entry.id)]
-            showActivity = true
+        Task { @MainActor in
+            await preloadCovers112()
+            if let image = renderedCardImage102() {
+                shareItems = [image, DiaryQRCode102.shortURL(for: entry.id)]
+                showActivity = true
+            }
         }
     }
 
     private func saveImage102() {
         if entry.scanAllowed { DiaryVisitorUpload110.upload(entry) }
-        guard let image = renderedCardImage102() else { return }
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-            guard status == .authorized || status == .limited else {
-                Breadcrumbs.log("p102 diary saveimg denied")
-                return
-            }
-            PHPhotoLibrary.shared().performChanges {
-                PHAssetChangeRequest.creationRequestForAsset(from: image)
-            } completionHandler: { ok, _ in
-                Breadcrumbs.log("p102 diary saveimg ok=\(ok ? 1 : 0)")
+        Task { @MainActor in
+            await preloadCovers112()
+            guard let image = renderedCardImage102() else { return }
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+                guard status == .authorized || status == .limited else {
+                    Breadcrumbs.log("p102 diary saveimg denied")
+                    Breadcrumbs.log("p112 diary saveimg saved=0 reason=auth")
+                    return
+                }
+                PHPhotoLibrary.shared().performChanges {
+                    PHAssetChangeRequest.creationRequestForAsset(from: image)
+                } completionHandler: { ok, _ in
+                    Breadcrumbs.log("p102 diary saveimg ok=\(ok ? 1 : 0)")
+                    Breadcrumbs.log("p112 diary saveimg saved=\(ok ? 1 : 0)")
+                    guard ok else { return }
+                    // (112) 保存完成提示（Miller (111) 验
+                    // 收第 5 条⑦后半：保存后无完成提示）——
+                    // HUD 弹「已保存到相册」、约 1.6 秒自消。
+                    Task { @MainActor in
+                        withAnimation(.spring(response: 0.35,
+                                              dampingFraction: 0.85)) {
+                            savedToast112 = true
+                        }
+                        try? await Task.sleep(nanoseconds: 1_600_000_000)
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            savedToast112 = false
+                        }
+                    }
+                }
             }
         }
     }
 
     private func sharePDF102() {
-        guard let image = renderedCardImage102() else { return }
+        Task { @MainActor in
+            await preloadCovers112()
+            guard let image = renderedCardImage102() else { return }
         let bounds = CGRect(origin: .zero, size: image.size)
         let renderer = UIGraphicsPDFRenderer(bounds: bounds)
         let url = FileManager.default.temporaryDirectory
@@ -3789,6 +3943,7 @@ struct DiaryShareView99: View {
             showActivity = true
         } catch {
             Breadcrumbs.log("p102 diary pdf fail")
+        }
         }
     }
 }
@@ -3905,6 +4060,8 @@ struct DiaryPlacementCanvas99: View {
     @State private var dragStart101: (name: String, fx: Double, fy: Double)?
     @State private var photoDragStart109: (id: String, fx: Double, fy: Double)?
     @State private var scaleStart110: (key: String, scale: Double)?
+    /// (112) 双指旋转起手捕获（起始绝对角）。
+    @State private var rotateStart112: (key: String, rotation: Double)?
 
     /// (110) G #9＋终口径复核①：场坐标契约——fx/fy 的
     /// 分母恒为样板基准场 354×576（STICKER_FIELD_W/H），
@@ -3923,6 +4080,29 @@ struct DiaryPlacementCanvas99: View {
     static func point(fx: Double, fy: Double) -> CGPoint {
         CGPoint(x: fx * Double(fieldRefWidth),
                 y: fy * Double(fieldRefHeight))
+    }
+    /// (112) 贴纸坐标落痕（Miller (111) 验收第 5 条①：
+    /// 贴纸编辑/书页/打印三面位置对不上）——契约渲染面
+    /// （书页/打印卡）出现时逐枚落画布点坐标＋缩放/旋
+    /// 转，下轮日志逐面对账：同条目同贴纸两面坐标必须
+    /// 逐值相同（point 为绝对契约、与面宽无关）；若日志
+    /// 同值而真机仍错位，断点即在各面布局原点（padding/
+    /// 帧），按落痕继续收口。
+    static func logPlacements112(surface: String, entry: DiaryEntry99) {
+        for p in entry.placements {
+            let pt = point(fx: p.fx, fy: p.fy)
+            Breadcrumbs.log("p112 diary sticker surface=\(surface) kind=sticker"
+                + " x=\(Int(pt.x)) y=\(Int(pt.y))"
+                + " sc=\(String(format: "%.2f", p.scale))"
+                + " rot=\(Int(p.rotation))")
+        }
+        for ph in entry.photos {
+            let pt = point(fx: ph.fx, fy: ph.fy)
+            Breadcrumbs.log("p112 diary sticker surface=\(surface) kind=photo"
+                + " x=\(Int(pt.x)) y=\(Int(pt.y))"
+                + " sc=\(String(format: "%.2f", ph.scale))"
+                + " rot=\(Int(ph.rotation))")
+        }
     }
     /// (110) DS 二轮 A4：打印分页＝内容坐标场纵向切片
     /// ——贴纸按其内容 y 落入所属页片（每片 576），页内
@@ -3975,7 +4155,7 @@ struct DiaryPlacementCanvas99: View {
                                     handle110(system: "xmark", accent: true) {
                                         onDelete?(placement.name)
                                     }
-                                    .offset(x: -16, y: -16)
+                                    .offset(x: -22, y: -22)
                                 }
                             }
                             .overlay(alignment: .top) {
@@ -3984,7 +4164,7 @@ struct DiaryPlacementCanvas99: View {
                                         onRotate?(placement.name,
                                                   placement.rotation + Double.pi / 12)
                                     }
-                                    .offset(y: -16)
+                                    .offset(y: -22)
                                 }
                             }
                             .overlay(alignment: .bottomTrailing) {
@@ -3993,7 +4173,7 @@ struct DiaryPlacementCanvas99: View {
                                                    current: placement.scale) {
                                         onScale?(placement.name, $0)
                                     }
-                                    .offset(x: 13, y: 13)
+                                    .offset(x: 22, y: 22)
                                 }
                             }
                             .position(Self.point(fx: placement.fx,
@@ -4003,6 +4183,18 @@ struct DiaryPlacementCanvas99: View {
                             }
                             .gesture(editable ? dragGesture(for: placement,
                                                             in: geo.size) : nil)
+                            // (112) 双指捏合缩放＋旋转（与单指
+                            // 拖动并行，见 pinchScale112）。
+                            .simultaneousGesture(editable ? pinchScale112(
+                                key: "pinch-s:" + placement.name,
+                                current: placement.scale) {
+                                    onScale?(placement.name, $0)
+                                } : nil)
+                            .simultaneousGesture(editable ? pinchRotate112(
+                                key: "pinch-s:" + placement.name,
+                                current: placement.rotation) {
+                                    onRotate?(placement.name, $0)
+                                } : nil)
                             // (109) 读态贴纸不吃点按（点按透
                             // 传页身/卡面，与照片 badgeOnly 的
                             // 本体透传同口径）；编辑态照旧。
@@ -4028,7 +4220,7 @@ struct DiaryPlacementCanvas99: View {
                                 handle110(system: "xmark", accent: true) {
                                     onPhotoDelete?(photo.id)
                                 }
-                                .offset(x: -16, y: -16)
+                                .offset(x: -22, y: -22)
                             }
                         }
                         .overlay(alignment: .top) {
@@ -4037,7 +4229,7 @@ struct DiaryPlacementCanvas99: View {
                                     onPhotoRotate?(photo.id,
                                                    photo.rotation + Double.pi / 12)
                                 }
-                                .offset(y: -16)
+                                .offset(y: -22)
                             }
                         }
                         .overlay(alignment: .bottomTrailing) {
@@ -4046,7 +4238,7 @@ struct DiaryPlacementCanvas99: View {
                                                current: photo.scale) {
                                     onPhotoScale?(photo.id, $0)
                                 }
-                                .offset(x: 13, y: 13)
+                                .offset(x: 22, y: 22)
                             }
                         }
                         .position(Self.point(fx: photo.fx,
@@ -4059,6 +4251,17 @@ struct DiaryPlacementCanvas99: View {
                         .gesture(photoHitMode == .editable
                             ? photoDragGesture109(for: photo, in: geo.size)
                             : nil)
+                        // (112) 双指捏合缩放＋旋转（照片同口）。
+                        .simultaneousGesture(photoHitMode == .editable
+                            ? pinchScale112(key: "pinch-p:" + photo.id,
+                                            current: photo.scale) {
+                                onPhotoScale?(photo.id, $0)
+                            } : nil)
+                        .simultaneousGesture(photoHitMode == .editable
+                            ? pinchRotate112(key: "pinch-p:" + photo.id,
+                                             current: photo.rotation) {
+                                onPhotoRotate?(photo.id, $0)
+                            } : nil)
                         .allowsHitTesting(photoHitMode != .none)
                 }
             }
@@ -4068,6 +4271,10 @@ struct DiaryPlacementCanvas99: View {
 
     /// (110) G #13：选中物手柄（✕ accent 实心/↻ 深灰，
     /// 32pt 圆、白字 12pt）——样板 StickerLayer 同构。
+    /// (112) 热区放大（Miller (111) 验收第 5 条⑤：手势
+    /// 不灵敏）：视觉 32 不变、命中区经 padding 扩到
+    /// 44pt（iOS 最小舒适热区），调用点偏移已按 +6 补偿、
+    /// 视觉落点逐值不变。
     private func handle110(system: String, accent: Bool,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -4079,6 +4286,8 @@ struct DiaryPlacementCanvas99: View {
                     ? DiaryPaper99.accent
                     : Color(white: 0.25)))
                 .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                .padding(6)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
     }
@@ -4086,6 +4295,9 @@ struct DiaryPlacementCanvas99: View {
     /// ⤢ 缩放手柄：起拖捕获该物起始 scale，拖动输出绝
     /// 对 scale（起始＋位移换算，每 120pt ≈ +1.0），宿
     /// 主钳 [0.35, 3] 后落盘。
+    /// (112) 同手势节：热区经 padding 扩到 44pt（视觉 26
+    /// 不变、调用点偏移已按 +9 补偿）；minimumDistance
+    /// 2→0（按下即响应、无起步死区）。
     private func scaleHandle110(key: String, current: Double,
                                 apply: @escaping (Double) -> Void) -> some View {
         Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -4094,8 +4306,10 @@ struct DiaryPlacementCanvas99: View {
             .frame(width: 26, height: 26)
             .background(Circle().fill(Color(white: 0.25)))
             .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+            .padding(9)
+            .contentShape(Circle())
             .gesture(
-                DragGesture(minimumDistance: 2)
+                DragGesture(minimumDistance: 0)
                     .onChanged { v in
                         if scaleStart110?.key != key {
                             scaleStart110 = (key, current)
@@ -4109,6 +4323,40 @@ struct DiaryPlacementCanvas99: View {
             )
     }
 
+    /// (112) 双指捏合缩放（Miller (111) 验收第 5 条⑤：
+    /// 贴纸旋转/缩放/移动手势不灵敏须重做）——直接在物
+    /// 上双指捏合：起手捕获起始 scale、捏合倍率直乘，
+    /// 宿主钳 [0.35, 3] 后落盘。与单指拖动 simultaneous
+    /// 并行（拖动管位置、捏合管大小/角度，互不抢占）。
+    private func pinchScale112(key: String, current: Double,
+                               apply: @escaping (Double) -> Void) -> some Gesture {
+        MagnificationGesture()
+            .onChanged { factor in
+                if scaleStart110?.key != key {
+                    scaleStart110 = (key, current)
+                }
+                guard let start = scaleStart110 else { return }
+                apply(start.scale * Double(factor))
+            }
+            .onEnded { _ in scaleStart110 = nil }
+    }
+
+    /// (112) 双指旋转：起手捕获起始角度、增量直加（宿
+    /// 主 onRotate 口径为绝对角弧度）。↻ 点按步进保留
+    /// 作微调。
+    private func pinchRotate112(key: String, current: Double,
+                                apply: @escaping (Double) -> Void) -> some Gesture {
+        RotationGesture()
+            .onChanged { angle in
+                if rotateStart112?.key != key {
+                    rotateStart112 = (key, current)
+                }
+                guard let start = rotateStart112 else { return }
+                apply(start.rotation + angle.radians)
+            }
+            .onEnded { _ in rotateStart112 = nil }
+    }
+
     /// (109) 照片拖动：与贴纸 dragGesture 同式（起拖记原
     /// 点、分数增量、边界夹取同值），落点只由手势改。
     /// (110) G #14：fy 分母改场高契约、钳制改样板 [4,96]%。
@@ -4116,7 +4364,7 @@ struct DiaryPlacementCanvas99: View {
                                      in size: CGSize) -> some Gesture {
         // (110) 终口径复核①：拖动换算与渲染同一契约——
         // 分母恒基准场 354×576，不随宿主面宽变。
-        return DragGesture(minimumDistance: 2)
+        return DragGesture(minimumDistance: 0)
             .onChanged { value in
                 if photoDragStart109?.id != photo.id {
                     photoDragStart109 = (photo.id, photo.fx, photo.fy)
@@ -4150,7 +4398,7 @@ struct DiaryPlacementCanvas99: View {
                              in size: CGSize) -> some Gesture {
         // (110) 终口径复核①：同 photoDragGesture109——
         // 基准场分母，与渲染/打印同一换算。
-        return DragGesture(minimumDistance: 2)
+        return DragGesture(minimumDistance: 0)
             .onChanged { value in
                 if dragStart101?.name != placement.name {
                     dragStart101 = (placement.name, placement.fx, placement.fy)

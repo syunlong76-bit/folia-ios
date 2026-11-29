@@ -50,6 +50,8 @@
         position: absolute; width: 1px; height: 1px; overflow: hidden;
         clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
       }
+      /* Folia App embed (112): hide stats/credits bar */
+      #bar { display: none !important; }
     </style>
   </head>
   <body>
@@ -1689,7 +1691,34 @@
         x.textAlign = 'center'; x.textBaseline = 'middle';
         var fs = text.length > 8 ? 108 : 128;
         x.font = '600 ' + fs + 'px "PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif';
-        x.fillText(text, W / 2, H / 2 + 6);
+        /* Folia App (112): long lines wrap into balanced rows
+           (single-row canvas clipped long lines at both ends). */
+        var ROWH112 = 200;
+        var rows112 = [text];
+        if (x.measureText(text).width > W - 48) {
+          var nRows112 = Math.min(3, Math.ceil(
+            x.measureText(text).width / (W - 48)));
+          var per112 = Math.ceil(text.length / nRows112);
+          rows112 = [];
+          for (var ri112 = 0; ri112 < text.length; ri112 += per112) {
+            rows112.push(text.slice(ri112, ri112 + per112));
+          }
+        }
+        var rowStart112 = [], acc112 = 0, rowMax112 = 0;
+        rows112.forEach(function (r112) {
+          rowStart112.push(acc112); acc112 += r112.length;
+          if (r112.length > rowMax112) rowMax112 = r112.length;
+        });
+        H = ROWH112 * rows112.length;
+        sampleCanvas.width = W; sampleCanvas.height = H;
+        x = sampleCanvas.getContext('2d');
+        x.clearRect(0, 0, W, H);
+        x.fillStyle = '#fff';
+        x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.font = '600 ' + fs + 'px "PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif';
+        rows112.forEach(function (r112, i112) {
+          x.fillText(r112, W / 2, i112 * ROWH112 + ROWH112 / 2 + 6);
+        });
         var img = x.getImageData(0, 0, W, H).data;
         var pts = [];
         var step = 3;
@@ -1704,18 +1733,22 @@
           for (var i = 0; i < LYR_MAX; i++) keep.push(pts[Math.floor(i * stride)]);
           pts = keep;
         }
-        var worldW = Math.min(9.2, 4.4 + text.length * 0.62) * gScale;
+        var worldW = Math.min(9.2, 4.4 + rowMax112 * 0.62) * gScale;
         var asp = window.innerWidth / window.innerHeight;
         if (asp < 1) worldW *= (0.7 + 0.3 * asp);   // keep the whole line inside a portrait frame
         var worldH = worldW * (H / W);
-        var charW = W / text.length;
         var out = [];
         for (var j = 0; j < pts.length; j++) {
+          var row112 = Math.min(rows112.length - 1,
+                                Math.floor(pts[j][1] / ROWH112));
+          var rowLen112 = Math.max(1, rows112[row112].length);
           out.push({
             x: (pts[j][0] / W - 0.5) * worldW,
             y: (0.5 - pts[j][1] / H) * worldH,
             z: (Math.random() - 0.5) * 0.06,
-            ch: Math.min(text.length - 1, Math.floor(pts[j][0] / charW))
+            ch: Math.min(text.length - 1,
+              rowStart112[row112]
+                + Math.floor(pts[j][0] / (W / rowLen112)))
           });
         }
         out.worldW = worldW;

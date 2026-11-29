@@ -1003,6 +1003,59 @@ enum DeckShell110 {
             + (result.1.isEmpty ? "" : " bad=\(result.1)"))
         return result.0
     }
+
+    /// (112) 帧级复核（补 settle111 的两处盲区，(111) 验收
+    /// 图证 A51BA66F：墙面台超宽/偏位仍复现）：
+    /// ① settle111 只在歌单视图切换 completion 跑（host=
+    /// playlist），墙面宿主自身的形态收口/旋转落定没有
+    /// 「验＋纠」只有被动落痕；② settle111 的期望宽取收口
+    /// 后的 model 帧宽——约束若把 model 本身解错（超宽的
+    /// 定义），自比自恒过。本函数期望宽/期望中心由调用方
+    /// 从布局单源外给（墙＝min(宽,高)−24、中心＝宿主中线），
+    /// 呈现帧宽/中心/圆角逐项对账，不达标当场重收口＋
+    /// layoutIfNeeded 复读，结论落 p112 deck frame。
+    /// 定源纪律：本行只报实测与期望的差，根因等 (111)
+    /// 日志判读后由主聊天收口，本包不预判。
+    static func settle112(host: String, bar: UIView, blur: UIView?,
+                          glass: UIView?, theme: MiniPlayerThemeLayer?,
+                          spec: DeckThemeLayoutSpec,
+                          expectedWidth: CGFloat?,
+                          expectedCenterX: CGFloat?) -> Bool {
+        func check() -> (Bool, String) {
+            let pres = bar.layer.presentation() ?? bar.layer
+            let pf = pres.frame
+            var bad: [String] = []
+            if let ew = expectedWidth, abs(pf.width - ew) > 1 {
+                bad.append("pw=\(Int(pf.width))/ew=\(Int(ew))")
+            }
+            if let ecx = expectedCenterX, abs(pf.midX - ecx) > 1 {
+                bad.append("pcx=\(Int(pf.midX))/ecx=\(Int(ecx))")
+            }
+            if abs(pres.cornerRadius - spec.uniformRadius) > 0.5 {
+                bad.append("pr=\(String(format: "%.1f", pres.cornerRadius))"
+                    + "/er=\(String(format: "%.1f", spec.uniformRadius))")
+            }
+            return (bad.isEmpty, bad.joined(separator: ","))
+        }
+        var result = check()
+        var fixed = 0
+        if !result.0 {
+            apply(spec: spec, bar: bar, blur: blur, glass: glass,
+                  theme: theme)
+            bar.superview?.layoutIfNeeded()
+            fixed = 1
+            result = check()
+        }
+        let pres = bar.layer.presentation() ?? bar.layer
+        Breadcrumbs.log("p112 deck frame host=\(host)"
+            + " pw=\(Int(pres.frame.width))"
+            + " ew=\(expectedWidth.map { String(Int($0)) } ?? "-")"
+            + " pcx=\(Int(pres.frame.midX))"
+            + " ecx=\(expectedCenterX.map { String(Int($0)) } ?? "-")"
+            + " ok=\(result.0 ? 1 : 0) fixed=\(fixed)"
+            + (result.1.isEmpty ? "" : " bad=\(result.1)"))
+        return result.0
+    }
 }
 
 /// (102) 第 5 项自证：形态收口后由三宿主各调一次——

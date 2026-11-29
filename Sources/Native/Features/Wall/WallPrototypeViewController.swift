@@ -2133,6 +2133,23 @@ final class WallPrototypeViewController: UIViewController,
         // (99) 第 3 条：形态收口复断言单实例可见性（见
         // MiniBarArbiter99）。
         MiniBarArbiter99.shared.enforce()
+        // (112) 墙面宿主帧级复核：期望宽由布局单源外给
+        // （竖屏定版 min(宽,高)−24、两行形态由左右锚治理
+        // 传 nil），期望中心＝宿主中线——治 settle111 期
+        // 望宽自比自的盲区（(111) 图证墙面台超宽/偏位）。
+        if let miniBar {
+            let spec112 = capsuleTwoRow101
+                ? DeckThemeLayoutSpec.twoRow()
+                : DeckThemeLayoutSpec.make(collapsed: collapsed)
+            _ = DeckShell110.settle112(
+                host: "wall", bar: miniBar, blur: miniBlurView,
+                glass: miniGlassTint, theme: miniThemeLayer,
+                spec: spec112,
+                expectedWidth: capsuleTwoRow101
+                    ? nil : min(view.bounds.width,
+                                view.bounds.height) - 24,
+                expectedCenterX: miniBar.superview?.bounds.midX)
+        }
     }
 
     /// (86) 第 5 条：旋转落定按新朝向重写收起轨宽（同主页
@@ -3667,6 +3684,21 @@ final class WallPrototypeViewController: UIViewController,
             Breadcrumbs.log("p106 layout view=\(self.currentViewName106())"
                 + " seam=\((self.seamGateOpen106 ?? false) ? "on" : "off")"
                 + " rot=1")
+            // (112) 旋转落定帧级复核（墙面宿主）：期望宽按
+            // 新尺寸单源（min(宽,高)−24）、期望中心＝新中线。
+            if self.miniBarPresented, let bar = self.miniBar {
+                let spec112 = self.capsuleTwoRow101
+                    ? DeckThemeLayoutSpec.twoRow()
+                    : DeckThemeLayoutSpec.make(
+                        collapsed: self.miniBarCollapsed)
+                _ = DeckShell110.settle112(
+                    host: "wall", bar: bar, blur: self.miniBlurView,
+                    glass: self.miniGlassTint,
+                    theme: self.miniThemeLayer, spec: spec112,
+                    expectedWidth: self.capsuleTwoRow101
+                        ? nil : min(size.width, size.height) - 24,
+                    expectedCenterX: bar.superview?.bounds.midX)
+            }
         }
     }
 

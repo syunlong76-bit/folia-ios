@@ -21,8 +21,10 @@ import WebKit
 // 服务；退出按 JS dispose→停载→摘除→释放序 teardown。
 // 待嵌构建版本：源 index.html md5 ec3e9094836ff4c1cad9ae3444793a4e
 // （showcase-pages-push/christmas，与 EdgeOne/GitHub Pages 同
-// 源）；App 副本 md5 368647f4dd582a8f971793d86f6dae6b（剔内置
-// 歌＋注入桥后）。最终锁定以 Miller 对独立网页版的测试结论
+// 源）；(111) App 副本 md5 368647f4dd582a8f971793d86f6dae6b（剔内置
+// 歌＋注入桥后）。(112) 副本 md5 4ee1f89da7eadfc548ff5907b6a2221f
+// （package-xmas-web-112.py：另加 #bar 隐藏＋长句多行采样，
+// 分享源页面一字未动）。最终锁定以 Miller 对独立网页版的测试结论
 // 为准（report-111 单列）。
 
 /// 本地资源服务：app-xmas111://page/<相对路径> → Bundle 的
@@ -203,14 +205,24 @@ final class ChristmasWebStageRenderer111: NSObject, LyricStageRenderer {
     /// 旋转：网页层随容器帧变（autoresizing）＋页面自身
     /// resize 监听重排画布；此处补发一次 sync 让歌词锚点
     /// 按新 aspect 重选，并递增 token 供宿主落痕验真。
+    /// (112) 旋转定源分工：圣诞 WebView 与原生特效分开——
+    /// 本路的卡顿嫌疑在 WebGL 画布 resize（drawing buffer
+    /// 重分配＋composer 同步 setSize）。(111) 的合成
+    /// dispatchEvent('resize') 与 WKWebView 帧变自带的真
+    /// resize 同帧双发、等于一次旋转里重分配两遍——摘除
+    /// 合成发，只靠真 resize 单发；重排耗时由 hb 的 fps
+    /// 行在旋转窗内回读（p112 xmas rot 记 token/目标尺寸
+    /// 与 hb 对位）。
     func rebuildForRotation(bounds: CGRect, scale: CGFloat) {
         rotationRebuildToken += 1
-        evalJS111("window.dispatchEvent(new Event('resize'))")
         if let position = context?.positionNow() {
             syncJS111(position: position)
         }
         Breadcrumbs.log("p111 xmas web rot token=\(rotationRebuildToken)"
             + " to=\(Int(bounds.width))x\(Int(bounds.height))")
+        Breadcrumbs.log("p112 xmas rot token=\(rotationRebuildToken)"
+            + " to=\(Int(bounds.width))x\(Int(bounds.height))"
+            + " synth=0")
     }
 
     // MARK: 桥

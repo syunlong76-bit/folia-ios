@@ -72,12 +72,19 @@ enum DiaryVisitorUpload110 {
     // MARK: - 上行
 
     static func upload(_ entry: DiaryEntry99) {
-        guard entry.scanAllowed else { return }
+        guard entry.scanAllowed else {
+            // (112) 上行落痕补口：未开放扫码不上行也留痕，
+            // 下次日志可分「没触发」与「触发后失败」。
+            Breadcrumbs.log("p112 diary uplink id=\(DiaryQRCode102.publicId(for: entry.id)) phase=skip reason=scan-off")
+            return
+        }
         Task.detached(priority: .utility) {
             guard await healthGate() else {
                 Breadcrumbs.log("p110 visitor skip kv-unbound id=\(DiaryQRCode102.publicId(for: entry.id))")
+                Breadcrumbs.log("p112 diary uplink id=\(DiaryQRCode102.publicId(for: entry.id)) phase=gate ok=0 kv=0")
                 return
             }
+            Breadcrumbs.log("p112 diary uplink id=\(DiaryQRCode102.publicId(for: entry.id)) phase=gate ok=1 kv=1")
             await uploadNow(entry, retried: false)
         }
     }
@@ -122,6 +129,7 @@ enum DiaryVisitorUpload110 {
                                  posterURLs: posterURLs,
                                  signatureImageURL: signatureImageURL) else {
             Breadcrumbs.log("p110 visitor payload-too-big id=\(pid)")
+            Breadcrumbs.log("p112 diary uplink id=\(pid) phase=payload ok=0 reason=too-big")
             return
         }
         var req = URLRequest(url: URL(string: "\(apiBase)/api/entries/\(pid)")!)
@@ -132,8 +140,14 @@ enum DiaryVisitorUpload110 {
         guard let (_, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse else {
             Breadcrumbs.log("p110 visitor put net-fail id=\(pid)")
+            Breadcrumbs.log("p112 diary uplink id=\(pid) phase=put ok=0 status=-1")
             return
         }
+        // (112) 上行成败＋状态名单行落痕（开放扫码/打印触发
+        // 的 PUT 全路径可判读：200/409/其余/网络失败）。
+        Breadcrumbs.log("p112 diary uplink id=\(pid) phase=put"
+            + " ok=\(http.statusCode == 200 ? 1 : 0)"
+            + " status=\(http.statusCode) bytes=\(body.count)")
         switch http.statusCode {
         case 200:
             Breadcrumbs.log("p110 visitor put ok id=\(pid) bytes=\(body.count)")
@@ -163,6 +177,7 @@ enum DiaryVisitorUpload110 {
             if let (_, resp) = try? await URLSession.shared.data(for: req),
                let http = resp as? HTTPURLResponse {
                 Breadcrumbs.log("p110 visitor delete id=\(pid) status=\(http.statusCode)")
+                Breadcrumbs.log("p112 diary uplink id=\(pid) phase=delete status=\(http.statusCode)")
             }
         }
     }
@@ -216,8 +231,10 @@ enum DiaryVisitorUpload110 {
               let obj = try? JSONSerialization.jsonObject(with: respData) as? [String: Any],
               let url = obj["url"] as? String else {
             Breadcrumbs.log("p110 visitor media fail uid=\(uid) kind=\(kind)")
+            Breadcrumbs.log("p112 diary uplink id=\(pid) phase=media uid=\(uid) kind=\(kind) ok=0")
             return nil
         }
+        Breadcrumbs.log("p112 diary uplink id=\(pid) phase=media uid=\(uid) kind=\(kind) ok=1")
         _ = ext
         return url
     }

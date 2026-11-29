@@ -1586,13 +1586,22 @@ final class StageViewController: UIViewController {
         fxRotBuiltGen111 = generation
         let b = rendererContainer.bounds
         let scale = view.window?.screen.scale ?? UIScreen.main.scale
+        // (112) 旋转卡顿定源补口：重建本身的主线程耗时单列
+        // ——(111) 真机仍报全特效旋转卡，日志到后按本行分
+        // 「盖滞留」与「重建 hitch」两段定源（见 reveal 侧
+        // p112 fx rotate cover 行）。本包只加量测、不预判。
+        let rebuildStart112 = CACurrentMediaTime()
         renderer.rebuildForRotation(bounds: b, scale: scale)
+        let rebuildMs112 = Int((CACurrentMediaTime() - rebuildStart112) * 1000)
         Breadcrumbs.logSync("p111 fx rotate phase=\(phase)"
             + " style=\(activeStyleId) gen=\(generation)"
             + " token=\(renderer.rotationRebuildToken)"
             + " to=\(Int(b.width))x\(Int(b.height))"
             + " scale=\(String(format: "%.1f", scale))"
             + " force=\(force ? 1 : 0)")
+        Breadcrumbs.logSync("p112 fx rotate phase=\(phase)"
+            + " style=\(activeStyleId) gen=\(generation)"
+            + " rebuildMs=\(rebuildMs112)")
     }
 
     /// (111) landed 揭盖前校验（读呈现侧现值，不读自报）：
@@ -1753,6 +1762,12 @@ final class StageViewController: UIViewController {
         nativeRotCoverSafety102 = nil
         let ms = Int((CACurrentMediaTime() - nativeRotCoverStart102) * 1000)
         Breadcrumbs.logSync("p102 rot natcov reveal via=\(via) ms=\(ms)")
+        // (112) 盖滞留量测：原生特效旋转全程盖着一张拉伸
+        // 快照、landed 才揭——与墙/歌单的活内容随转场旋转
+        // 结构不同；本行 ms 即用户实际看到静止盖的时长，
+        // 与 p112 fx rotate rebuildMs 对照定源（日志未到，
+        // 本包不定源）。
+        Breadcrumbs.logSync("p112 fx rotate cover heldMs=\(ms) via=\(via)")
         UIView.animate(withDuration: 0.25, delay: 0,
                        options: [.curveEaseOut, .beginFromCurrentState]) {
             cover.alpha = 0
