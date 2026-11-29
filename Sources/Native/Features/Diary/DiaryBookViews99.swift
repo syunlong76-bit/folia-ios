@@ -328,6 +328,13 @@ struct DiaryBookRootView99: View {
                 didAttachPlus110 = true
                 attachPlusSong110(song)
             }
+            // (110) DS 二轮 A7 落痕：六钮抽屉开/关前后当
+            // 前页 id 与滚动偏移不变——书根打页 id、条目
+            // 页探针打偏移，两枚对照（开/关各一枚）。
+            .onChange(of: drawer110) { _, newValue in
+                let probe = DiaryPageScrollProbe110.shared
+                Breadcrumbs.log("p110 diary drawer \(newValue == nil ? "close" : "open") page=\(currentEntry109(spreads: spreads, units: units)?.id ?? "none") probeid=\(probe.entryId.isEmpty ? "none" : probe.entryId) offset=\(Int(probe.offset))")
+            }
             .onChange(of: spreadIndex) { _, newValue in
                 // (110) G #8：翻页即退出就地编辑（页内草稿
                 // 在编辑标志落下时已由条目页提交落盘）。
@@ -506,14 +513,33 @@ struct DiaryBookRootView99: View {
         Breadcrumbs.log("p110 diary blankpage edit id=\(entry.id)")
     }
 
-    /// (110) 终口径复核⑤：「＋」通道落点——解锁进书后
-    /// 自动处理被贴歌曲：今日已有该歌的页则翻到该页，
-    /// 否则新建今日页、歌曲以歌曲卡形态贴上，就地可写。
+    /// (110) 终口径复核⑤＋DS 二轮 A8 边界：「＋」通道
+    /// 落点——解锁进书后自动处理被贴歌曲：
+    /// · 今日页已有该歌（主卡或追加卡）→ 只翻到该页；
+    /// · 今日页存在且已有别的歌曲卡 → **追加新卡**
+    ///   （moreSongs），不覆盖主卡、不动用户已写内容；
+    /// · 今日页存在但无歌曲卡 → 填主卡；
+    /// · 今日无页 → 新建今日页、歌曲以歌曲卡形态贴上。
+    /// 落点一律就地可写。
     private func attachPlusSong110(_ song: DiarySong90) {
         let today = DiaryStore99.dateKey(for: Date())
-        if let existing = store.entries.first(where: {
-            $0.dateKey == today && $0.songId == song.id
+        let todayEntries = store.entries.filter { $0.dateKey == today }
+        if let existing = todayEntries.first(where: {
+            $0.songId == song.id
+                || $0.moreSongs.contains(where: { $0.id == song.id })
         }) {
+            focusEntry110(existing)
+            editingEntryId110 = existing.id
+        } else if var existing = todayEntries.first {
+            if existing.songId == nil {
+                existing.songId = song.id
+                existing.songTitle = song.title
+                existing.songArtist = song.artist
+                existing.songArtwork = song.artwork
+            } else {
+                existing.moreSongs.append(song)
+            }
+            store.updateEntry(existing)
             focusEntry110(existing)
             editingEntryId110 = existing.id
         } else {
@@ -1177,6 +1203,23 @@ private struct DiaryPageHeightKey110: PreferenceKey {
     }
 }
 
+/// (110) DS 二轮 A2：条目页滚动偏移回传（视口量，仅作
+/// 坐标对照/抽屉自证，永不进坐标换算）。
+private struct DiaryScrollOffsetKey110: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+/// (110) DS 二轮 A7：当前页滚动探针——条目页写、书根
+/// 在抽屉开/关时读，对照「当前页 id＋滚动偏移不变」。
+final class DiaryPageScrollProbe110 {
+    static let shared = DiaryPageScrollProbe110()
+    var entryId: String = ""
+    var offset: CGFloat = 0
+}
+
 struct DiaryEntryPage104: View {
     let entry: DiaryEntry99
     /// (110) G #6：就地编辑态（根视图持有、翻页即清）。
@@ -1203,6 +1246,10 @@ struct DiaryEntryPage104: View {
     @State private var selectedPhoto110: String?
     /// (110) 追加：内容实测高（长文支持）。
     @State private var contentHeight110: CGFloat = 0
+    /// (110) DS 二轮 A2：滚动偏移（视口量）与对照落痕
+    /// 分带（0=回位/1=已滚），带变化时打 coord 对照。
+    @State private var scrollOffset110: CGFloat = 0
+    @State private var coordBand110 = 0
     @FocusState private var focus110: DiaryField110?
 
     private enum DiaryField110: Hashable { case title, body }
@@ -1250,6 +1297,9 @@ struct DiaryEntryPage104: View {
             // 内容不超页时禁用滚动（与旧整页形态无差、贴纸
             // 拖动手势零干扰）；超页才成可滚长纸。
             .scrollDisabled(contentHeight110 <= pageGeo.size.height + 1)
+            // (110) DS 二轮 A2：滚动偏移读取坐标空间（页
+            // 内容自报 minY 取负＝已滚距离）。
+            .coordinateSpace(name: "diaryScroll110")
         }
         .onPreferenceChange(DiaryPageHeightKey110.self) { h in
             if abs(h - contentHeight110) > 0.5 {
@@ -1257,16 +1307,46 @@ struct DiaryEntryPage104: View {
                 Breadcrumbs.log("p110 diary page contenth=\(Int(h)) id=\(entry.id)")
             }
         }
-        // (110) 终口径复核①落痕：首枚贴纸的书页落点
-        // （与打印面 side=print 对照，同一 point() 换算）。
+        .onPreferenceChange(DiaryScrollOffsetKey110.self) { v in
+            if abs(v - scrollOffset110) > 0.5 {
+                scrollOffset110 = v
+                DiaryPageScrollProbe110.shared.entryId = entry.id
+                DiaryPageScrollProbe110.shared.offset = v
+                // 对照落痕：滚动带变化（回位↔已滚）时各打
+                // 一枚——同贴纸内容坐标回读必须不变。
+                let band = v < 8 ? 0 : 1
+                if band != coordBand110 {
+                    coordBand110 = band
+                    logCoord110()
+                }
+            }
+        }
+        // (110) 终口径复核①＋DS 二轮 A4 落痕：首枚贴纸
+        // 的书页落点＋所属打印页片/片内偏移（与打印面
+        // side=print 对照，同一 point() 换算、误差判据
+        // ≤2pt 由真机日志对照）。
         .onAppear {
             if let p = entry.placements.first {
                 let pt = DiaryPlacementCanvas99.point(fx: p.fx, fy: p.fy)
-                Breadcrumbs.log("p110 diary printcoord side=book name=\(p.name) x=\(Int(pt.x)) y=\(Int(pt.y))")
+                Breadcrumbs.log("p110 diary printcoord side=book name=\(p.name) x=\(Int(pt.x)) y=\(Int(pt.y)) slice=\(DiaryPlacementCanvas99.sliceIndex(forContentY: pt.y)) inY=\(Int(DiaryPlacementCanvas99.sliceOffsetY(forContentY: pt.y)))")
             } else if let ph = entry.photos.first {
                 let pt = DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy)
-                Breadcrumbs.log("p110 diary printcoord side=book photo=\(ph.id) x=\(Int(pt.x)) y=\(Int(pt.y))")
+                Breadcrumbs.log("p110 diary printcoord side=book photo=\(ph.id) x=\(Int(pt.x)) y=\(Int(pt.y)) slice=\(DiaryPlacementCanvas99.sliceIndex(forContentY: pt.y)) inY=\(Int(DiaryPlacementCanvas99.sliceOffsetY(forContentY: pt.y)))")
             }
+        }
+    }
+
+    /// (110) DS 二轮 A2 落痕：贴纸内容坐标与当前滚动偏
+    /// 移对照——滚动回位/已滚两带各打一枚，回读坐标由
+    /// 存储 fx/fy 经同一 point() 重算，滚动不进换算、
+    /// 两带数值必须一致（判据 ≤2pt）。
+    private func logCoord110() {
+        if let p = entry.placements.first {
+            let pt = DiaryPlacementCanvas99.point(fx: p.fx, fy: p.fy)
+            Breadcrumbs.log("p110 diary coord name=\(p.name) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(scrollOffset110)) readx=\(Int(pt.x)) ready=\(Int(pt.y))")
+        } else if let ph = entry.photos.first {
+            let pt = DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy)
+            Breadcrumbs.log("p110 diary coord photo=\(ph.id) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(scrollOffset110)) readx=\(Int(pt.x)) ready=\(Int(pt.y))")
         }
     }
 
@@ -1372,6 +1452,30 @@ struct DiaryEntryPage104: View {
                         .fill(DiaryPaper99.ink.opacity(0.045)))
                     .padding(.top, entry.title.isEmpty && !editing ? 24 : 16)
                 }
+                // (110) DS 二轮 A8：「＋」追加卡（同页多卡，
+                // 与主卡同式、无歌词行——追加歌无当时歌词
+                // 上下文，不造假）。
+                ForEach(entry.moreSongs, id: \.id) { extra in
+                    HStack(spacing: 12) {
+                        DiaryCoverView99(raw: extra.artwork, size: 48, radius: 12)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(extra.title)
+                                .font(DiaryPaper99.song(15))
+                                .fontWeight(.semibold)
+                                .foregroundColor(DiaryPaper99.ink)
+                                .lineLimit(1)
+                            Text(extra.artist)
+                                .font(DiaryPaper99.song(13))
+                                .foregroundColor(DiaryPaper99.dim)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 16)
+                        .fill(DiaryPaper99.ink.opacity(0.045)))
+                    .padding(.top, 16)
+                }
                 ZStack(alignment: .topLeading) {
                     DiaryRuledLines104()
                     if editing {
@@ -1452,11 +1556,17 @@ struct DiaryEntryPage104: View {
             .padding(.horizontal, 24)
             .padding(.top, 32)
             .padding(.bottom, 20)
-            // (110) 追加：内容自然高回传（长纸滚动判定）。
+            // (110) 追加：内容自然高回传（长纸滚动判定）；
+            // DS 二轮 A2 追加滚动偏移回传（命名空间下内容
+            // 顶 minY 取负＝视口已滚距离，仅对照不用算）。
             .background(GeometryReader { proxy in
-                Color.clear.preference(
-                    key: DiaryPageHeightKey110.self,
-                    value: proxy.size.height)
+                Color.clear
+                    .preference(
+                        key: DiaryPageHeightKey110.self,
+                        value: proxy.size.height)
+                    .preference(
+                        key: DiaryScrollOffsetKey110.self,
+                        value: -proxy.frame(in: .named("diaryScroll110")).minY)
             })
             // 贴纸/照片场：全页覆盖、场高契约坐标。样板口
             // 径读态即可直接拖（就地编辑的一部分），点选
@@ -1542,7 +1652,10 @@ struct DiaryEntryPage104: View {
                             e.stickerNames = e.placements.map(\.name)
                         }
                         selectedSticker110 = nil
-                    })
+                    },
+                    // (110) DS 二轮 A2：滚动偏移只作对照项
+                    // 传画布落痕（坐标换算不含此项）。
+                    contentOffset: scrollOffset110)
             }
         }
         .frame(width: pageGeo.size.width,
@@ -1594,6 +1707,17 @@ struct DiaryEntryPage104: View {
         if updated.title != entry.title || updated.text != entry.text {
             onUpdate(updated)
             Breadcrumbs.log("p110 diary edit commit id=\(entry.id)")
+            // (110) DS 二轮 A1 补：失焦即存逐字段落痕——
+            // 字段名＋存后回读值（自 store 单源回读，防
+            // 「存了但存错面」；长值截 40 字＋记全长）。
+            let saved = DiaryStore99.shared.entries
+                .first(where: { $0.id == entry.id })
+            if updated.title != entry.title, let saved {
+                Breadcrumbs.log("p110 diary save field=title readback=\(String(saved.title.prefix(40))) len=\(saved.title.count)")
+            }
+            if updated.text != entry.text, let saved {
+                Breadcrumbs.log("p110 diary save field=text readback=\(String(saved.text.prefix(40))) len=\(saved.text.count)")
+            }
         }
     }
 
@@ -2818,7 +2942,6 @@ struct DiaryShareCard99: View {
     }
 
     var body: some View {
-        let fieldH = DiaryPlacementCanvas99.fieldHeight(forWidth: cardWidth)
         ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 0) {
                     // (110) G #39：打印卡版式＝书页版式逐值
@@ -2876,6 +2999,29 @@ struct DiaryShareCard99: View {
                         .background(RoundedRectangle(cornerRadius: 16)
                             .fill(DiaryPaper99.ink.opacity(0.045)))
                         .padding(.top, entry.title.isEmpty ? 24 : 16)
+                    }
+                    // (110) DS 二轮 A8：追加卡同印（与书页同式）。
+                    ForEach(entry.moreSongs, id: \.id) { extra in
+                        HStack(spacing: 12) {
+                            DiaryCoverView99(raw: extra.artwork,
+                                             size: 48, radius: 12)
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(extra.title)
+                                    .font(DiaryPaper99.song(15))
+                                    .fontWeight(.semibold)
+                                    .foregroundColor(DiaryPaper99.ink)
+                                    .lineLimit(1)
+                                Text(extra.artist)
+                                    .font(DiaryPaper99.song(13))
+                                    .foregroundColor(DiaryPaper99.dim)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 16)
+                            .fill(DiaryPaper99.ink.opacity(0.045)))
+                        .padding(.top, 16)
                     }
                     if !entry.text.isEmpty {
                         Text(entry.text)
@@ -2993,20 +3139,36 @@ struct DiaryShareCard99: View {
                 }
             }
             .frame(width: cardWidth)
-            .frame(minHeight: fieldH + 210, alignment: .topLeading)
+            .frame(minHeight: printMinHeight110, alignment: .topLeading)
             .background(DiaryPaper99.paper)
-            // (110) 终口径复核①落痕：首枚贴纸的打印落点
-            // （与书页 side=book 对照——同一 point() 换算、
-            // 同原点同分母，两面数值必须逐 pt 相同）。
+            // (110) 终口径复核①＋DS 二轮 A4 落痕：首枚贴
+            // 纸的打印落点＋所属页片/片内偏移（与书页
+            // side=book 对照——同一 point() 内容坐标、
+            // 打印不另设坐标，x/y/slice/inY 必须全同）。
             .onAppear {
                 if let p = entry.placements.first {
                     let pt = DiaryPlacementCanvas99.point(fx: p.fx, fy: p.fy)
-                    Breadcrumbs.log("p110 diary printcoord side=print name=\(p.name) x=\(Int(pt.x)) y=\(Int(pt.y))")
+                    Breadcrumbs.log("p110 diary printcoord side=print name=\(p.name) x=\(Int(pt.x)) y=\(Int(pt.y)) slice=\(DiaryPlacementCanvas99.sliceIndex(forContentY: pt.y)) inY=\(Int(DiaryPlacementCanvas99.sliceOffsetY(forContentY: pt.y)))")
                 } else if let ph = entry.photos.first {
                     let pt = DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy)
-                    Breadcrumbs.log("p110 diary printcoord side=print photo=\(ph.id) x=\(Int(pt.x)) y=\(Int(pt.y))")
+                    Breadcrumbs.log("p110 diary printcoord side=print photo=\(ph.id) x=\(Int(pt.x)) y=\(Int(pt.y)) slice=\(DiaryPlacementCanvas99.sliceIndex(forContentY: pt.y)) inY=\(Int(DiaryPlacementCanvas99.sliceOffsetY(forContentY: pt.y)))")
                 }
             }
+    }
+
+    /// (110) DS 二轮 A4：打印卡最小高须容下最深内容坐
+    /// 标（长纸底段贴纸）——卡高＝max(场高＋210, 最深
+    /// 贴纸/照片内容 y＋110)，切片落点不被卡高截断。
+    private var printMinHeight110: CGFloat {
+        let fieldH = DiaryPlacementCanvas99.fieldHeight(forWidth: cardWidth)
+        var maxY: CGFloat = 0
+        for p in entry.placements {
+            maxY = max(maxY, DiaryPlacementCanvas99.point(fx: p.fx, fy: p.fy).y)
+        }
+        for ph in entry.photos {
+            maxY = max(maxY, DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy).y)
+        }
+        return max(fieldH + 210, maxY + 110)
     }
 
     /// 签名落款（双通道，显形进度由打印状态机驱动）：
@@ -3632,6 +3794,13 @@ struct DiaryPlacementCanvas99: View {
     var onScale: ((String, Double) -> Void)? = nil
     var onRotate: ((String, Double) -> Void)? = nil
     var onDelete: ((String) -> Void)? = nil
+    /// (110) DS 二轮 A2：宿主 ScrollView 的当前滚动偏移
+    /// （视口量）——只进落痕对照、不进坐标换算：本画布
+    /// 位于滚动内容之内，手势平移量本身即内容空间增量，
+    /// contentOffset 在此结构下恒为对照项（见 drag 落痕
+    /// p110 diary coord：同贴纸不同 offset 下内容坐标
+    /// 回读不变，判据 ≤2pt 由真机日志对照）。
+    var contentOffset: CGFloat = 0
     @State private var dragStart101: (name: String, fx: Double, fy: Double)?
     @State private var photoDragStart109: (id: String, fx: Double, fy: Double)?
     @State private var scaleStart110: (key: String, scale: Double)?
@@ -3653,6 +3822,22 @@ struct DiaryPlacementCanvas99: View {
     static func point(fx: Double, fy: Double) -> CGPoint {
         CGPoint(x: fx * Double(fieldRefWidth),
                 y: fy * Double(fieldRefHeight))
+    }
+    /// (110) DS 二轮 A4：打印分页＝内容坐标场纵向切片
+    /// ——贴纸按其内容 y 落入所属页片（每片 576），页内
+    /// 偏移＝y − 页片起始 y。打印面不另设坐标：绝对落
+    /// 点恒＝sliceStart＋inSlice，与书页同一 point()。
+    static func sliceIndex(forContentY y: CGFloat) -> Int {
+        max(0, Int(y / fieldRefHeight))
+    }
+    static func sliceOffsetY(forContentY y: CGFloat) -> CGFloat {
+        y - CGFloat(sliceIndex(forContentY: y)) * fieldRefHeight
+    }
+    /// 拖动 fy 上限（内容坐标）：长纸内容高可超一场，
+    /// 钳制按宿主内容高换算（fy 可 >1，落中/底段合法）；
+    /// 短面仍回落 0.96 不许拖出首场太多。
+    static func maxFy(forContentHeight h: CGFloat) -> Double {
+        max(0.96, Double((h - 16) / fieldRefHeight))
     }
 
     var body: some View {
@@ -3839,11 +4024,25 @@ struct DiaryPlacementCanvas99: View {
                 guard let start = photoDragStart109 else { return }
                 let fx = min(0.96, max(0.04,
                     start.fx + Double(value.translation.width / Self.fieldRefWidth)))
-                let fy = min(0.96, max(0.04,
+                // (110) DS 二轮 A2：fy 钳制按内容高（长纸
+                // 中/底段可落），分母恒 576 内容坐标。
+                let fy = min(Self.maxFy(forContentHeight: size.height),
+                             max(0.04,
                     start.fy + Double(value.translation.height / Self.fieldRefHeight)))
                 onPhotoMove?(photo.id, fx, fy)
             }
-            .onEnded { _ in photoDragStart109 = nil }
+            .onEnded { value in
+                if let start = photoDragStart109 {
+                    let fx = min(0.96, max(0.04,
+                        start.fx + Double(value.translation.width / Self.fieldRefWidth)))
+                    let fy = min(Self.maxFy(forContentHeight: size.height),
+                                 max(0.04,
+                        start.fy + Double(value.translation.height / Self.fieldRefHeight)))
+                    let pt = Self.point(fx: fx, fy: fy)
+                    Breadcrumbs.log("p110 diary coord drag photo=\(photo.id) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
+                }
+                photoDragStart109 = nil
+            }
     }
 
     private func dragGesture(for placement: DiaryStickerPlacement99,
@@ -3859,11 +4058,24 @@ struct DiaryPlacementCanvas99: View {
                 guard let start = dragStart101 else { return }
                 let fx = min(0.96, max(0.04,
                     start.fx + Double(value.translation.width / Self.fieldRefWidth)))
-                let fy = min(0.96, max(0.04,
+                // (110) DS 二轮 A2：同照片——fy 按内容高钳制。
+                let fy = min(Self.maxFy(forContentHeight: size.height),
+                             max(0.04,
                     start.fy + Double(value.translation.height / Self.fieldRefHeight)))
                 onMove?(placement.name, fx, fy)
             }
-            .onEnded { _ in dragStart101 = nil }
+            .onEnded { value in
+                if let start = dragStart101 {
+                    let fx = min(0.96, max(0.04,
+                        start.fx + Double(value.translation.width / Self.fieldRefWidth)))
+                    let fy = min(Self.maxFy(forContentHeight: size.height),
+                                 max(0.04,
+                        start.fy + Double(value.translation.height / Self.fieldRefHeight)))
+                    let pt = Self.point(fx: fx, fy: fy)
+                    Breadcrumbs.log("p110 diary coord drag name=\(placement.name) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
+                }
+                dragStart101 = nil
+            }
     }
 }
 

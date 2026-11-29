@@ -143,6 +143,10 @@ struct DiaryEntry99: Codable, Identifiable, Equatable {
     /// (109) 条目标签（样板 TAG_POOL 多选＋chip 行）；
     /// 旧档无此键时解码回落空数组。
     var tags: [String] = []
+    /// (110) DS 二轮 A8 边界：歌曲「＋」追加卡——今日页
+    /// 已有歌曲卡时新歌以追加卡落此列（同页可多卡、不
+    /// 覆盖主卡与正文）；旧档无此键时解码回落空数组。
+    var moreSongs: [DiarySong90] = []
 }
 
 extension DiaryEntry99 {
@@ -152,6 +156,7 @@ extension DiaryEntry99 {
         case fontName, scanAllowed
         case photos, tags
         case title, lyric
+        case moreSongs
     }
 
     /// 旧档兼容解码：placements 缺键回落空数组，其余键与
@@ -178,6 +183,8 @@ extension DiaryEntry99 {
         photos = try c.decodeIfPresent(
             [DiaryPhotoPlacement109].self, forKey: .photos) ?? []
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        moreSongs = try c.decodeIfPresent(
+            [DiarySong90].self, forKey: .moreSongs) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -200,6 +207,7 @@ extension DiaryEntry99 {
         try c.encode(scanAllowed, forKey: .scanAllowed)
         try c.encode(photos, forKey: .photos)
         try c.encode(tags, forKey: .tags)
+        try c.encode(moreSongs, forKey: .moreSongs)
     }
 }
 
