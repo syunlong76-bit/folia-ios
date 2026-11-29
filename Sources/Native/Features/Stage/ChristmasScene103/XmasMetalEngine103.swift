@@ -273,6 +273,22 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
     private var perfSimMax: Double = 0
     private var perfAssignMax: Double = 0
 
+    // (107) 生命周期状态机＋代际＋进场计时＋峰值足迹＋drawable
+    // 单独计时＋实例 scratch 环。进/出序列化：assemble 只许在
+    // idle 发起、teardown 幂等只释放一次；在途后台块（预备/
+    // 模拟/采样）回写前一律验 generation，过期即弃。
+    private enum LifeState107: Int { case idle, preparing, ready }
+    private var lifeState: LifeState107 = .idle
+    private var generation = 0
+    private var enterT0: TimeInterval = 0
+    private var peakFpMB = 0
+    private var perfDrwMax: Double = 0
+    private var scratch: [MTLBuffer?] = [nil, nil, nil]
+    private var scratchIdx = 0
+    private var scratchByteOff = 0
+    private static let scratchCap = 1 << 18   // 256KB/帧环
+    static let prepQueue = DispatchQueue(label: "folia.xmas.prep107", qos: .userInitiated)
+
     override init() {
         let dev = MTLCreateSystemDefaultDevice()
         device = dev
@@ -288,14 +304,10 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
         view.onDrawFrame = { [weak self] in self?.render() }
         view.onResize = { [weak self] in self?.noteResize() }
         queue = dev?.makeCommandQueue()
-        if let dev {
-            library = try? dev.makeLibrary(source: XmasShaders103.source, options: nil)
-            if library == nil {
-                Breadcrumbs.log("p105 xmas shader lib=nil")
-            }
-        }
-        buildPipelines()
-        buildProceduralTextures()
+        // (107) 着色器编译/管线/程序贴图与烘焙全部移出 init：
+        // 改由 assemble() 的后台预备（进程级单飞串行队列＋
+        // XmasSharedGPU103 缓存）完成，init 只建视图与命令
+        // 队列，进场不再在主线程同步冻结。
         installGestures()
     }
 
@@ -355,7 +367,7 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
         sd.sAddressMode = .clampToEdge
         sd.tAddressMode = .clampToEdge
         sampler = device.makeSamplerState(descriptor: sd)
-        Breadcrumbs.log("p105 xmas pipes ent=\(pipeEntOpaque != nil ? 1 : 0) pool=\(pipePool != nil ? 1 : 0) final=\(pipeFinal != nil ? 1 : 0)")
+        Breadcrumbs.log("p107 xmas pipes ent=\(pipeEntOpaque != nil ? 1 : 0) pool=\(pipePool != nil ? 1 : 0) final=\(pipeFinal != nil ? 1 : 0)")
     }
 
     // MARK: 程序化贴图（逐像素生成，口径对样板 canvas 渐变）
@@ -519,78 +531,249 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
 
     // MARK: 装配（mount 时一次）
 
+    /// (107) 本引擎一份待采纳资产（后台预备产出、主线程采纳）。
+    private struct Prepared107 {
+        var entPos: MTLBuffer?
+        var entNrm: MTLBuffer?
+        var entUV: MTLBuffer?
+        var entCol: MTLBuffer?
+        var entIdx: MTLBuffer?
+        var orbit = PoolGPU()
+        var trunk = PoolGPU()
+        var canopy = PoolGPU()
+        var sparkle = PoolGPU()
+        var sky = PoolGPU()
+        var farSnow = PoolGPU()
+        var lyr: MTLBuffer?
+        var misc2: MTLBuffer?
+        var misc2Zero: MTLBuffer?
+        var sim: XmasSnowSim103?
+        var fallPos: MTLBuffer?
+        var fallMisc: MTLBuffer?
+        var accPos: MTLBuffer?
+        var accMisc: MTLBuffer?
+        var accLife: MTLBuffer?
+        var scratch: [MTLBuffer?] = [nil, nil, nil]
+    }
+
+    /// (107) 装配改两段式＋序列化：mount 只登记并派后台预备
+    /// （静态串行队列＝跨引擎单飞），着色器编译/管线/程序贴图/
+    /// 全量烘焙/池生成/GLB 贴图转换/本引擎 buffer 构建全在后台；
+    /// 完成后回主线程验 generation＋状态才采纳，过期结果整份
+    /// 丢弃。非 idle 时的重复 assemble 拒绝并落痕。ready 前舞台
+    /// 只呈视图底色（暗场），ready 后场景静态帧先出，粒子/歌词/
+    /// 落雪走既有异步通路随后接入。
     func assemble() {
-        guard !ready, let device else { return }
-        guard let scene = XmasBake103.build() else {
-            Breadcrumbs.log("p105 xmas bake=nil")
+        guard lifeState == .idle else {
+            Breadcrumbs.log("p107 xmas reentry=blocked state=\(lifeState.rawValue) gen=\(generation)")
             return
         }
-        baked = scene
-        for img in scene.glbTextures { textures.append(textureFromCGImage(img)) }
-        func buf(_ floats: [Float]) -> MTLBuffer? {
-            floats.withUnsafeBytes { raw in
+        guard let device else { return }
+        lifeState = .preparing
+        generation += 1
+        let gen = generation
+        enterT0 = CACurrentMediaTime()
+        peakFpMB = Breadcrumbs.footprintMB97()
+        Self.prepQueue.async { [weak self] in
+            guard let self else { return }
+            guard let shared = self.prepareShared(device: device),
+                  let scene = shared.scene, shared.pools.count == 6 else {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.generation == gen, self.lifeState == .preparing else { return }
+                    self.lifeState = .idle
+                    Breadcrumbs.log("p107 xmas prep failed gen=\(gen)")
+                }
+                return
+            }
+            var prep = Prepared107()
+            func buf(_ floats: [Float]) -> MTLBuffer? {
+                floats.withUnsafeBytes { raw in
+                    device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
+                }
+            }
+            prep.entPos = buf(scene.positions)
+            prep.entNrm = buf(scene.normals)
+            prep.entUV = buf(scene.uvs)
+            prep.entCol = buf(scene.colors)
+            prep.entIdx = scene.indices.withUnsafeBytes { raw in
                 device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
             }
+            func poolBuf(_ data: XmasPoolData103) -> PoolGPU {
+                var g = PoolGPU()
+                g.pos = buf(data.positions)
+                g.col = buf(data.colors)
+                g.misc1 = buf(data.misc1)
+                g.dir = buf(data.dirs)
+                g.count = data.count
+                g.opacity = data.opacity
+                g.snowMode = data.snowMode
+                return g
+            }
+            prep.orbit = poolBuf(shared.pools[0])
+            prep.trunk = poolBuf(shared.pools[1])
+            prep.canopy = poolBuf(shared.pools[2])
+            prep.sparkle = poolBuf(shared.pools[3])
+            prep.sky = poolBuf(shared.pools[4])
+            prep.farSnow = poolBuf(shared.pools[5])
+            prep.lyr = device.makeBuffer(length: XmasLyricMachine103.poolCount * 3 * 4, options: .storageModeShared)
+            prep.misc2 = device.makeBuffer(length: XmasLyricMachine103.poolCount * 3 * 4, options: .storageModeShared)
+            prep.misc2Zero = device.makeBuffer(length: XmasLyricMachine103.poolCount * 3 * 4, options: .storageModeShared)
+            if let z = prep.misc2Zero { memset(z.contents(), 0, z.length) }
+            let sim = XmasSnowSim103(flats: scene.flats, benches: scene.benches)
+            prep.sim = sim
+            prep.fallPos = device.makeBuffer(length: XmasSnowSim103.fallN * 3 * 4, options: .storageModeShared)
+            prep.fallMisc = device.makeBuffer(length: XmasSnowSim103.fallN * 3 * 4, options: .storageModeShared)
+            prep.accPos = device.makeBuffer(length: XmasSnowSim103.accN * 3 * 4, options: .storageModeShared)
+            prep.accMisc = device.makeBuffer(length: XmasSnowSim103.accN * 3 * 4, options: .storageModeShared)
+            prep.accLife = device.makeBuffer(length: XmasSnowSim103.accN * 4, options: .storageModeShared)
+            // 首帧前先跑一步模拟（此后模拟全在后台 simQueue），
+            // 免首帧雪片堆在原点（(105) 口径，改在预备线程跑）。
+            sim.update(dt: 1.0 / 60.0, now: 0)
+            prep.scratch = (0..<3).map { _ in
+                device.makeBuffer(length: Self.scratchCap, options: .storageModeShared)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == gen, self.lifeState == .preparing else { return }
+                self.adoptPrepared(shared: shared, prep: prep, gen: gen)
+            }
         }
-        entPos = buf(scene.positions)
-        entNrm = buf(scene.normals)
-        entUV = buf(scene.uvs)
-        entCol = buf(scene.colors)
-        entIdx = scene.indices.withUnsafeBytes { raw in
-            device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
-        }
-        var rng = XmasRNG103(seed: 20261225)
-        func poolBuf(_ data: XmasPoolData103) -> PoolGPU {
-            var g = PoolGPU()
-            g.pos = buf(data.positions)
-            g.col = buf(data.colors)
-            g.misc1 = buf(data.misc1)
-            g.dir = buf(data.dirs)
-            g.count = data.count
-            g.opacity = data.opacity
-            g.snowMode = data.snowMode
-            return g
-        }
-        poolOrbit = poolBuf(XmasTreeGen103.orbitPool(rng: rng))
-        poolTrunk = poolBuf(XmasTreeGen103.trunkPool(rng: rng))
-        poolCanopy = poolBuf(XmasTreeGen103.canopyPool(lampTops: scene.lampTops, rng: rng))
-        poolSparkle = poolBuf(XmasTreeGen103.sparklePool(rng: rng))
-        poolSky = poolBuf(XmasTreeGen103.skyPool(rng: rng))
-        poolFarSnow = poolBuf(XmasTreeGen103.farSnowPool(rng: rng))
-        lyrBuf = device.makeBuffer(length: XmasLyricMachine103.poolCount * 3 * 4, options: .storageModeShared)
-        misc2Buf = device.makeBuffer(length: XmasLyricMachine103.poolCount * 3 * 4, options: .storageModeShared)
-        misc2Zero = device.makeBuffer(length: XmasLyricMachine103.poolCount * 3 * 4, options: .storageModeShared)
-        if let z = misc2Zero { memset(z.contents(), 0, z.length) }
+    }
 
-        let sim = XmasSnowSim103(flats: scene.flats, benches: scene.benches)
-        snowSim = sim
-        fallPosBuf = device.makeBuffer(length: XmasSnowSim103.fallN * 3 * 4, options: .storageModeShared)
-        fallMiscBuf = device.makeBuffer(length: XmasSnowSim103.fallN * 3 * 4, options: .storageModeShared)
-        accPosBuf = device.makeBuffer(length: XmasSnowSim103.accN * 3 * 4, options: .storageModeShared)
-        accMiscBuf = device.makeBuffer(length: XmasSnowSim103.accN * 3 * 4, options: .storageModeShared)
-        accLifeBuf = device.makeBuffer(length: XmasSnowSim103.accN * 4, options: .storageModeShared)
-        uploadAccum(pos: sim.accPositions, misc: sim.accMisc, life: sim.accLife)
-        // (105) 首帧前同步跑一步模拟灌快照（此后模拟全在后台队列），
-        // 免首帧雪片堆在原点。
-        sim.update(dt: 1.0 / 60.0, now: 0)
-        snapFallPos = sim.fallPositions; snapFallMisc = sim.fallMisc; snapFallDirty = true
-        snapAccPos = sim.accPositions; snapAccMisc = sim.accMisc; snapAccLife = sim.accLife
-        snapAccDirty = true
-        sim.accDirty = false
+    /// 预备段（prepQueue）：进程级共享资产单飞构建——GPU 静态
+    /// （library/管线/深度/采样器/程序贴图）只建一次；CPU 烘焙
+    /// ＋池数据只建一次（内存警告清掉后只重烘焙）。构建借用本
+    /// 引擎的既有 buildPipelines/buildProceduralTextures（只写
+    /// 本引擎引用槽，随后 publish 进缓存），与引擎存活无关：
+    /// 构建者中途被 teardown，成果仍归缓存、下一引擎直接命中。
+    private func prepareShared(device: MTLDevice) -> XmasSharedGPU103? {
+        if let s = XmasSharedGPU103.shared {
+            if s.scene != nil { s.lastHit = true; return s }
+            return bakeInto(s) ? s : nil
+        }
+        let s = XmasSharedGPU103()
+        library = try? device.makeLibrary(source: XmasShaders103.source, options: nil)
+        guard library != nil else {
+            Breadcrumbs.log("p107 xmas shader lib=nil")
+            return nil
+        }
+        buildPipelines()
+        guard pipeEntOpaque != nil, pipeFinal != nil else {
+            Breadcrumbs.log("p107 xmas pipes failed")
+            return nil
+        }
+        buildProceduralTextures()
+        publishGPU(into: s)
+        XmasSharedGPU103.shared = s
+        XmasSharedGPU103.registerPurgeOnce()
+        return bakeInto(s) ? s : nil
+    }
+
+    private func bakeInto(_ s: XmasSharedGPU103) -> Bool {
+        let t0 = CACurrentMediaTime()
+        guard let scene = XmasBake103.build() else {
+            Breadcrumbs.log("p107 xmas bake=nil")
+            return false
+        }
+        // 池生成顺序与 (105) assemble 一致（同一 RNG 流）。
+        var rng = XmasRNG103(seed: 20261225)
+        let pools: [XmasPoolData103] = [
+            XmasTreeGen103.orbitPool(rng: rng),
+            XmasTreeGen103.trunkPool(rng: rng),
+            XmasTreeGen103.canopyPool(lampTops: scene.lampTops, rng: rng),
+            XmasTreeGen103.sparklePool(rng: rng),
+            XmasTreeGen103.skyPool(rng: rng),
+            XmasTreeGen103.farSnowPool(rng: rng),
+        ]
+        s.glbMTL = scene.glbTextures.map { textureFromCGImage($0) }
+        s.scene = scene
+        s.pools = pools
+        s.lastHit = false
+        Breadcrumbs.log("p107 xmas prep cache=0 bakeMs=\(String(format: "%.1f", (CACurrentMediaTime() - t0) * 1000))"
+            + " tris=\(scene.triangleCount) verts=\(scene.vertexCount) groups=\(scene.groups.count)"
+            + " pools orbit=\(pools[0].count) canopy=\(pools[2].count)")
+        return true
+    }
+
+    private func publishGPU(into s: XmasSharedGPU103) {
+        s.pipeEntOpaque = pipeEntOpaque
+        s.pipeEntBlend = pipeEntBlend
+        s.pipePool = pipePool
+        s.pipeSnow = pipeSnow
+        s.pipeSprAdd = pipeSprAdd
+        s.pipeSprNorm = pipeSprNorm
+        s.pipeDiscShadow = pipeDiscShadow
+        s.pipeDiscAdd = pipeDiscAdd
+        s.pipeBright = pipeBright
+        s.pipeBlur = pipeBlur
+        s.pipeDown = pipeDown
+        s.pipeFinal = pipeFinal
+        s.depthOn = depthOn
+        s.depthOff = depthOff
+        s.sampler = sampler
+        s.procedural = textures
+        s.texWhite = texWhite
+    }
+
+    private func adoptGPU(from s: XmasSharedGPU103) {
+        pipeEntOpaque = s.pipeEntOpaque
+        pipeEntBlend = s.pipeEntBlend
+        pipePool = s.pipePool
+        pipeSnow = s.pipeSnow
+        pipeSprAdd = s.pipeSprAdd
+        pipeSprNorm = s.pipeSprNorm
+        pipeDiscShadow = s.pipeDiscShadow
+        pipeDiscAdd = s.pipeDiscAdd
+        pipeBright = s.pipeBright
+        pipeBlur = s.pipeBlur
+        pipeDown = s.pipeDown
+        pipeFinal = s.pipeFinal
+        depthOn = s.depthOn
+        depthOff = s.depthOff
+        sampler = s.sampler
+        texWhite = s.texWhite
+    }
+
+    /// 采纳段（主线程，代际已验）：只做引用装配＋快照灌注，
+    /// 无重活。baked 借用缓存 scene（只读；逐帧绘制不改它，
+    /// (105) 的「烘后清数组」改由缓存统一持有、内存警告时
+    /// 整体丢弃，见 XmasSharedGPU103.registerPurgeOnce）。
+    private func adoptPrepared(shared: XmasSharedGPU103, prep: Prepared107, gen: Int) {
+        adoptGPU(from: shared)
+        baked = shared.scene
+        textures = shared.procedural + shared.glbMTL
+        entPos = prep.entPos
+        entNrm = prep.entNrm
+        entUV = prep.entUV
+        entCol = prep.entCol
+        entIdx = prep.entIdx
+        poolOrbit = prep.orbit
+        poolTrunk = prep.trunk
+        poolCanopy = prep.canopy
+        poolSparkle = prep.sparkle
+        poolSky = prep.sky
+        poolFarSnow = prep.farSnow
+        lyrBuf = prep.lyr
+        misc2Buf = prep.misc2
+        misc2Zero = prep.misc2Zero
+        snowSim = prep.sim
+        fallPosBuf = prep.fallPos
+        fallMiscBuf = prep.fallMisc
+        accPosBuf = prep.accPos
+        accMiscBuf = prep.accMisc
+        accLifeBuf = prep.accLife
+        scratch = prep.scratch
+        scratchIdx = 0
+        scratchByteOff = 0
+        if let sim = prep.sim {
+            uploadAccum(pos: sim.accPositions, misc: sim.accMisc, life: sim.accLife)
+            snapFallPos = sim.fallPositions; snapFallMisc = sim.fallMisc; snapFallDirty = true
+            snapAccPos = sim.accPositions; snapAccMisc = sim.accMisc; snapAccLife = sim.accLife
+            snapAccDirty = true
+            sim.accDirty = false
+        }
         ready = true
-        let texBytes = textures.compactMap { $0 }.reduce(0) { $0 + $1.width * $1.height * 4 }
-        Breadcrumbs.log("p105 xmas bake tris=\(scene.triangleCount) verts=\(scene.vertexCount)"
-            + " groups=\(scene.groups.count) pools orbit=\(poolOrbit.count) canopy=\(poolCanopy.count)"
-            + " texMB=\(String(format: "%.1f", Double(texBytes) / 1_000_000))")
-        // (105) GPU buffer 建好后释放 Swift 侧烘焙大数组（顶点/法线/
-        // UV/颜色/索引＋GLB 原图，约 19MB）：baked 只留组参数、盘、
-        // 光晕、落点等元数据供逐帧绘制与面包屑，驻留压回线内。
-        baked?.positions = []
-        baked?.normals = []
-        baked?.uvs = []
-        baked?.colors = []
-        baked?.indices = []
-        baked?.glbTextures = []
+        lifeState = .ready
+        Breadcrumbs.log("p107 xmas ready gen=\(gen) cache=\(shared.lastHit ? 1 : 0) fp=\(Breadcrumbs.footprintMB97())")
     }
 
     private func uploadAccum(pos: [Float], misc: [Float], life: [Float]) {
@@ -600,8 +783,15 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
     }
 
     func teardown() {
+        // (107) 幂等＋代际推进：只释放一次；generation++ 使在途
+        // 预备/模拟/采样回写全部过期自弃。重复 teardown 直接
+        // 返回，不再重复落痕/重复释放。
+        guard lifeState != .idle else { return }
+        generation += 1
+        lifeState = .idle
         active = false
         ready = false
+        lyricMachine.reset()
         baked = nil
         entPos = nil; entNrm = nil; entUV = nil; entCol = nil; entIdx = nil
         poolOrbit = PoolGPU(); poolTrunk = PoolGPU(); poolCanopy = PoolGPU()
@@ -623,7 +813,8 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
         snapLock.unlock()
         // 程序贴图保留（小、跨装配复用）；GLB 贴图随 baked 释放
         textures = Array(textures.prefix(7))
-        Breadcrumbs.log("p105 xmas off fp=\(Breadcrumbs.footprintMB97())")
+        scratch = [nil, nil, nil]
+        Breadcrumbs.log("p107 xmas off peak fp=\(peakFpMB) fp=\(Breadcrumbs.footprintMB97()) gen=\(generation)")
     }
 
     // MARK: 宿主面
@@ -648,7 +839,7 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
                 hdrRT = nil
                 depthRT = nil
                 bloomTex = [[nil, nil], [nil, nil], [nil, nil]]
-                Breadcrumbs.log("p105 xmas rt released fp=\(Breadcrumbs.footprintMB97())")
+                Breadcrumbs.log("p107 xmas rt released fp=\(Breadcrumbs.footprintMB97())")
             }
         }
     }
@@ -668,7 +859,7 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
             default: rigTTheta = 0.567; rigTPhi = 1.516; rigTRadius = 22; fovDeg = 40
             }
             if time == 0 { rigTheta = rigTTheta; rigPhi = rigTPhi; rigRadius = rigTRadius }
-            Breadcrumbs.log("p105 xmas tier=\(tier) aspect=\(String(format: "%.2f", aspect))")
+            Breadcrumbs.log("p107 xmas tier=\(tier) aspect=\(String(format: "%.2f", aspect))")
         }
     }
 
@@ -904,12 +1095,16 @@ extension XmasMetalEngine103 {
         simBusy = true
         snapLock.unlock()
         let dt = frameDt, now = time, pinch = pinchSnow
+        let gen = generation
         simQueue.async { [weak self] in
             let t0 = CACurrentMediaTime()
             sim.pinchSnow = pinch
             sim.update(dt: dt, now: now)
             let ms = (CACurrentMediaTime() - t0) * 1000
             guard let self else { return }
+            // (107) 代际校验：teardown/重装配后过期的模拟结果
+            // 整份丢弃，不写快照槽、不碰新代的 simBusy。
+            guard self.generation == gen else { return }
             self.snapLock.lock()
             self.snapFallPos = sim.fallPositions
             self.snapFallMisc = sim.fallMisc
@@ -950,14 +1145,18 @@ extension XmasMetalEngine103 {
         sampleFlightDone = false
         snapLock.unlock()
         let machine = lyricMachine
+        let gen = generation
         simQueue.async { [weak self] in
             let t0 = CACurrentMediaTime()
             let glyph = XmasGlyphSampler103.sample(
                 text: req.text, scale: req.anchor.scale, aspect: req.aspect,
                 rng: XmasRNG103(seed: UInt32(777000 + req.line * 131 + 7)))
             let ms = (CACurrentMediaTime() - t0) * 1000
-            machine.provideGlyph(line: req.line, glyph: glyph)
             guard let self else { return }
+            // (107) 代际校验：过期采样不回填状态机（防上一会话
+            // 同行号字形被新会话误 commit）。
+            guard self.generation == gen else { return }
+            machine.provideGlyph(line: req.line, glyph: glyph)
             self.snapLock.lock()
             self.perfAssignMax = max(self.perfAssignMax, ms)
             self.sampleFlightDone = true
@@ -978,13 +1177,17 @@ extension XmasMetalEngine103 {
             let sMax = perfSimMax, aMax = perfAssignMax
             perfSimMax = 0; perfAssignMax = 0
             snapLock.unlock()
-            Breadcrumbs.log("p105 xmas fps=\(String(format: "%.1f", 1.0 / avg))"
+            let fpNow = Breadcrumbs.footprintMB97()
+            peakFpMB = max(peakFpMB, fpNow)
+            Breadcrumbs.log("p107 xmas fps=\(String(format: "%.1f", 1.0 / avg))"
                 + " avgMs=\(String(format: "%.2f", avg * 1000))"
                 + " encAvg=\(String(format: "%.2f", encAvg)) encMax=\(String(format: "%.2f", perfEncMax))"
+                + " drwMax=\(String(format: "%.2f", perfDrwMax))"
                 + " simMax=\(String(format: "%.2f", sMax)) assignMax=\(String(format: "%.2f", aMax))"
-                + " fp=\(Breadcrumbs.footprintMB97())")
+                + " fp=\(fpNow)")
             fpsAccum = 0; fpsFrames = 0; fpsWindow = 0
             perfEncSum = 0; perfEncMax = 0; perfEncN = 0
+            perfDrwMax = 0
         }
     }
 
@@ -1015,20 +1218,32 @@ extension XmasMetalEngine103 {
             bytes += lw * lh * 8 * 2
         }
         rtBytes = bytes
-        Breadcrumbs.log("p105 xmas rt \(w)x\(h) bytes=\(bytes) MB=\(String(format: "%.1f", Double(bytes) / 1_000_000))")
+        Breadcrumbs.log("p107 xmas rt \(w)x\(h) bytes=\(bytes) MB=\(String(format: "%.1f", Double(bytes) / 1_000_000))")
         return hdrRT != nil && depthRT != nil
     }
 
     func render() {
         guard active, ready, let queue, let baked,
-              pipeEntOpaque != nil, pipeFinal != nil else { return }
+              let pipeEntOpaque, let pipeEntBlend, let pipeFinal else { return }
         let encT0 = CACurrentMediaTime()
         if inflight.wait(timeout: .now()) == .timedOut { return }   // in-flight 闸：忙时跳过
-        guard ensureRTs(), let hdr = hdrRT, let depth = depthRT,
-              let drawable = view.currentDrawable else {
+        guard ensureRTs(), let hdr = hdrRT, let depth = depthRT else {
             inflight.signal()
             return
         }
+        // (107) drawable 获取单独计时：in-flight 帧未呈现完时
+        // drawable 池耗尽会在此处等待，须与编码耗时分开归因
+        // （fps 面包屑 drwMax），不再混进 encMax 无从分辨。
+        let drwT0 = CACurrentMediaTime()
+        guard let drawable = view.currentDrawable else {
+            inflight.signal()
+            return
+        }
+        perfDrwMax = max(perfDrwMax, (CACurrentMediaTime() - drwT0) * 1000)
+        // (107) 实例 scratch 环轮转（与 in-flight=3 对齐）：本帧
+        // 的 sprite/disc 实例数据只写本环槽，杜绝逐帧 makeBuffer。
+        scratchIdx = (scratchIdx + 1) % 3
+        scratchByteOff = 0
         guard let cmd = queue.makeCommandBuffer() else { inflight.signal(); return }
         let sem = inflight
         cmd.addCompletedHandler { _ in sem.signal() }
@@ -1044,7 +1259,7 @@ extension XmasMetalEngine103 {
         if lf.justAssigned, let a = lf.anchor {
             if a.name != lastAnchorName {
                 lastAnchorName = a.name
-                Breadcrumbs.log("p105 xmas anchor=\(a.name) line=\(idx)")
+                Breadcrumbs.log("p107 xmas anchor=\(a.name) line=\(idx)")
             }
         }
         applyCamera(dt: frameDt, lyricFrame: lf)
@@ -1105,7 +1320,7 @@ extension XmasMetalEngine103 {
             enc.setFragmentBytes(&frameU, length: MemoryLayout<XmasFrameU103>.stride, index: 2)
             if let sampler { enc.setFragmentSamplerState(sampler, index: 0) }
             for pass in 0..<2 {
-                enc.setRenderPipelineState(pass == 0 ? pipeEntOpaque! : pipeEntBlend!)
+                enc.setRenderPipelineState(pass == 0 ? pipeEntOpaque : pipeEntBlend)
                 enc.setDepthStencilState(pass == 0 ? depthOn : depthOff)
                 for g in baked.groups where g.indexCount > 0 && (pass == 0) != g.params.blend {
                     var gu = XmasEntGroupU103()
@@ -1186,7 +1401,7 @@ extension XmasMetalEngine103 {
         frp.colorAttachments[0].loadAction = .dontCare
         frp.colorAttachments[0].storeAction = .store
         if let fenc = cmd.makeRenderCommandEncoder(descriptor: frp) {
-            fenc.setRenderPipelineState(pipeFinal!)
+            fenc.setRenderPipelineState(pipeFinal)
             fenc.setFragmentTexture(hdr, index: 0)
             fenc.setFragmentTexture(bloomTex[0][0], index: 1)
             fenc.setFragmentTexture(bloomTex[1][0], index: 2)
@@ -1203,7 +1418,11 @@ extension XmasMetalEngine103 {
             firstFrameLogged = true
             // (105) 首帧构图自证（相机位/场景界/三角面数）。
             logFrameCrumb(baked)
-            Breadcrumbs.log("p105 xmas first frame rt=\(rtBytes) fp=\(Breadcrumbs.footprintMB97())")
+            // (107) 进场总耗时（assemble 登记→首帧提交）：进场
+            // 冻结自证口径，命中缓存时应为毫秒级。
+            let fpNow = Breadcrumbs.footprintMB97()
+            peakFpMB = max(peakFpMB, fpNow)
+            Breadcrumbs.log("p107 xmas enter ms=\(Int((CACurrentMediaTime() - enterT0) * 1000)) rt=\(rtBytes) fp=\(fpNow)")
         }
         let encMs = (CACurrentMediaTime() - encT0) * 1000
         perfEncSum += encMs; perfEncMax = max(perfEncMax, encMs); perfEncN += 1
@@ -1212,13 +1431,28 @@ extension XmasMetalEngine103 {
     /// (105) 构图自证面包屑：相机世界位＋烘焙场景包围盒＋三角面数。
     private func logFrameCrumb(_ baked: XmasBakedScene103) {
         func f(_ v: Float) -> String { String(format: "%.1f", v) }
-        Breadcrumbs.log("p105 xmas frame cam=(\(f(camPos.x)),\(f(camPos.y)),\(f(camPos.z)))"
+        Breadcrumbs.log("p107 xmas frame cam=(\(f(camPos.x)),\(f(camPos.y)),\(f(camPos.z)))"
             + " bounds=(\(f(baked.boundsMin.x)),\(f(baked.boundsMin.y)),\(f(baked.boundsMin.z)))"
             + "-(\(f(baked.boundsMax.x)),\(f(baked.boundsMax.y)),\(f(baked.boundsMax.z)))"
             + " tris=\(baked.triangleCount)")
     }
 
     // MARK: 帧内子绘制
+
+    /// (107) 实例数据 scratch 切片：把本帧一组实例数组 memcpy
+    /// 进当前环槽并返回 (buffer, 字节偏移)；容量不足或环未建
+    /// 时返回 nil，调用方回退旧 makeBuffer 路径（保底不丢绘）。
+    private func scratchSlice<T>(_ arr: [T]) -> (MTLBuffer, Int)? {
+        let bytes = arr.count * MemoryLayout<T>.stride
+        guard bytes > 0, scratch.indices.contains(scratchIdx), let buf = scratch[scratchIdx] else { return nil }
+        let aligned = (scratchByteOff + 15) & ~15
+        guard aligned + bytes <= Self.scratchCap else { return nil }
+        arr.withUnsafeBytes { raw in
+            memcpy(buf.contents() + aligned, raw.baseAddress!, bytes)
+        }
+        scratchByteOff = aligned + bytes
+        return (buf, aligned)
+    }
 
     private func currentEmissiveIntensity(_ p: XmasMatParams103) -> Float {
         var inten = p.emissiveIntensity
@@ -1282,9 +1516,13 @@ extension XmasMetalEngine103 {
             enc.setVertexBytes(&sprU, length: MemoryLayout<XmasSprU103>.stride, index: 1)
             enc.setFragmentTexture(tex, index: 0)
             if let sampler { enc.setFragmentSamplerState(sampler, index: 0) }
-            insts.withUnsafeBytes { raw in
-                enc.setVertexBuffer(device?.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared),
-                                    offset: 0, index: 0)
+            if let (b, off) = scratchSlice(insts) {
+                enc.setVertexBuffer(b, offset: off, index: 0)
+            } else {
+                insts.withUnsafeBytes { raw in
+                    enc.setVertexBuffer(device?.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared),
+                                        offset: 0, index: 0)
+                }
             }
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: insts.count)
         }
@@ -1300,9 +1538,13 @@ extension XmasMetalEngine103 {
             let tex = textures.indices.contains(3) ? textures[3] : nil
             enc.setFragmentTexture(tex, index: 0)
             if let sampler { enc.setFragmentSamplerState(sampler, index: 0) }
-            insts.withUnsafeBytes { raw in
-                enc.setVertexBuffer(device?.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared),
-                                    offset: 0, index: 0)
+            if let (b, off) = scratchSlice(insts) {
+                enc.setVertexBuffer(b, offset: off, index: 0)
+            } else {
+                insts.withUnsafeBytes { raw in
+                    enc.setVertexBuffer(device?.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared),
+                                        offset: 0, index: 0)
+                }
             }
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: insts.count)
         }
@@ -1320,9 +1562,13 @@ extension XmasMetalEngine103 {
         enc.setFragmentTexture(tex, index: 0)
         if let sampler { enc.setFragmentSamplerState(sampler, index: 0) }
         var arr = insts
-        arr.withUnsafeBytes { raw in
-            if let b = device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared) {
-                enc.setVertexBuffer(b, offset: 0, index: 0)
+        if let (b, off) = scratchSlice(arr) {
+            enc.setVertexBuffer(b, offset: off, index: 0)
+        } else {
+            arr.withUnsafeBytes { raw in
+                if let b = device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared) {
+                    enc.setVertexBuffer(b, offset: 0, index: 0)
+                }
             }
         }
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: arr.count)
@@ -1507,6 +1753,56 @@ extension XmasMetalEngine103 {
                     enc.setFragmentBytes(&B, length: MemoryLayout<XmasBloomU103>.stride, index: 0)
                 }
             }
+        }
+    }
+}
+
+// MARK: - (107) 进程级共享缓存
+
+/// 跨引擎实例共享的圣诞资产：GPU 静态（管线/深度/采样器/程序
+/// 贴图/GLB 贴图，Metal 对象同 device 可复用、缓存强引用常驻，
+/// 引擎只借用、teardown 不释放共享物）＋ CPU 烘焙场景与池数据
+/// （种子确定性静态数据；动态借粒状态在各引擎私有的 lyrBuf/
+/// misc2Buf 与雪模拟里，不进缓存）。构建只发生在引擎的静态
+/// 串行 prepQueue 上（跨引擎单飞，不会双份烘焙）；内存警告时
+/// 只丢 CPU 侧（scene/pools/glbMTL）——活引擎持有自己的 struct
+/// shell 与贴图引用不受影响，下一引擎进场时重烘焙补回。
+final class XmasSharedGPU103 {
+    var pipeEntOpaque: MTLRenderPipelineState?
+    var pipeEntBlend: MTLRenderPipelineState?
+    var pipePool: MTLRenderPipelineState?
+    var pipeSnow: MTLRenderPipelineState?
+    var pipeSprAdd: MTLRenderPipelineState?
+    var pipeSprNorm: MTLRenderPipelineState?
+    var pipeDiscShadow: MTLRenderPipelineState?
+    var pipeDiscAdd: MTLRenderPipelineState?
+    var pipeBright: MTLRenderPipelineState?
+    var pipeBlur: MTLRenderPipelineState?
+    var pipeDown: MTLRenderPipelineState?
+    var pipeFinal: MTLRenderPipelineState?
+    var depthOn: MTLDepthStencilState?
+    var depthOff: MTLDepthStencilState?
+    var sampler: MTLSamplerState?
+    var procedural: [MTLTexture?] = []
+    var texWhite: MTLTexture?
+    var scene: XmasBakedScene103?
+    var pools: [XmasPoolData103] = []
+    var glbMTL: [MTLTexture?] = []
+    var lastHit = false
+
+    static var shared: XmasSharedGPU103?
+    private static var purgeRegistered = false
+
+    static func registerPurgeOnce() {
+        guard !purgeRegistered else { return }
+        purgeRegistered = true
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil, queue: .main) { _ in
+            shared?.scene = nil
+            shared?.pools = []
+            shared?.glbMTL = []
+            Breadcrumbs.log("p107 xmas cache purged (memwarn)")
         }
     }
 }
