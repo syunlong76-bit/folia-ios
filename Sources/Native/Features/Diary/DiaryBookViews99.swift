@@ -130,7 +130,13 @@ struct DiaryEditorRequest99: Identifiable {
 struct DiaryBookRootView99: View {
     @ObservedObject var store: DiaryStore99
     let initialSong: DiarySong90?
+    /// (110) 终口径复核⑤：歌曲「＋」通道带来的歌——非
+    /// nil 时进书即翻到今天那页并把该歌贴上（见
+    /// attachPlusSong110）；缝/控制台日记本入口传 nil。
+    var autoAttachSong110: DiarySong90? = nil
     let onClose: () -> Void
+    /// 「＋」自动贴歌只做一次（书根重绘不许重复建页）。
+    @State private var didAttachPlus110 = false
 
     @State private var spreadIndex = 0
     @State private var dragOffset: CGFloat = 0
@@ -170,16 +176,21 @@ struct DiaryBookRootView99: View {
     private enum Unit104: Identifiable {
         case draft
         case entry(DiaryEntry99)
+        /// (110) 终口径复核③：末尾恒置一页空白页——翻到
+        /// 它点按即在该页新建今日条目就地写（Miller
+        /// 14:57：新建不设按钮入口，空白页即入口）。
+        case blank
         var id: String {
             switch self {
             case .draft: return "draft"
             case .entry(let entry): return entry.id
+            case .blank: return "blank110"
             }
         }
     }
 
     /// 书的页单元：草稿页（未确认＋未丢弃＋今日有播放时
-    /// 在首）＋条目页（store.entries 已倒序）。
+    /// 在首）＋条目页（store.entries 已倒序）＋末尾空白页。
     private func units() -> [Unit104] {
         var list: [Unit104] = []
         if !store.todayDraftConfirmed, !draftDismissed104,
@@ -187,6 +198,7 @@ struct DiaryBookRootView99: View {
             list.append(.draft)
         }
         list.append(contentsOf: store.entries.map { Unit104.entry($0) })
+        list.append(.blank)
         return list
     }
 
@@ -307,6 +319,15 @@ struct DiaryBookRootView99: View {
             // #23201d 恒深（不再随系统外观/浅色模式变浅）。
             .background(DiaryPaper99.desk)
             .onAppear { Breadcrumbs.log("p108 diary accent=red panel=dark") }
+            // (110) 终口径复核⑤：「＋」通道——锁已由宿主
+            // DiaryBookViewController99 在进书前走完，本处
+            // 只做落点：翻到今天那页＋该歌贴上＋就地编辑。
+            .onAppear {
+                guard !didAttachPlus110, let song = autoAttachSong110
+                else { return }
+                didAttachPlus110 = true
+                attachPlusSong110(song)
+            }
             .onChange(of: spreadIndex) { _, newValue in
                 // (110) G #8：翻页即退出就地编辑（页内草稿
                 // 在编辑标志落下时已由条目页提交落盘）。
@@ -348,11 +369,15 @@ struct DiaryBookRootView99: View {
     /// （横滑兜底），点任一项即收起，不许一排圆钮常驻
     /// 挤占标题（(108) 头部塌版的根因形态）。
     private var header: some View {
-        VStack(spacing: 8) {
+        // (110) 终口径复核④：头部收紧一档（标题 21→19、
+        // 控制台钮 40→38、上下 padding 收紧），省出的高
+        // 度给书页本体；底线＝标题横排完整、副题一行、
+        // 控制台钮 ≥36pt 可点。
+        VStack(spacing: 6) {
             HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text("音乐日记本")
-                        .font(DiaryPaper99.song(21))
+                        .font(DiaryPaper99.song(19))
                         .fontWeight(.semibold)
                         .foregroundColor(DiaryPaper99.panelText)
                         .fixedSize(horizontal: true, vertical: false)
@@ -385,8 +410,8 @@ struct DiaryBookRootView99: View {
                     Breadcrumbs.log("p110 diary console open=\(next ? 1 : 0)")
                 } label: {
                     Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 40, height: 40)
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 38, height: 38)
                         .background(Circle().fill(DiaryPaper99.panelClose))
                         .foregroundColor(DiaryPaper99.panelText)
                 }
@@ -418,19 +443,9 @@ struct DiaryBookRootView99: View {
                             consoleOpen110 = false
                             panel104 = .trash
                         }
-                        if editingEntryId110 == nil {
-                            Button {
-                                consoleOpen110 = false
-                                createEntry110()
-                            } label: {
-                                Label("记一笔", systemImage: "pencil")
-                                    .font(DiaryPaper99.song(13))
-                                    .fontWeight(.semibold)
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 14).padding(.vertical, 7)
-                                    .background(Capsule().fill(DiaryPaper99.accent))
-                            }
-                        }
+                        // (110) 终口径复核③（Miller 14:57）：
+                        // 「记一笔」按钮删除——新建日记不设
+                        // 按钮入口，翻到末尾空白页点按即写。
                         headerPill110(icon: "xmark", label: "关闭") {
                             onClose()
                         }
@@ -441,7 +456,8 @@ struct DiaryBookRootView99: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
+        .padding(.top, 6)
+        .padding(.bottom, 2)
     }
 
     private func headerPill110(icon: String, label: String,
@@ -457,12 +473,16 @@ struct DiaryBookRootView99: View {
         }
     }
 
-    /// (110) G #7/#19：记一笔——以初始歌曲建条目（歌词
-    /// 行取歌词仓缓存中当前播放位置的一行，无缓存则
-    /// nil 不造假），翻到该页并进入就地编辑。
-    private func createEntry110() {
+    /// (110) 终口径复核③/⑤共用建条目：以指定歌曲建今日
+    /// 条目（歌词行取歌词仓缓存中当前播放位置的一行，
+    /// 无缓存则 nil 不造假），翻到该页并进入就地编辑。
+    /// 入口只剩两条：末尾空白页点按（歌为 nil 或初始歌）
+    /// 与歌曲「＋」通道（歌为被点歌曲）——「记一笔」按
+    /// 钮入口已按 Miller 14:57 终口径删除。
+    @discardableResult
+    private func createEntry110(song: DiarySong90?) -> DiaryEntry99 {
         var lyric: String?
-        if let song = initialSong,
+        if let song,
            let cached = LyricRepository.shared.cachedEntry(for: song.id),
            !cached.lines.isEmpty {
             let now = PlaybackEngine.shared.currentTime
@@ -471,11 +491,35 @@ struct DiaryBookRootView99: View {
         }
         let entry = store.addEntry(
             text: store.editorAutosave, mood: nil, stickerNames: [],
-            song: initialSong, lyric: lyric)
+            song: song, lyric: lyric)
         store.setEditorAutosave("")
         focusEntry110(entry)
         editingEntryId110 = entry.id
         Breadcrumbs.log("p110 diary create id=\(entry.id) lyric=\(lyric != nil ? 1 : 0)")
+        return entry
+    }
+
+    /// (110) 终口径复核③：空白页点按＝在该页直接新建
+    /// 今日条目并就地编辑（不设任何按钮入口）。
+    private func startBlankEntry110() {
+        let entry = createEntry110(song: initialSong)
+        Breadcrumbs.log("p110 diary blankpage edit id=\(entry.id)")
+    }
+
+    /// (110) 终口径复核⑤：「＋」通道落点——解锁进书后
+    /// 自动处理被贴歌曲：今日已有该歌的页则翻到该页，
+    /// 否则新建今日页、歌曲以歌曲卡形态贴上，就地可写。
+    private func attachPlusSong110(_ song: DiarySong90) {
+        let today = DiaryStore99.dateKey(for: Date())
+        if let existing = store.entries.first(where: {
+            $0.dateKey == today && $0.songId == song.id
+        }) {
+            focusEntry110(existing)
+            editingEntryId110 = existing.id
+        } else {
+            createEntry110(song: song)
+        }
+        Breadcrumbs.log("p110 diary plus entry song=\(song.id)")
     }
 
     private func focusEntry110(_ entry: DiaryEntry99) {
@@ -518,23 +562,14 @@ struct DiaryBookRootView99: View {
     }
 
     private func footer(spreads: [[Int]], units: [Unit104]) -> some View {
+        // (110) 终口径复核③（Miller 14:57）：底部点击翻
+        // 页按钮（上一页/下一页 chevron）删除——已有手
+        // 动拖动翻页，页脚只留页码。
         HStack {
-            Button {
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
-                    spreadIndex = max(spreadIndex - 1, 0)
-                }
-            } label: { Image(systemName: "chevron.left") }
-            .disabled(spreadIndex == 0)
             Spacer()
             Text(footerText104(spreads: spreads, units: units))
                 .font(DiaryPaper99.song(13)).foregroundColor(DiaryPaper99.panelDim)
             Spacer()
-            Button {
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
-                    spreadIndex = min(spreadIndex + 1, spreads.count - 1)
-                }
-            } label: { Image(systemName: "chevron.right") }
-            .disabled(spreadIndex >= spreads.count - 1)
         }
         .foregroundColor(DiaryPaper99.panelText)
         .padding(.horizontal, 22)
@@ -682,7 +717,55 @@ struct DiaryBookRootView99: View {
                               onPrint: { shareEntry = entry },
                               onTrash: { store.trashEntry(id: entry.id) },
                               onSignature: { showSignaturePad101 = true })
+        case .blank:
+            blankPage110
         }
+    }
+
+    /// (110) 终口径复核③：空白页——今日日期行＋整页格
+    /// 线（与条目页同纸面语法），整页可点，点按即新建
+    /// 今日条目并就地进入编辑（落痕 blankpage edit）。
+    private var blankPage110: some View {
+        ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .center) {
+                    Text(blankPrettyDate110)
+                        .font(DiaryPaper99.song(15))
+                        .fontWeight(.semibold)
+                        .foregroundColor(DiaryPaper99.ink)
+                    Text(blankWeekday110)
+                        .font(DiaryPaper99.song(13))
+                        .foregroundColor(DiaryPaper99.dim)
+                    Spacer()
+                    Text(DiaryStore99.dateKey(for: Date()))
+                        .font(DiaryPaper99.song(12))
+                        .foregroundColor(DiaryPaper99.dim)
+                }
+                .frame(height: 32)
+                DiaryRuledLines104()
+                    .padding(.top, 32)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 32)
+            .padding(.bottom, 20)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture { startBlankEntry110() }
+    }
+
+    private var blankPrettyDate110: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "yyyy年M月d日"
+        return f.string(from: Date())
+    }
+
+    private var blankWeekday110: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "EEEE"
+        return f.string(from: Date())
     }
 
     private var emptyPage104: some View {
@@ -690,7 +773,7 @@ struct DiaryBookRootView99: View {
             Text("还没有日记")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(DiaryPaper99.ink)
-            Text("听几首歌生成今日草稿，或点右上角「记一笔」。")
+            Text("听几首歌生成今日草稿，或翻到最后的空白页点按书写。")
                 .font(.system(size: 12.5))
                 .foregroundColor(DiaryPaper99.dim)
         }
@@ -1174,6 +1257,17 @@ struct DiaryEntryPage104: View {
                 Breadcrumbs.log("p110 diary page contenth=\(Int(h)) id=\(entry.id)")
             }
         }
+        // (110) 终口径复核①落痕：首枚贴纸的书页落点
+        // （与打印面 side=print 对照，同一 point() 换算）。
+        .onAppear {
+            if let p = entry.placements.first {
+                let pt = DiaryPlacementCanvas99.point(fx: p.fx, fy: p.fy)
+                Breadcrumbs.log("p110 diary printcoord side=book name=\(p.name) x=\(Int(pt.x)) y=\(Int(pt.y))")
+            } else if let ph = entry.photos.first {
+                let pt = DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy)
+                Breadcrumbs.log("p110 diary printcoord side=book photo=\(ph.id) x=\(Int(pt.x)) y=\(Int(pt.y))")
+            }
+        }
     }
 
     /// 正文区最小高：页高减去本页固定件（日期/标题/歌曲
@@ -1197,7 +1291,9 @@ struct DiaryEntryPage104: View {
             lines += max(1, Int(ceil(Double(para.count)
                                      / Double(charsPerLine))))
         }
-        return CGFloat(max(1, lines)) * Self.grid + 16
+        // (110) 终口径复核②：编辑器已关自带滚动（整页
+        // 单滚），估高须留一格余量防末行被框高裁掉。
+        return CGFloat(max(1, lines)) * Self.grid + 16 + Self.grid
     }
 
     /// (110) 追加：长纸本体——页面不再写死一屏：内容实测
@@ -1288,6 +1384,12 @@ struct DiaryEntryPage104: View {
                             .foregroundColor(DiaryPaper99.ink)
                             .lineSpacing(bodyLineSpacing110)
                             .scrollContentBackground(.hidden)
+                            // (110) 终口径复核②：正文不许在
+                            // 内嵌框里独滚——关掉 TextEditor
+                            // 自带滚动，高度随内容生长、由外
+                            // 层整页 ScrollView 带着整张纸滚
+                            // （日期/歌曲卡/贴纸同纸同滚）。
+                            .scrollDisabled(true)
                             .focused($focus110, equals: .body)
                             .padding(.top, bodySpec110.dy - 2)
                             .padding(.horizontal, -5)
@@ -1302,6 +1404,11 @@ struct DiaryEntryPage104: View {
                             .foregroundColor(DiaryPaper99.ink)
                             .lineSpacing(bodyLineSpacing110)
                             .padding(.top, bodySpec110.dy - 2)
+                            // (110) 终口径复核②：读态正文与
+                            // 格线同宽全幅、左缘与格线起笔对
+                            // 齐（无内框缩进错位）。
+                            .frame(maxWidth: .infinity,
+                                   alignment: .leading)
                     }
                 }
                 .padding(.top, Self.grid)
@@ -2032,7 +2139,7 @@ struct DiarySongsPage99: View {
             VStack(alignment: .leading, spacing: 0) {
                 let groups = store.entriesBySong()
                 if groups.isEmpty {
-                    Text("还没有挂着歌的日记。记一笔时会自动带上正在播放的歌。")
+                    Text("还没有挂着歌的日记。点歌曲上的「＋」即可把歌贴进今天的日记页。")
                         .font(DiaryPaper99.kai(16))
                         .foregroundColor(DiaryPaper99.panelDim)
                         .multilineTextAlignment(.center)
@@ -2888,6 +2995,18 @@ struct DiaryShareCard99: View {
             .frame(width: cardWidth)
             .frame(minHeight: fieldH + 210, alignment: .topLeading)
             .background(DiaryPaper99.paper)
+            // (110) 终口径复核①落痕：首枚贴纸的打印落点
+            // （与书页 side=book 对照——同一 point() 换算、
+            // 同原点同分母，两面数值必须逐 pt 相同）。
+            .onAppear {
+                if let p = entry.placements.first {
+                    let pt = DiaryPlacementCanvas99.point(fx: p.fx, fy: p.fy)
+                    Breadcrumbs.log("p110 diary printcoord side=print name=\(p.name) x=\(Int(pt.x)) y=\(Int(pt.y))")
+                } else if let ph = entry.photos.first {
+                    let pt = DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy)
+                    Breadcrumbs.log("p110 diary printcoord side=print photo=\(ph.id) x=\(Int(pt.x)) y=\(Int(pt.y))")
+                }
+            }
     }
 
     /// 签名落款（双通道，显形进度由打印状态机驱动）：
@@ -3445,16 +3564,27 @@ struct DiaryPlacementCanvas99: View {
     @State private var photoDragStart109: (id: String, fx: Double, fy: Double)?
     @State private var scaleStart110: (key: String, scale: Double)?
 
-    /// (110) G #9：场高契约——fy 的分母恒为「页宽 ×
-    /// 576/354」（样板 STICKER_FIELD_H=576 @ 场宽 354），
-    /// 原点为页面顶边；编辑/书页/打印/访客四面同一换算。
+    /// (110) G #9＋终口径复核①：场坐标契约——fx/fy 的
+    /// 分母恒为样板基准场 354×576（STICKER_FIELD_W/H），
+    /// 原点为页面左上顶边，**不随宿主面宽缩放**。旧式
+    /// 「页宽×576/354」在书页（≈366 宽）与打印卡（330
+    /// 宽）算出不同场高、且正文版式是绝对 pt 而非等比
+    /// 缩放，同一 fy 在两面落点差 ≈8%——Miller 14:56
+    /// 点名的打印贴纸移位即此。现书页/打印/访客共用
+    /// 同一 `point(fx:fy:)` 绝对换算，落点逐 pt 一致。
+    static let fieldRefWidth: CGFloat = 354
+    static let fieldRefHeight: CGFloat = 576
     static func fieldHeight(forWidth w: CGFloat) -> CGFloat {
-        w * 576 / 354
+        fieldRefHeight
+    }
+    /// 唯一坐标换算（渲染与打印对照落痕共用此函数）。
+    static func point(fx: Double, fy: Double) -> CGPoint {
+        CGPoint(x: fx * Double(fieldRefWidth),
+                y: fy * Double(fieldRefHeight))
     }
 
     var body: some View {
         GeometryReader { geo in
-            let fieldH = Self.fieldHeight(forWidth: geo.size.width)
             ZStack {
                 ForEach(placements) { placement in
                     if let sticker = DiarySticker99.named(placement.name) {
@@ -3508,8 +3638,8 @@ struct DiaryPlacementCanvas99: View {
                                     .offset(x: 13, y: 13)
                                 }
                             }
-                            .position(x: placement.fx * geo.size.width,
-                                      y: placement.fy * Double(fieldH))
+                            .position(Self.point(fx: placement.fx,
+                                                 fy: placement.fy))
                             .onTapGesture {
                                 if editable { onSelect?(placement.name) }
                             }
@@ -3561,8 +3691,8 @@ struct DiaryPlacementCanvas99: View {
                                 .offset(x: 13, y: 13)
                             }
                         }
-                        .position(x: photo.fx * geo.size.width,
-                                  y: photo.fy * Double(fieldH))
+                        .position(Self.point(fx: photo.fx,
+                                             fy: photo.fy))
                         .onTapGesture {
                             if photoHitMode == .editable {
                                 onPhotoSelect?(photo.id)
@@ -3626,7 +3756,8 @@ struct DiaryPlacementCanvas99: View {
     /// (110) G #14：fy 分母改场高契约、钳制改样板 [4,96]%。
     private func photoDragGesture109(for photo: DiaryPhotoPlacement109,
                                      in size: CGSize) -> some Gesture {
-        let fieldH = Self.fieldHeight(forWidth: size.width)
+        // (110) 终口径复核①：拖动换算与渲染同一契约——
+        // 分母恒基准场 354×576，不随宿主面宽变。
         return DragGesture(minimumDistance: 2)
             .onChanged { value in
                 if photoDragStart109?.id != photo.id {
@@ -3635,9 +3766,9 @@ struct DiaryPlacementCanvas99: View {
                 }
                 guard let start = photoDragStart109 else { return }
                 let fx = min(0.96, max(0.04,
-                    start.fx + Double(value.translation.width / max(size.width, 1))))
+                    start.fx + Double(value.translation.width / Self.fieldRefWidth)))
                 let fy = min(0.96, max(0.04,
-                    start.fy + Double(value.translation.height / max(fieldH, 1))))
+                    start.fy + Double(value.translation.height / Self.fieldRefHeight)))
                 onPhotoMove?(photo.id, fx, fy)
             }
             .onEnded { _ in photoDragStart109 = nil }
@@ -3645,7 +3776,8 @@ struct DiaryPlacementCanvas99: View {
 
     private func dragGesture(for placement: DiaryStickerPlacement99,
                              in size: CGSize) -> some Gesture {
-        let fieldH = Self.fieldHeight(forWidth: size.width)
+        // (110) 终口径复核①：同 photoDragGesture109——
+        // 基准场分母，与渲染/打印同一换算。
         return DragGesture(minimumDistance: 2)
             .onChanged { value in
                 if dragStart101?.name != placement.name {
@@ -3654,9 +3786,9 @@ struct DiaryPlacementCanvas99: View {
                 }
                 guard let start = dragStart101 else { return }
                 let fx = min(0.96, max(0.04,
-                    start.fx + Double(value.translation.width / max(size.width, 1))))
+                    start.fx + Double(value.translation.width / Self.fieldRefWidth)))
                 let fy = min(0.96, max(0.04,
-                    start.fy + Double(value.translation.height / max(fieldH, 1))))
+                    start.fy + Double(value.translation.height / Self.fieldRefHeight)))
                 onMove?(placement.name, fx, fy)
             }
             .onEnded { _ in dragStart101 = nil }

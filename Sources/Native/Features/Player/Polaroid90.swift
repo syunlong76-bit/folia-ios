@@ -470,8 +470,18 @@ final class PolaroidCard90: UIControl {
 
     @objc private func addTapped() {
         guard let track else { return }
-        DiaryStore90.toggle(DiarySong90(track: track))
-        refreshAddState()
+        // (110) 终口径复核⑤（Miller 14:58）：歌曲卡上的
+        // 「＋」＝日记通道——经既有 onBook 回调打开日记
+        // 本（宿主 DiaryBookViewController99 先走隐私锁，
+        // 解锁后翻到今天页、该歌以歌曲卡贴上就地可写），
+        // 不再是旧 DiaryStore90 的贴入 toggle。onBook 未
+        // 接线的宿主才回退旧 toggle 保底。
+        if onBook != nil {
+            onBook?(track)
+        } else {
+            DiaryStore90.toggle(DiarySong90(track: track))
+            refreshAddState()
+        }
     }
 
     @objc private func bookTapped() {

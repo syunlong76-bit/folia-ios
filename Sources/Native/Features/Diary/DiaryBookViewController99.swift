@@ -75,6 +75,11 @@ final class DiaryBookViewController99: UIViewController {
         let root = DiaryBookRootView99(
             store: DiaryStore99.shared,
             initialSong: taggedSong ?? QueueManager.shared.currentTrack.map { DiarySong90(track: $0) },
+            // (110) 终口径复核⑤：「＋」通道只认显式
+            // tagged 的歌（锁在本壳 showLock→enterBook
+            // 通路上先行，解锁后书根自动翻到今天页贴歌）；
+            // 缝入口 tagged=nil 不自动建页。
+            autoAttachSong110: taggedSong,
             onClose: { [weak self] in self?.dismiss(animated: true) })
         let host = UIHostingController(rootView: root)
         host.view.backgroundColor = .clear
