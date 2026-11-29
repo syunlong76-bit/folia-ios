@@ -29,7 +29,7 @@ struct SearchCollection: Identifiable {
 /// 平台胶囊排（选中奶油填充）、文字页签 + 金色短下划线、结果为
 /// 2–4 列错落拍立得卡（奶油白边卡面 + 封面 + 题注区歌名/歌手、
 /// 轻微不规则倾斜、第二列下沉）。功能通路与旧排版完全一致：
-/// 三平台勾选、单曲/专辑/歌单三页签、请求与数据流、点卡播放/
+/// 三平台单选（(107) 第 5 项）、单曲/专辑/歌单三页签、请求与数据流、点卡播放/
 /// 开集合均不变（锚点见各段注释）。专辑 / 歌单走代理 /search
 /// 的 type=10 / 1000（实测支持，见交付报告）。
 /// 点单曲行 = 以当前结果整列为队列播放该曲：默认实现直接调 QueueManager（沿现有
@@ -105,12 +105,35 @@ struct SearchWorkspaceView: View {
     /// 「收藏到歌单」弹层的目标歌曲（(55) 工作流 F）：加号点按
     /// 置入后由 sheet 呈 AddToPlaylistViewController。
     @State private var addTarget: SongItem?
-    /// (62) §3 来源范围：网易云恒开，QQ/酷狗为多选开关
-    /// （SettingsStore62D 两键持久化）。
-    @State private var qqEnabled62 = SettingsStore.searchProviderQQEnabled62
-    @State private var kugouEnabled62 = SettingsStore.searchProviderKugouEnabled62
-    /// (62) 各来源聚合注记（失败诚实空态的说明行）。
-    @State private var providerNotes62: [String] = []
+    /// (107) 第 5 项：平台单选——胶囊只显当前平台名＋下拉
+    /// 箭头，菜单三平台单选、选中即切换并重搜。（62）的
+    /// 网易云恒开＋QQ/酷狗多选聚合模型就此退役：聚合注记
+    /// 行（曾露「后端未通」等内部文案）一并删除，无结果
+    /// 平台静默（(107) 第 4 项④）。选择以 UserDefaults
+    /// 持久化（folia.search.provider107），缺省网易云。
+    private enum Provider107: Int, CaseIterable {
+        case netease, qq, kugou
+
+        var label: String {
+            switch self {
+            case .netease: return "网易云"
+            case .qq: return "QQ音乐"
+            case .kugou: return "酷狗"
+            }
+        }
+
+        var source: AudioSourceType {
+            switch self {
+            case .netease: return .netease
+            case .qq: return .qq
+            case .kugou: return .kugou
+            }
+        }
+    }
+
+    @State private var provider107: Provider107 =
+        Provider107(rawValue: UserDefaults.standard
+            .integer(forKey: "folia.search.provider107")) ?? .netease
     /// (62) §7 批量收进：多选态与已选集（行长按进入）。
     @State private var selecting62 = false
     @State private var selectedIds62: Set<String> = []
@@ -127,7 +150,7 @@ struct SearchWorkspaceView: View {
     // 设计 A 色令牌：paper = 暖黑底 #171310、cardCream = 拍立得
     // 卡面奶油白 #F6F0E1、cardInk / cardSub = 卡面题注深字 / 灰褐
     // 副字、gold = 页签下划线与封面角标的金 #D9A441；ink 仍走
-    // FoliaTheme.primary（深底文字）、accent 归金（加载形/空态斜杠）。
+    // FoliaTheme.primary（深底文字）、accent 归金（加载形/页签下划线）。
     /// (101) 第 2 项：页面 chrome 文字色随主台主题深浅翻
     /// 转——浅底主题（花海/雪景）用卡面深字，深底（星空/
     /// 海浪/无主题）用浅字。拍立得卡面自带奶油底深字，
@@ -198,7 +221,17 @@ struct SearchWorkspaceView: View {
                     .padding(.top, isLandscape99 ? 8 : 16)
 
                 GeometryReader { geo in
-                    resultsArea(columnCount: columnCount(for: geo.size.width))
+                    let cols = columnCount(for: geo.size.width)
+                    resultsArea(columnCount: cols,
+                                columnWidth: columnWidth(for: geo.size.width,
+                                                         count: cols))
+                        // (107) 第 4 项①自证：容器宽/列数/列宽
+                        // 同行落盘，下轮日志免像素量测判列宽账。
+                        .task(id: geo.size.width) {
+                            Breadcrumbs.log("p107 search grid"
+                                + " w=\(Int(geo.size.width)) cols=\(cols)"
+                                + " colw=\(String(format: "%.1f", columnWidth(for: geo.size.width, count: cols)))")
+                        }
                 }
                 .padding(.horizontal, 20)
                 // (99) 第 5 项：横屏结果区顶部间距 14→8。
@@ -273,55 +306,36 @@ struct SearchWorkspaceView: View {
         }
     }
 
-    /// (99) 第 5 项：平台切换收进搜索框旁的紧凑菜单（原整行
-    /// 胶囊排撤除）。网易云恒开（菜单内禁用勾选项）；QQ/酷狗
-    /// 仍是多选开关——切换 + SettingsStore 持久化 + 已搜重搜
-    /// 的通路与 (62) 胶囊完全一致，只换落点。
-    private func toggleQQ99() {
-        qqEnabled62.toggle()
-        SettingsStore.searchProviderQQEnabled62 = qqEnabled62
-        Breadcrumbs.log("p99 search prov qq=\(qqEnabled62 ? 1 : 0)")
+    /// (107) 第 5 项：平台单选切换——置当前平台、持久化、
+    /// 已搜即以新平台重搜（通路与 (62)/(99) 的切换后重搜
+    /// 一致，只换选择模型为单选）。
+    private func selectProvider107(_ provider: Provider107) {
+        guard provider != provider107 else { return }
+        provider107 = provider
+        UserDefaults.standard.set(provider.rawValue,
+                                  forKey: "folia.search.provider107")
+        Breadcrumbs.log("p107 search prov=\(provider.label)")
         if !submittedQuery.isEmpty { submitSearch() }
     }
 
-    private func toggleKugou99() {
-        kugouEnabled62.toggle()
-        SettingsStore.searchProviderKugouEnabled62 = kugouEnabled62
-        Breadcrumbs.log("p99 search prov kg=\(kugouEnabled62 ? 1 : 0)")
-        if !submittedQuery.isEmpty { submitSearch() }
-    }
-
-    /// 菜单钮标题：当前启用平台短名（网易云恒在）。
-    private var providerSummary99: String {
-        var parts = ["网易云"]
-        if qqEnabled62 { parts.append("QQ") }
-        if kugouEnabled62 { parts.append("酷狗") }
-        return parts.joined(separator: "·")
-    }
-
-    private var providerMenu99: some View {
+    /// (107) 第 5 项：平台胶囊——只显当前平台名＋下拉箭头，
+    /// 与搜索框同款胶囊形（Capsule＋同高 40＋同材质
+    /// field101）；点开菜单列三平台单选（勾选＝当前），
+    /// 选中即切换、菜单收起、胶囊文字随当前平台更新。
+    private var providerMenu107: some View {
         Menu {
-            Button {} label: {
-                Label("网易云", systemImage: "checkmark")
-            }
-            .disabled(true)
-            Button { toggleQQ99() } label: {
-                if qqEnabled62 {
-                    Label("QQ音乐", systemImage: "checkmark")
-                } else {
-                    Text("QQ音乐")
-                }
-            }
-            Button { toggleKugou99() } label: {
-                if kugouEnabled62 {
-                    Label("酷狗", systemImage: "checkmark")
-                } else {
-                    Text("酷狗")
+            ForEach(Provider107.allCases, id: \.self) { provider in
+                Button { selectProvider107(provider) } label: {
+                    if provider == provider107 {
+                        Label(provider.label, systemImage: "checkmark")
+                    } else {
+                        Text(provider.label)
+                    }
                 }
             }
         } label: {
             HStack(spacing: 4) {
-                Text(providerSummary99)
+                Text(provider107.label)
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -330,11 +344,10 @@ struct SearchWorkspaceView: View {
             }
             .foregroundColor(ink)
             .padding(.horizontal, 10)
-            // (101) 第 2 项：平台小胶囊与搜索框同高 40。
             .frame(height: 40)
-            .background(RoundedRectangle(cornerRadius: 20).fill(field101))
+            .background(Capsule().fill(field101))
         }
-        .accessibilityLabel("搜索平台：\(providerSummary99)")
+        .accessibilityLabel("搜索平台：\(provider107.label)")
     }
 
     // MARK: - 头部（(101) 定版一行：搜索框 40 + 页签并排 + 平台胶囊）
@@ -343,7 +356,8 @@ struct SearchWorkspaceView: View {
         // (101) 第 2 项：定版头部一行——小搜索框 40pt＋单曲/
         // 专辑/歌单页签并排＋平台小胶囊；面包屑行与圆形 ✕ 撤
         // 除（关闭走右滑退出，宿主 onClose 通路不变），无平
-        // 台图标行。注记行与状态行保留（信息行、非图标行）。
+        // 台图标行。状态行保留（信息行、非图标行）；(62) 注
+        // 记行已于 (107) 第 4 项④整行删除（曾露内部文案）。
         VStack(alignment: .leading, spacing: 10) {
             // (104) 搜索线③：顶部一行挤兑修复——旧法页签文字
             // 无单行/定宽约束，被弹性搜索框压成「单/曲」两行、
@@ -366,7 +380,9 @@ struct SearchWorkspaceView: View {
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity)
                 .frame(height: 40)
-                .background(RoundedRectangle(cornerRadius: 12).fill(field101))
+                // (107) 第 5 项：搜索框改与平台胶囊同款胶囊
+                // 形（Capsule 全圆角＋同高 40＋同材质）。
+                .background(Capsule().fill(field101))
 
                 // 页签并排同行：文字签 + 选中金色短下划线，
                 // 切换 kind + 已搜重搜的通路不变。
@@ -392,17 +408,16 @@ struct SearchWorkspaceView: View {
                     }
                 }
 
-                providerMenu99
+                providerMenu107
             }
-            if !providerNotes62.isEmpty {
-                Text(providerNotes62.joined(separator: "；"))
-                    .font(.system(size: 11))
-                    .foregroundColor(sub101)
-            }
+            // (107) 第 4 项④：(62) 聚合注记行整行删除——曾露
+            // 「后端未通」类内部状态文案；
+            // 单选模型下无结果平台静默，只剩下方状态行的
+            // 来源名＋计数。
 
             // 状态行（11px 等宽：来源名 + 结果数 + 发丝线延伸，信息保留）。
             HStack(spacing: 12) {
-                Text("网易云")
+                Text(provider107.label)
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .tracking(11 * 0.1)
                 if hasSearched, !isSearching, totalCount > 0 {
@@ -426,6 +441,22 @@ struct SearchWorkspaceView: View {
         return 2
     }
 
+    /// 列间距（列阵 HStack 与列宽公式共用单源）。
+    private let columnSpacing107: CGFloat = 14
+
+    /// (107) 第 4 项①：列宽显式均分——（容器宽 − 列间距
+    /// 总和）/ 列数。旧制列 VStack 只写 frame(maxWidth:
+    /// .infinity)，实际宽由卡内容最小宽顶出：题注动作行
+    /// 最小宽（时长 46＋三钮 44×3＋间距 ≈184）＋卡边距 20
+    /// ≈ 204pt，两列合计 ≈422pt 远超竖屏可用 353pt，
+    /// HStack 按内容宽布局、右列被屏幕右缘切掉（(106)
+    /// 真机图实证卡宽 ≈205pt）。改列宽公式收进安全宽度
+    /// 后两列完整显示；题注行最小宽同步收进列内预算
+    /// （见 songCard 题注段 (107) 注）。
+    private func columnWidth(for width: CGFloat, count: Int) -> CGFloat {
+        (width - columnSpacing107 * CGFloat(count - 1)) / CGFloat(count)
+    }
+
     /// 拍立得卡的不规则倾斜角（按结果序循环取，-1.8°…+1.5°，设计 A 口径）。
     private func cardTilt(_ index: Int) -> Double {
         let tilts: [Double] = [-1.4, 0.9, -0.7, 1.2, -1.0, 0.6, -1.8, 1.5]
@@ -433,7 +464,7 @@ struct SearchWorkspaceView: View {
     }
 
     @ViewBuilder
-    private func resultsArea(columnCount: Int) -> some View {
+    private func resultsArea(columnCount: Int, columnWidth: CGFloat) -> some View {
         if isSearching {
             // 搜索中：加载动画整体替换列表（分支优先级与旧版一致；
             // 加载更多不置 isSearching，不受影响）。
@@ -448,9 +479,9 @@ struct SearchWorkspaceView: View {
             ScrollView {
                 VStack(spacing: 10) {
                     if kind == .song {
-                        songColumns(columnCount)
+                        songColumns(columnCount, columnWidth: columnWidth)
                     } else {
-                        collectionColumns(columnCount)
+                        collectionColumns(columnCount, columnWidth: columnWidth)
                     }
 
                     if canLoadMore {
@@ -468,15 +499,17 @@ struct SearchWorkspaceView: View {
     /// (99) 第 5 项：列内由 LazyVStack 改普通 VStack——懒栈对
     /// 卡高动态变化（单击展开详情）不重排，展开卡会压住邻卡；
     /// 普通栈里展开内容进正常布局流、把后续卡推开让位。
-    private func songColumns(_ columnCount: Int) -> some View {
-        HStack(alignment: .top, spacing: 14) {
+    private func songColumns(_ columnCount: Int, columnWidth: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: columnSpacing107) {
             ForEach(0..<columnCount, id: \.self) { column in
                 VStack(spacing: 18) {
                     ForEach(songs.indices.filter { $0 % columnCount == column }, id: \.self) { index in
                         songCard(index: index, item: songs[index])
                     }
                 }
-                .frame(maxWidth: .infinity)
+                // (107) 第 4 项①：列宽显式钉死公式值，不再
+                // 由卡内容最小宽顶出（见 columnWidth 注）。
+                .frame(width: columnWidth)
                 .padding(.top, column == 1 ? 30 : (column == 2 ? 12 : 0))
             }
         }
@@ -484,15 +517,15 @@ struct SearchWorkspaceView: View {
 
     /// 集合卡列阵：与单曲同列阵口径（(99) 同步改普通 VStack，
     /// 布局流口径与单曲列一致）。
-    private func collectionColumns(_ columnCount: Int) -> some View {
-        HStack(alignment: .top, spacing: 14) {
+    private func collectionColumns(_ columnCount: Int, columnWidth: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: columnSpacing107) {
             ForEach(0..<columnCount, id: \.self) { column in
                 VStack(spacing: 18) {
                     ForEach(collections.indices.filter { $0 % columnCount == column }, id: \.self) { index in
                         collectionCard(index: index, item: collections[index])
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(width: columnWidth)
                 .padding(.top, column == 1 ? 30 : (column == 2 ? 12 : 0))
             }
         }
@@ -531,8 +564,9 @@ struct SearchWorkspaceView: View {
         .padding(.vertical, 20)
     }
 
-    /// 空 / 错误态：88px 空心圆（2px ink 边、opacity 0.4）+ 强调色斜杠（124×6、-32°）。
-    /// sticker 为真时（3.7 (24) 新增，搜索无结果专用）在圆圈上方
+    /// 空 / 错误态：中央标记为 App 6 号图标（(107) 换，88pt，
+    /// 见 SearchEmptyAppIcon107）。
+    /// sticker 为真时（3.7 (24) 新增，搜索无结果专用）在标记上方
     /// 出 cat-02（举手无果）90pt，播一次停末帧；错误态不传。
     private func voidState(text: String, showRetry: Bool, sticker: Bool = false) -> some View {
         VStack(spacing: 24) {
@@ -540,12 +574,14 @@ struct SearchWorkspaceView: View {
                 StickerViewRepresentable(asset: "cat-02", mode: .once(holdLast: true))
                     .frame(width: 90, height: 90)
             }
-            // (104) 搜索追加项：空态中央标记换自家图形——
-            // 单音符（6 号/A4 单音符字形语言、细线描边）＋一
-            // 条对角斜杠；旧灰圆圈＋金条的「禁止风」图形撤除。
-            // 音符描边走 ink（随主题深浅翻转），斜杠走主题金
-            // （与页签下划线同族）；尺寸与旧标记相当（88）。
-            SearchEmptyMark104(ink: ink, slash: accent)
+            // (107) 第 4 项③：空态中央标记换 App 定版 6 号
+            // 图标本体语言——深靛蓝→紫渐变圆角方＋白色单
+            // 音符字形（与 AppIcon-1024 同规格程序绘制：
+            // appiconset 编译后不能以 UIImage(named:) 可靠
+            // 取图、且原图带黑角，故按同色值/同字形比例绘
+            // 制，见 SearchEmptyAppIcon107）；(104) 的自创
+            // 「音符＋斜杠」标记撤除。尺寸沿用 (104) 的 88。
+            SearchEmptyAppIcon107()
                 .frame(width: 88, height: 88)
             Text(text)
                 .font(.system(size: 14, weight: .semibold))
@@ -635,7 +671,8 @@ struct SearchWorkspaceView: View {
 
             // 题注区：歌名（衬线粗 15）/ 歌手·专辑（灰褐 12）/
             // 时长 + 动作排（旧行尾三钮通路原样保留；(96) D：
-            // 命中框由 30 扩到 44，视觉字形仍 14 不变）。
+            // 命中框由 30 扩到 44，视觉字形仍 14 不变；
+            // (107) 第 4 项①命中框宽改 36，账见下方动作行注）。
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
                     .font(.system(size: 15, weight: .bold, design: .serif))
@@ -645,12 +682,20 @@ struct SearchWorkspaceView: View {
                     .font(.system(size: 12))
                     .foregroundColor(cardSub)
                     .lineLimit(1)
-                HStack(spacing: 2) {
+                // (107) 第 4 项①：题注行最小宽收进列内预算——
+                // 竖屏列宽 169.5、卡内可用 149.5；旧账时长 46
+                // ＋三钮 44×3＋间距 ≈184 顶爆列宽即右列切边
+                // 的成因。改：行间距 0（钮间视觉间隙由 36 宽
+                // 框自带）、时长定宽 34（11pt 等宽数字 5 字
+                // ≈33pt 仍单行，(98) 单行定宽口径不变）、三
+                // 钮命中框宽 44→36（高 44 不变、字形 14 不
+                // 变）：最小行宽 34＋108＝142 ≤ 149.5。
+                HStack(spacing: 0) {
                     Text(searchFormatDuration(track.duration))
                         .font(.system(size: 11).monospacedDigit())
                         .foregroundColor(cardSub)
                         .lineLimit(1)
-                        .frame(width: 46, alignment: .leading)   // (98) 第 7 条：时长单行定宽，不许被动作钮挤成竖排
+                        .frame(width: 34, alignment: .leading)   // (98) 第 7 条：时长单行定宽，不许被动作钮挤成竖排
                     Spacer(minLength: 0)
                     // 日记本（(53) 工作流 D）：点按收进/移出，视觉态随已收切换。
                     let inSketchbook = sketchbookStore.contains(trackId: track.id)
@@ -664,7 +709,7 @@ struct SearchWorkspaceView: View {
                         Image(systemName: inSketchbook ? "checkmark.circle.fill" : "note.text")
                             .font(.system(size: 14))
                             .foregroundColor(inSketchbook ? cardInk : cardSub)
-                            .frame(width: 44, height: 44)
+                            .frame(width: 36, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -681,7 +726,7 @@ struct SearchWorkspaceView: View {
                             .foregroundColor(liked98
                                 ? Color(red: 0xC8 / 255, green: 0x10 / 255, blue: 0x2E / 255)
                                 : cardSub)
-                            .frame(width: 44, height: 44)
+                            .frame(width: 36, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -691,7 +736,7 @@ struct SearchWorkspaceView: View {
                     Image(systemName: "plus")
                         .font(.system(size: 14))
                         .foregroundColor(cardInk)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 36, height: 44)
                         .contentShape(Rectangle())
                         .onTapGesture {
                             Breadcrumbs.log("search.row.addtoplaylist id=\(track.id)")
@@ -760,6 +805,9 @@ struct SearchWorkspaceView: View {
             .padding(.top, 8)
             .padding(.bottom, 6)
         }
+        // (107) 第 4 项①：卡宽随列宽公式撑满列（背景/阴影
+        // 挂在本 frame 之外，整卡即列宽，不再由内容顶宽）。
+        .frame(maxWidth: .infinity)
         .background(RoundedRectangle(cornerRadius: 8).fill(cardCream))
         .shadow(color: Color.black.opacity(0.35), radius: 10, x: 0, y: 5)
         // (99) 第 5 项：展开态回正倾斜角——高卡带倾斜时四角
@@ -846,6 +894,8 @@ struct SearchWorkspaceView: View {
             .padding(.top, 8)
             .padding(.bottom, 8)
         }
+        // (107) 第 4 项①：与单曲卡同口径，卡宽撑满列宽。
+        .frame(maxWidth: .infinity)
         .background(RoundedRectangle(cornerRadius: 8).fill(cardCream))
         .shadow(color: Color.black.opacity(0.35), radius: 10, x: 0, y: 5)
         .rotationEffect(.degrees(cardTilt(index)))
@@ -891,28 +941,42 @@ struct SearchWorkspaceView: View {
         do {
             switch kind {
             case .song:
-                let page = try await fetchSongPage(keywords: submittedQuery, offset: offset)
-                guard generation == searchGeneration else { return }
-                if offset == 0 {
-                    songs = page.items
-                    // (62) §3 来源聚合：勾选的 QQ/酷狗在首面
-                    // 追加（客户端聚合，按标题+歌手去重）。
-                    await aggregateExtraProviders62(generation: generation)
-                } else {
-                    let known = Set(songs.map(\.id))
-                    songs.append(contentsOf: page.items.filter { !known.contains($0.id) })
+                if provider107 == .netease {
+                    let page = try await fetchSongPage(keywords: submittedQuery, offset: offset)
+                    guard generation == searchGeneration else { return }
+                    if offset == 0 {
+                        songs = page.items
+                    } else {
+                        let known = Set(songs.map(\.id))
+                        songs.append(contentsOf: page.items.filter { !known.contains($0.id) })
+                    }
+                    totalCount = page.total
+                } else if offset == 0 {
+                    // (107) 第 5 项：QQ/酷狗单选直查（searchRaw
+                    // ＋(62) 宽松解析器复用）；失败/无结果静默
+                    // 为空（第 4 项④），不进整页错误态。无分
+                    // 页：total = 本页数，canLoadMore 恒假。
+                    let items = await fetchProviderSongs107()
+                    guard generation == searchGeneration else { return }
+                    songs = items
+                    totalCount = items.count
                 }
-                totalCount = page.total
             case .album, .playlist:
-                let page = try await fetchCollectionPage(kind: kind, keywords: submittedQuery, offset: offset)
-                guard generation == searchGeneration else { return }
-                if offset == 0 {
-                    collections = page.items
-                } else {
-                    let known = Set(collections.map(\.id))
-                    collections.append(contentsOf: page.items.filter { !known.contains($0.id) })
+                if provider107 == .netease {
+                    let page = try await fetchCollectionPage(kind: kind, keywords: submittedQuery, offset: offset)
+                    guard generation == searchGeneration else { return }
+                    if offset == 0 {
+                        collections = page.items
+                    } else {
+                        let known = Set(collections.map(\.id))
+                        collections.append(contentsOf: page.items.filter { !known.contains($0.id) })
+                    }
+                    totalCount = page.total
+                } else if offset == 0 {
+                    // QQ/酷狗无专辑/歌单搜索通路：静默空结果。
+                    collections = []
+                    totalCount = 0
                 }
-                totalCount = page.total
             }
             hasSearched = true
             searchFailed = false
@@ -939,57 +1003,26 @@ struct SearchWorkspaceView: View {
         }
     }
 
-    /// 单曲页：走代理 /search 原始响应（要 status / mvid / songCount 做标签与分页，
-    /// 类型化 searchSongs 不带这些字段），再用 /song/detail 批量补封面（/search 的
-    /// album 不带 picUrl，只有 picId）。补封面失败则回退无封面行，不整页失败。
-    /// (62) §3 来源聚合（首面、单曲页）：QQ 真发请求——后端
-    /// 现回 400（审计 D5），失败记诚实注记不塞假结果；酷狗
-    /// 按实测形状宽松解析（data.lists：FileHash/OriSongName/
-    /// SingerName/AlbumName/Duration，2026-11-21 本机实测）。
-    private func aggregateExtraProviders62(generation: Int) async {
-        var notes: [String] = []
-        if qqEnabled62 {
-            do {
-                let data = try await EdgeOneAPIClient.shared.searchRaw(
-                    provider: .qq, keywords: submittedQuery, limit: pageSize)
-                // QQ 形状未实测核对：宽松解析 data.song.list，
-                // 解不出即诚实注记、不并入（防假结果）。
-                let items = Self.parseQQSearch62(data)
-                guard generation == searchGeneration else { return }
-                if items.isEmpty {
-                    notes.append("QQ 音乐：已返回但形状未核对，暂不并入")
-                } else {
-                    let known = Set(songs.map { $0.track.id })
-                    songs.append(contentsOf: items.filter { !known.contains($0.track.id) })
-                    notes.append("QQ 音乐：\(items.count) 首")
-                }
-            } catch {
-                notes.append("QQ 音乐：后端未通，暂无结果")
-                Breadcrumbs.log("search62.provider qq failed")
-            }
+    /// (107) 第 5 项：QQ/酷狗单曲直查——searchRaw＋(62)
+    /// 宽松解析器（QQ 形状未实测核对，解不出即空、不塞假
+    /// 结果；酷狗按实测形状解析）。失败即空：(107) 第 4
+    /// 项④静默口径，界面不露任何内部状态文案，结果只由
+    /// 状态行的来源名＋计数表达。原 (62) 聚合注记通路
+    /// （「后端未通」类注记）随单选模型整段删除。
+    private func fetchProviderSongs107() async -> [SongItem] {
+        do {
+            let data = try await EdgeOneAPIClient.shared.searchRaw(
+                provider: provider107.source, keywords: submittedQuery,
+                limit: pageSize)
+            let items = provider107 == .qq
+                ? Self.parseQQSearch62(data)
+                : Self.parseKugouSearch62(data)
+            Breadcrumbs.log("p107 search prov=\(provider107.label) n=\(items.count)")
+            return items
+        } catch {
+            Breadcrumbs.log("p107 search prov=\(provider107.label) failed")
+            return []
         }
-        if kugouEnabled62 {
-            do {
-                let data = try await EdgeOneAPIClient.shared.searchRaw(
-                    provider: .kugou, keywords: submittedQuery, limit: pageSize)
-                let items = Self.parseKugouSearch62(data)
-                guard generation == searchGeneration else { return }
-                let known = Set(songs.map {
-                    "\($0.track.title.lowercased())|\($0.track.artist.lowercased())"
-                })
-                let fresh = items.filter {
-                    !known.contains(
-                        "\($0.track.title.lowercased())|\($0.track.artist.lowercased())")
-                }
-                songs.append(contentsOf: fresh)
-                notes.append("酷狗：\(fresh.count) 首")
-            } catch {
-                notes.append("酷狗：搜索失败，暂无结果")
-                Breadcrumbs.log("search62.provider kugou failed")
-            }
-        }
-        guard generation == searchGeneration else { return }
-        providerNotes62 = notes
     }
 
     /// QQ 搜索宽松解析（形状未核对，QQMusicApi 常见形状
@@ -1037,6 +1070,11 @@ struct SearchWorkspaceView: View {
         }
     }
 
+    /// 单曲页（网易云）：走代理 /search 原始响应（要 status /
+    /// mvid / songCount 做标签与分页，类型化 searchSongs 不带
+    /// 这些字段），再用 /song/detail 批量补封面（/search 的
+    /// album 不带 picUrl，只有 picId）。补封面失败则回退无封
+    /// 面行，不整页失败。
     private func fetchSongPage(keywords: String, offset: Int) async throws -> (items: [SongItem], total: Int) {
         let data = try await EdgeOneAPIClient.shared.requestData(
             provider: .netease,
@@ -1289,62 +1327,58 @@ private func searchTrimZero(_ value: Double) -> String {
     return text.hasSuffix(".0") ? String(text.dropLast(2)) : text
 }
 
-// MARK: - (104) 空态自家标记：单音符＋对角斜杠
+// MARK: - (107) 空态标记：App 定版 6 号图标（程序绘制）
 
-/// 音符字形：符头（斜椭圆）＋符干＋符尾，单条 Path 细线
-/// 描边——与 6 号 App 图标/A4 图标系的单音符字形语言同
-/// 族（DeckGlyph82 的线描口径）。斜杠独立一层走主题金。
-private struct SearchEmptyMark104: View {
-    let ink: Color
-    let slash: Color
-
+/// App 图标本体同规格绘制：深靛蓝→紫竖渐变圆角方＋白色
+/// 实心单音符。色值与字形比例按 AppIcon-1024 实测：渐变
+/// 顶 (19,3,56) → 底 (80,50,137)；音符包围盒 x 0.34–0.65、
+/// y 0.29–0.72（1024 图实测 352–668 / 300–736）。圆角
+/// 20/88 ≈ 0.227，与系统图标圆角比例一致。
+private struct SearchEmptyAppIcon107: View {
     var body: some View {
         ZStack {
-            SearchNoteGlyph104()
-                .stroke(ink.opacity(0.55),
-                        style: StrokeStyle(lineWidth: 3.5,
-                                           lineCap: .round,
-                                           lineJoin: .round))
-            SearchSlashGlyph104()
-                .stroke(slash,
-                        style: StrokeStyle(lineWidth: 4,
-                                           lineCap: .round))
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(LinearGradient(
+                    colors: [Color(red: 19 / 255, green: 3 / 255, blue: 56 / 255),
+                             Color(red: 80 / 255, green: 50 / 255, blue: 137 / 255)],
+                    startPoint: .top, endPoint: .bottom))
+            SearchAppNoteGlyph107()
+                .fill(Color.white)
         }
     }
 }
 
-private struct SearchNoteGlyph104: Shape {
+/// 白色实心八分音符（填充字形，与 AppIcon 原图同构图）：
+/// 倾斜椭圆符头＋右侧符干＋顶部向右的符尾横梁。
+private struct SearchAppNoteGlyph107: Shape {
     func path(in rect: CGRect) -> Path {
         let w = rect.width, h = rect.height
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * w, y: rect.minY + y * h)
+        }
         var path = Path()
-        // 符头：椭圆绕自身中心微倾 -15°（音符符头口径）。
-        let headRect = CGRect(x: rect.minX + 0.20 * w, y: rect.minY + 0.60 * h,
-                              width: 0.27 * w, height: 0.20 * h)
-        let center = CGPoint(x: headRect.midX, y: headRect.midY)
-        let tilt = CGAffineTransform(translationX: center.x, y: center.y)
-            .rotated(by: -15 * .pi / 180)
-            .translatedBy(x: -center.x, y: -center.y)
-        path.addEllipse(in: headRect.applying(tilt))
-        // 符干：符头右上直上。
-        let stemX = rect.minX + 0.455 * w
-        path.move(to: CGPoint(x: stemX, y: rect.minY + 0.66 * h))
-        path.addLine(to: CGPoint(x: stemX, y: rect.minY + 0.18 * h))
-        // 符尾：自符干顶向右下弯回符干。
-        path.move(to: CGPoint(x: stemX, y: rect.minY + 0.18 * h))
-        path.addQuadCurve(
-            to: CGPoint(x: stemX, y: rect.minY + 0.42 * h),
-            control: CGPoint(x: rect.minX + 0.74 * w, y: rect.minY + 0.24 * h))
-        return path
-    }
-}
-
-private struct SearchSlashGlyph104: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX + 0.13 * rect.width,
-                              y: rect.minY + 0.87 * rect.height))
-        path.addLine(to: CGPoint(x: rect.minX + 0.87 * rect.width,
-                                 y: rect.minY + 0.13 * rect.height))
+        // 符头：椭圆绕自身中心倾 -18°。
+        let headCenter = pt(0.425, 0.65)
+        let headRect = CGRect(x: headCenter.x - 0.088 * w,
+                              y: headCenter.y - 0.068 * h,
+                              width: 0.176 * w, height: 0.136 * h)
+        let tilt = CGAffineTransform(translationX: headCenter.x, y: headCenter.y)
+            .rotated(by: -18 * .pi / 180)
+            .translatedBy(x: -headCenter.x, y: -headCenter.y)
+        path.addPath(Path(ellipseIn: headRect).applying(tilt))
+        // 符干：符头右缘直上（x 0.475–0.532）。
+        path.addRect(CGRect(x: rect.minX + 0.475 * w,
+                            y: rect.minY + 0.315 * h,
+                            width: 0.057 * w, height: 0.37 * h))
+        // 符尾横梁：自符干顶向右伸、右端圆角、下缘斜回符干。
+        path.move(to: pt(0.475, 0.292))
+        path.addLine(to: pt(0.612, 0.272))
+        path.addQuadCurve(to: pt(0.655, 0.318),
+                          control: pt(0.655, 0.278))
+        path.addLine(to: pt(0.655, 0.378))
+        path.addQuadCurve(to: pt(0.532, 0.42),
+                          control: pt(0.60, 0.405))
+        path.closeSubpath()
         return path
     }
 }

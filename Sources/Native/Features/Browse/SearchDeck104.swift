@@ -97,6 +97,15 @@ final class SearchDeck104: UIView {
 
     private func buildLayers() {
         let radius = DeckLayout82.expandedRadius102
+        // (107) 第 6 项：台身本体收口裁剪——本层（deck 本
+        // 体）带 DeckLayout82 单源圆角＋clipsToBounds 恒开，
+        // 背景层（毛玻璃 backdrop/主题图/emitter/鲨鳍）无
+        // 论各自裁剪是否同步，都不许绘出胶囊轮廓（旧制裁
+        // 剪链只落在主题层自带 clipsToBounds 一级、台身无
+        // 兜底，(106) 真机图 4/5 的溢出带即此）。形态切换
+        // 时本层圆角在 setCollapsed 与其余三层同写单源值。
+        layer.cornerRadius = radius
+        clipsToBounds = true
         blurView = UIVisualEffectView(
             effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
         blurView.layer.cornerRadius = radius
@@ -381,10 +390,16 @@ final class SearchDeck104: UIView {
     // MARK: - 显隐与形态
 
     func setActive(_ active: Bool) {
+        // (107) 第 4 项②：主题层可见性门控与三宿主同通路
+        // （旧制从未调 setHostVisible/setBarVisible，主题层
+        // 装饰动画门控恒关、积雪/流星/鲨鳍在搜索台永不跑，
+        // 与主台同主题不同步的成因之一）。
+        themeLayer.setHostVisible(active)
         if active {
             if engine.currentTrack != nil { setVisible(true) }
             progressDriver.start()
         } else {
+            themeLayer.setBarVisible(false)
             progressDriver.stop()
             idleTimer?.invalidate()
             idleTimer = nil
@@ -393,6 +408,7 @@ final class SearchDeck104: UIView {
 
     private func setVisible(_ visible: Bool) {
         guard visible != !isHidden else { return }
+        themeLayer.setBarVisible(visible)
         if visible {
             isHidden = false
             alpha = 0
@@ -403,7 +419,13 @@ final class SearchDeck104: UIView {
                 self.alpha = 1
                 self.transform = .identity
             }
-            if collapsed { setCollapsed(false, animated: false) }
+            // (107) 第 4 项②：形态与主台单源对齐——露面先
+            // 读 MiniBarSingleHost 共享收起态（主台收起则
+            // 本台同收、展开则同展），不再恒自展开成本地
+            // 形态（旧制 setCollapsed(false) 强展开，与主
+            // 台细条态进搜索即变全台＝不同步实证）。
+            let shared = MiniBarSingleHost.shared.sharedCollapsed
+            if shared != collapsed { setCollapsed(shared, animated: false) }
             resetIdleTimer()
         } else {
             isHidden = true
@@ -419,6 +441,9 @@ final class SearchDeck104: UIView {
             barHeight: MiniBarQuickRowView.expandedBarHeight)
         heightC.constant = want ? DeckLayout82.collapsedHeight
             : MiniBarQuickRowView.expandedBarHeight
+        // (107) 第 6 项：台身本体圆角与三层同写单源值（五
+        // 层同值共心，本体 clipsToBounds 恒开收口裁剪）。
+        layer.cornerRadius = radius
         blurView.layer.cornerRadius = radius
         glassTint.layer.cornerRadius = radius
         themeLayer.setCornerRadius(radius)
@@ -445,6 +470,13 @@ final class SearchDeck104: UIView {
         }
         setProgress(lastFraction)
         Breadcrumbs.log("p104 decksearch form=\(want ? "thin" : "full")")
+        // (107) 第 6 项：搜索台补齐与三宿主同款几何自证——
+        // 此前真机日志 host=search 的 deck.geo/radii/clip
+        // 落痕为零，背景溢出无从对账；形态收口后同窗落
+        // deck.geo/deck.radii/p107 deck clip 三行。
+        DeckGeometry102.log(host: "search", bar: self,
+                            blur: blurView, glass: glassTint,
+                            theme: themeLayer, knob: knobView)
     }
 
     private func resetIdleTimer() {
@@ -460,6 +492,10 @@ final class SearchDeck104: UIView {
     private func setProgress(_ fraction: Double) {
         lastFraction = fraction
         let clamped = min(1, max(0, fraction))
+        // (107) 第 4 项②：进度同喂主题层（积雪厚度/鲨鳍头
+        // 位与三宿主同源同值；旧制只喂填充与把手，主题层
+        // fraction 恒 0、与主台进度形态不同步）。
+        themeLayer.setFraction(clamped)
         fillView.transform = CGAffineTransform(scaleX: max(clamped, 0.0001), y: 1)
         let trackWidth = trackView.bounds.width
         if trackWidth > 0 {

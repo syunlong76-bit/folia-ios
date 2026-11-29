@@ -829,6 +829,27 @@ enum DeckGeometry102 {
         }
         Breadcrumbs.log("p104 deck fringe host=\(host)"
             + " bw=\(bws.joined(separator: "/"))")
+        // (107) 第 6 项：背景层裁剪对账——主题层 frame 须与
+        // 台面 bounds 恒等（原点 0、尺寸全等，bgeq=1）、台
+        // 身与主题层的 clipsToBounds 位同行落盘。四宿主共
+        // 用本收口（home/wall/stage 经各自形态收口调用、
+        // search 自 (107) 起同调），下轮真机日志一次判清
+        // 「背景层 frame 是否恒等于台面 bounds、裁剪链是
+        // 否完整」。判读：bgeq=0 或 themeclip=0 即该宿主
+        // 背景层仍可绘出台面轮廓。
+        if let theme {
+            let f = theme.frame
+            let b = bar.bounds
+            let eqF = abs(f.origin.x) < 0.5 && abs(f.origin.y) < 0.5
+                && abs(f.width - b.width) < 0.5
+                && abs(f.height - b.height) < 0.5
+            Breadcrumbs.log("p107 deck clip host=\(host)"
+                + " bgf=\(Int(f.width))x\(Int(f.height))"
+                + " bounds=\(Int(b.width))x\(Int(b.height))"
+                + " bgeq=\(eqF ? 1 : 0)"
+                + " barclip=\(bar.clipsToBounds ? 1 : 0)"
+                + " themeclip=\(theme.clipsToBounds ? 1 : 0)")
+        }
     }
 }
 
