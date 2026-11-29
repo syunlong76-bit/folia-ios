@@ -67,8 +67,20 @@ enum DiaryPhotoMedia109 {
     static func url(for name: String) -> URL { directory.appendingPathComponent(name) }
 
     static func image(for name: String) -> UIImage? {
-        UIImage(contentsOfFile: url(for: name).path)
+        // (113) §4.4：解码缓存——旧制每次渲染同步读盘解
+        // 码，捏合/滚动等高频重渲染下逐帧解码致闪屏与
+        // 卡顿；同名文件内容不可变（saveImage 恒新
+        // UUID 名），缓存无失效问题，delete 时顺手逐出。
+        if let hit = imageCache113.object(forKey: name as NSString) {
+            return hit
+        }
+        guard let image = UIImage(contentsOfFile: url(for: name).path)
+        else { return nil }
+        imageCache113.setObject(image, forKey: name as NSString)
+        return image
     }
+
+    private static let imageCache113 = NSCache<NSString, UIImage>()
 
     /// 存一张图（条目照片或视频封面帧），返回文件名。
     @discardableResult
@@ -95,6 +107,7 @@ enum DiaryPhotoMedia109 {
 
     static func delete(_ name: String?) {
         guard let name else { return }
+        imageCache113.removeObject(forKey: name as NSString)
         try? FileManager.default.removeItem(at: url(for: name))
     }
 

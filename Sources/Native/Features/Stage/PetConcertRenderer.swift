@@ -840,7 +840,8 @@ final class PetConcertStageRenderer: NSObject, LyricStageRenderer {
         let scale = rootView.contentScaleFactor
         return LyricStageRotationProof110(texPixelSize: CGSize(
             width: rootView.bounds.width * scale,
-            height: rootView.bounds.height * scale))
+            height: rootView.bounds.height * scale),
+            reportedScale: scale)
     }
 
     // MARK: 构建

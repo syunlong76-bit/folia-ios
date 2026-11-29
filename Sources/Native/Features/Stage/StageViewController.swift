@@ -988,6 +988,8 @@ final class StageViewController: UIViewController {
         let generation = stageRotationGeneration
         stageRotationFrozen = true
         stageLayoutRuns = 0
+        // (113) §二.4：layouts 本代基线（落痕报增量）。
+        fxRotLayoutsAtFreeze113 = fxRotLayoutsTotal113
         // (82) 第 6 条：rot82 冻结量测点——去掉 webEmbed-
         // StyleId 门控，原生样式旋转同样落痕（三点：freeze
         // 此处／landed 转场完成／ready 新尺寸首帧落定）。
@@ -1014,7 +1016,11 @@ final class StageViewController: UIViewController {
         PetIslandLayer.setRefrontSuspended(true)
         Breadcrumbs.log("stage.rotate freeze gen=\(generation)"
             + " from=\(Int(view.bounds.width))x\(Int(view.bounds.height))"
-            + " to=\(Int(size.width))x\(Int(size.height))")
+            + " to=\(Int(size.width))x\(Int(size.height))"
+            // (113) §七.2c：渲染方 contentScaleFactor 实测
+            // ——分判 afterglow 等 UIView 渲染器是否真按
+            // 1x backing 出图（清晰度疑点），成本一行。
+            + " csf=\(String(format: "%.1f", renderer?.view.contentScaleFactor ?? -1))")
         // (94) 94-6：四齐门接管本次 freeze 的释放（旧约
         // 330ms 的固定计时释放口径就此废除）——重置门状态、
         // (98) 第 8 条：释放点改 landed 结算（p98RotReleaseAtLanded）。
@@ -1061,6 +1067,10 @@ final class StageViewController: UIViewController {
             let wv98 = WebEffectBridge.shared.webView
             wv98.frame = CGRect(origin: wv98.frame.origin, size: size)
             WebEffectBridge.shared.prepareRotationResize94()
+            // (113) §二.5：coal 计数按旋转代归零（桥侧注
+            // 入脚本 gen113 基线重置；首次触发落 src 行）。
+            WebEffectBridge.shared.resetRotCoalGen113(
+                style: activeStyleId)
             WebEffectBridge.shared.nudgeEffectResize81()
         }
         // (100) 第 2 项：盖面路径覆盖 live（方案 (a)，二选一
@@ -1293,13 +1303,25 @@ final class StageViewController: UIViewController {
         // (110) A：横屏落痕补口——landed 当场以当刻形态重
         // 收口并落一轮 deck 几何自证（(108) 日志里横屏
         // stage 的 deck clip/radii 落痕为零、出事路径无证）。
+        // (113) §一.4：stage 补接 settle113（五宿主全覆
+        // 盖）——期望中心＝宿主中线，期望宽本宿主无单源
+        // 常量口径、传 nil 只验中心＋圆角。
         DeckShell110.apply(bar: stageBar, blur: stageBlurView,
                            glass: stageGlassTint, theme: stageThemeLayer,
-                           collapsed: stageBarCollapsed)
+                           collapsed: stageBarCollapsed, host: "stage")
         DeckGeometry102.log(host: "stage", bar: stageBar,
                             blur: stageBlurView, glass: stageGlassTint,
                             theme: stageThemeLayer,
                             knob: stageProgressKnob)
+        _ = DeckShell110.settle113(
+            host: "stage", page: "stage", bar: stageBar,
+            blur: stageBlurView, glass: stageGlassTint,
+            theme: stageThemeLayer,
+            spec: DeckThemeLayoutSpec.make(
+                collapsed: stageBarCollapsed),
+            expectedWidth: nil,
+            expectedCenterX: stageBar.superview?.bounds.midX,
+            morphDuration: 0.1)
         let dt = Int((CACurrentMediaTime() - p94RotStart) * 1000)
         Breadcrumbs.log("p98 rot rel dt=\(dt)"
             + " rdy=\(p94RotStageReady ? 1 : 0)")
@@ -1320,15 +1342,44 @@ final class StageViewController: UIViewController {
             rebuildFxForRotation111(generation: stageRotationGeneration,
                                     phase: "landed", force: false)
             var verify = fxRotVerify111()
-            if !verify.0 {
-                rebuildFxForRotation111(
-                    generation: stageRotationGeneration,
-                    phase: "landed-retry", force: true)
-                verify = fxRotVerify111()
+            var rotDeferred113 = false
+            if !verify.ok {
+                if !renderer.rotationProofNeedsTexture {
+                    // (113) §二.2：WebView 类——frameEq＋
+                    // rotack 回执为据：已对位即过；未到进
+                    // 有界等待（≤400ms，超时照常揭盖），
+                    // 禁止 landed-retry force 重建。
+                    if let xmas = renderer as? ChristmasWebStageRenderer111,
+                       xmas.rotackMatches113(
+                        target: rendererContainer.bounds.size) {
+                        verify = (true, verify.detail + " rotack=1", [])
+                    } else {
+                        rotDeferred113 = true
+                    }
+                } else if verify.fails == ["glyph"] {
+                    // (113) §七.2b：glyph 独自判负与 retry
+                    // 触发拆开——不升级 force 重建，只落痕
+                    // 并靠 scheduleFxRotationProof110 的
+                    // reveal 复采分判真实畸变 vs 取证时点。
+                    Breadcrumbs.logSync("p113 fx rotate"
+                        + " phase=landed-glyph"
+                        + " gen=\(stageRotationGeneration)"
+                        + " \(verify.detail) resample=reveal")
+                } else {
+                    rebuildFxForRotation111(
+                        generation: stageRotationGeneration,
+                        phase: "landed-retry", force: true)
+                    verify = fxRotVerify111()
+                }
             }
-            Breadcrumbs.logSync("p111 fx rotate phase=landed-verify"
-                + " gen=\(stageRotationGeneration)"
-                + " ok=\(verify.0 ? 1 : 0) \(verify.1)")
+            if rotDeferred113 {
+                armXmasRotWait113(
+                    generation: stageRotationGeneration)
+            } else {
+                Breadcrumbs.logSync("p111 fx rotate phase=landed-verify"
+                    + " gen=\(stageRotationGeneration)"
+                    + " ok=\(verify.ok ? 1 : 0) \(verify.detail)")
+            }
             scheduleFxRotationProof110(generation: stageRotationGeneration)
         }
         // (102) 第 6 项：原生盖在 landed 当场揭——盖下布
@@ -1336,6 +1387,11 @@ final class StageViewController: UIViewController {
         // 渲染器未停帧，交叉淡入即活画面；揭后不进网页
         // 盖的有界等待链。
         if nativeRotCover102 != nil {
+            // (113) §二.2：圣诞 rotack 有界等待中——揭盖由
+            // 回执到达/超时完成点接管，本处不抢揭。
+            if xmasRotRevealDeferred113 == stageRotationGeneration {
+                return
+            }
             revealNativeRotCover102(via: "landed102")
             return
         }
@@ -1569,6 +1625,19 @@ final class StageViewController: UIViewController {
     /// landed 校验不达标时以 force=true 强制二次重建。
     /// 跳过必落痕带 reason，不许静默消失（(110) 教训）。
     private var fxRotBuiltGen111 = 0
+    /// (113) §二.4：rendererContainer 帧变更计数（layoutStage
+    /// 每次实际改帧 +1；freeze 时存基线，fx rotate 落痕报
+    /// 本代增量 layouts=，与 runs=（layoutStage 轮次）成对
+    /// 判「旋转代内重排了几轮、改了几次帧」。
+    private var fxRotLayoutsTotal113 = 0
+    private var fxRotLayoutsAtFreeze113 = 0
+    private var fxRotLastContainerFrame113: CGRect = .zero
+    /// (113) §二.2：圣诞 WebView 渲染器 landed 后 rotack 未
+    /// 到时延迟揭盖的代号（0＝未延迟）；rotack 到达或
+    /// 400ms 超时二者先到者完成揭盖，超时落
+    /// p113 xmas rotack timeout。
+    private var xmasRotRevealDeferred113 = 0
+    private var xmasRotWait113: DispatchWorkItem?
     private func rebuildFxForRotation111(generation: Int, phase: String,
                                          force: Bool) {
         guard let renderer, webEmbedStyleId == nil else {
@@ -1581,6 +1650,17 @@ final class StageViewController: UIViewController {
             Breadcrumbs.logSync("p111 fx rotate phase=\(phase)"
                 + " skip reason=gen-done gen=\(generation)"
                 + " token=\(renderer.rotationRebuildToken)")
+            return
+        }
+        // (113) §二.3：WebView 类渲染器 landed 阶段断链——
+        // 圣诞页面的 resize 只许 WKWebView 真实帧变一个权
+        // 威源，landed 不再 force/补建（(111) 定源：verify
+        // 恒假逐代逼出 landed 后强制重建＋第二次合成
+        // resize＝圣诞卡第一责任）。alongside 重建保留。
+        if phase == "landed", renderer is ChristmasWebStageRenderer111 {
+            Breadcrumbs.logSync("p113 fx rotate phase=landed"
+                + " skip reason=web-single-resize"
+                + " gen=\(generation)")
             return
         }
         fxRotBuiltGen111 = generation
@@ -1598,37 +1678,122 @@ final class StageViewController: UIViewController {
             + " token=\(renderer.rotationRebuildToken)"
             + " to=\(Int(b.width))x\(Int(b.height))"
             + " scale=\(String(format: "%.1f", scale))"
-            + " force=\(force ? 1 : 0)")
+            + " force=\(force ? 1 : 0)"
+            // (113) §二.4：本代 layout 轮次/容器帧变更数。
+            + " runs=\(stageLayoutRuns)"
+            + " layouts=\(fxRotLayoutsTotal113 - fxRotLayoutsAtFreeze113)")
         Breadcrumbs.logSync("p112 fx rotate phase=\(phase)"
             + " style=\(activeStyleId) gen=\(generation)"
-            + " rebuildMs=\(rebuildMs112)")
+            + " rebuildMs=\(rebuildMs112)"
+            + " runs=\(stageLayoutRuns)"
+            + " layouts=\(fxRotLayoutsTotal113 - fxRotLayoutsAtFreeze113)")
     }
 
-    /// (111) landed 揭盖前校验（读呈现侧现值，不读自报）：
-    /// 渲染方帧与容器帧等式（±1pt）＋proof tex 与帧×scale
-    /// 等式（±1px）＋glyphAR ≤1%（有值时）。返回 (ok, 明细)。
-    private func fxRotVerify111() -> (Bool, String) {
-        guard let renderer else { return (false, "norenderer") }
+    /// (111) landed 揭盖前校验（读呈现侧现值，不读自报）。
+    /// (113) §二.1/§七.2a/2b 按渲染器分型重写：
+    /// ①needsTexture=false（WebView 类）免 texEq——判据＝
+    /// frameEq＋页面 rotack 回执（回执在 landed 块对位）；
+    /// ②其余渲染器 tex 改与 proof 自报 scale 对判
+    /// （tex == bounds × reportedScale，nil 回落屏
+    /// scale）——(112) 定源：afterglow 自报 tex 用
+    /// contentScaleFactor=1、旧判据按屏 scale=3 期望而
+    /// 恒假，与圣诞同族不同机制；
+    /// ③失败字段逐个列入 fails（frame/tex/glyph），
+    /// landed 块据此分流：glyph 独自判负不升级 force
+    /// 重建（§七.2b，先落痕＋reveal 复采分判）。
+    private func fxRotVerify111()
+        -> (ok: Bool, detail: String, fails: [String]) {
+        guard let renderer else {
+            return (false, "norenderer", ["norenderer"])
+        }
         let cb = rendererContainer.bounds.size
         let rb = renderer.view.bounds.size
         let frameEq = abs(rb.width - cb.width) <= 1
             && abs(rb.height - cb.height) <= 1
         let proof = renderer.rotationProof110()
-        let scale = view.window?.screen.scale ?? UIScreen.main.scale
-        let texEq = abs(proof.texPixelSize.width - cb.width * scale) <= 1
-            && abs(proof.texPixelSize.height - cb.height * scale) <= 1
+        var fails: [String] = []
+        if !frameEq { fails.append("frame") }
+        var texEq = true
+        var texStr = "na"
+        let screenScale = view.window?.screen.scale
+            ?? UIScreen.main.scale
+        let pscale = proof.reportedScale ?? screenScale
+        if renderer.rotationProofNeedsTexture {
+            texEq = abs(proof.texPixelSize.width
+                        - cb.width * pscale) <= 1
+                && abs(proof.texPixelSize.height
+                        - cb.height * pscale) <= 1
+            texStr = texEq ? "1" : "0"
+            if !texEq { fails.append("tex") }
+        }
         var glyphOk = true
         var glyphStr = "-1"
         if let g = proof.glyphAspectErrorPct {
             glyphOk = g <= 1.0
             glyphStr = String(format: "%.2f", g)
+            if !glyphOk { fails.append("glyph") }
         }
-        let ok = frameEq && texEq && glyphOk
-        return (ok, "frameEq=\(frameEq ? 1 : 0) texEq=\(texEq ? 1 : 0)"
+        let ok = fails.isEmpty
+        return (ok, "frameEq=\(frameEq ? 1 : 0) texEq=\(texStr)"
             + " glyphAR=\(glyphStr)"
+            + " fail=\(fails.isEmpty ? "-" : fails.joined(separator: "+"))"
+            + " pscale=\(String(format: "%.1f", pscale))"
             + " rb=\(Int(rb.width))x\(Int(rb.height))"
             + " cb=\(Int(cb.width))x\(Int(cb.height))"
-            + " tex=\(Int(proof.texPixelSize.width.rounded()))x\(Int(proof.texPixelSize.height.rounded()))")
+            + " tex=\(Int(proof.texPixelSize.width.rounded()))x\(Int(proof.texPixelSize.height.rounded()))",
+            fails)
+    }
+
+    /// (113) §二.2：圣诞 landed 后 rotack 有界等待——回执
+    /// 未到先不揭盖，rotack 到达（xmasRotackArrived113）
+    /// 或 400ms 超时二者先到者完成揭盖；超时落
+    /// p113 xmas rotack timeout 并照常揭盖，绝不以
+    /// force 重建代偿等待（(111) 恒假链断点正在于此）。
+    private func armXmasRotWait113(generation: Int) {
+        xmasRotRevealDeferred113 = generation
+        xmasRotWait113?.cancel()
+        Breadcrumbs.logSync("p113 fx rotate phase=landed"
+            + " wait=rotack gen=\(generation)")
+        let work = DispatchWorkItem { [weak self] in
+            guard let self,
+                  self.xmasRotRevealDeferred113 == generation
+            else { return }
+            self.xmasRotRevealDeferred113 = 0
+            Breadcrumbs.logSync("p113 xmas rotack timeout"
+                + " gen=\(generation)")
+            let verify = self.fxRotVerify111()
+            Breadcrumbs.logSync("p111 fx rotate phase=landed-verify"
+                + " gen=\(generation)"
+                + " ok=\(verify.ok ? 1 : 0) \(verify.detail)"
+                + " rotack=timeout")
+            if self.nativeRotCover102 != nil {
+                self.revealNativeRotCover102(via: "landed102")
+            }
+        }
+        xmasRotWait113 = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4,
+                                      execute: work)
+    }
+
+    /// (113) §二.2：rotack 到达且尺寸对位——完成被延迟的
+    /// landed-verify 落痕＋揭盖。
+    private func xmasRotackArrived113() {
+        guard xmasRotRevealDeferred113 != 0,
+              xmasRotRevealDeferred113 == stageRotationGeneration,
+              let xmas = renderer as? ChristmasWebStageRenderer111,
+              xmas.rotackMatches113(
+                target: rendererContainer.bounds.size)
+        else { return }
+        xmasRotRevealDeferred113 = 0
+        xmasRotWait113?.cancel()
+        xmasRotWait113 = nil
+        let verify = fxRotVerify111()
+        Breadcrumbs.logSync("p111 fx rotate phase=landed-verify"
+            + " gen=\(stageRotationGeneration)"
+            + " ok=1 \(verify.detail) rotack=1")
+        if nativeRotCover102 != nil {
+            revealNativeRotCover102(via: "landed102")
+        }
     }
 
     /// (110) 揭盖后取证排程：0.4s 后（盖 0.25s 淡出已完、
@@ -1692,10 +1857,14 @@ final class StageViewController: UIViewController {
         // (111) 四时刻之四（reveal）：同值机器判读行——
         // tex 等式（±1px）＋黑边（CA 类须 0；Metal 走 -1
         // 替代证据不判负）＋glyphAR（有值须 ≤1%）。
+        // (113) §七.2a：reveal 复采的 tex 等式同 verify
+        // 口径——与 proof 自报 scale 对判（nil 回落屏
+        // scale），不再拿屏 scale 硬套 UIView 渲染器。
+        let pscale111 = proof.reportedScale ?? scale
         let texEq111 = abs(proof.texPixelSize.width
-                           - newSize.width * scale) <= 1
+                           - newSize.width * pscale111) <= 1
             && abs(proof.texPixelSize.height
-                    - newSize.height * scale) <= 1
+                    - newSize.height * pscale111) <= 1
         let edgeOk111 = isMetal || blackEdge == 0
         let glyphOk111 = proof.glyphAspectErrorPct.map { $0 <= 1.0 } ?? true
         let ok111 = texEq111 && edgeOk111 && glyphOk111
@@ -2268,6 +2437,11 @@ final class StageViewController: UIViewController {
         // 制）、群唱（居中面板）、静止（限宽槽）属构图设计、不
         // 强行拉满，仍按各自内部几何走。
         rendererContainer.frame = bounds
+        // (113) §二.4：容器帧变更计数（同值重写不计）。
+        if rendererContainer.frame != fxRotLastContainerFrame113 {
+            fxRotLastContainerFrame113 = rendererContainer.frame
+            fxRotLayoutsTotal113 += 1
+        }
         renderer?.view.frame = rendererContainer.bounds
         // (62) 新增面几何：顶栏模糊带 / 歌曲卡（按位置设置）/ 声线框 /
         // 常显切歌箭头（左右中段）。
@@ -2394,6 +2568,13 @@ final class StageViewController: UIViewController {
         next.view.frame = rendererContainer.bounds
         next.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         renderer = next
+        // (113) §二.2：圣诞 rotack 到达回调（landed 有界
+        // 等待的完成点，见 xmasRotackArrived113）。
+        if let xmas = next as? ChristmasWebStageRenderer111 {
+            xmas.onRotack113 = { [weak self] in
+                self?.xmasRotackArrived113()
+            }
+        }
         next.applySnapshot(makeSnapshot())
         next.setLifecycle(engine.isPlaying ? .playing : .paused, active: isViewLoaded && view.window != nil)
         // 打开追踪·装配完成（3.7 (61) 第 3 条）：mount+apply-
@@ -4812,9 +4993,11 @@ final class StageViewController: UIViewController {
         // (110) A 改版：收口改走 DeckShell110——参数单源
         // DeckThemeLayoutSpec＋主题层自生成 mask（图一横
         // 屏舞台溢出即此路径）。
+        // (113) §一.4：apply 加 host＋形态收口点补
+        // settle113（morphDuration＝形态弹簧 0.5）。
         DeckShell110.apply(bar: stageBar, blur: stageBlurView,
                            glass: stageGlassTint, theme: stageThemeLayer,
-                           collapsed: collapsed)
+                           collapsed: collapsed, host: "stage")
         stageBar.hitExpansionY = collapsed ? 14 : 0
         // (84) 第 1 条：主题层复原 (80) 形态口径（同两面墙）。
         stageThemeLayer?.isHidden = collapsed
@@ -4841,6 +5024,15 @@ final class StageViewController: UIViewController {
                                 blur: stageBlurView, glass: stageGlassTint,
                                 theme: stageThemeLayer,
                                 knob: stageProgressKnob)
+            // (113) §一.4：stage 形态收口 settle113 对账。
+            _ = DeckShell110.settle113(
+                host: "stage", page: "stage", bar: stageBar,
+                blur: stageBlurView, glass: stageGlassTint,
+                theme: stageThemeLayer,
+                spec: DeckThemeLayoutSpec.make(collapsed: collapsed),
+                expectedWidth: nil,
+                expectedCenterX: stageBar.superview?.bounds.midX,
+                morphDuration: 0.5)
         }
         setNeedsUpdateOfHomeIndicatorAutoHidden()
         Breadcrumbs.log("p97 hind=\(prefersHomeIndicatorAutoHidden ? 1 : 0)")

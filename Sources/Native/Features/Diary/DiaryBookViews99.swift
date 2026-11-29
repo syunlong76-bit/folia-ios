@@ -1709,7 +1709,8 @@ struct DiaryEntryPage104: View {
                     },
                     // (110) DS 二轮 A2：滚动偏移只作对照项
                     // 传画布落痕（坐标换算不含此项）。
-                    contentOffset: scrollOffset110)
+                    contentOffset: scrollOffset110,
+                    surface113: "page")
             }
         }
         .frame(width: pageGeo.size.width,
@@ -2006,7 +2007,8 @@ struct DiaryEntryCard99: View {
                 GeometryReader { geo in
                     let fieldH = DiaryPlacementCanvas99.fieldHeight(
                         forWidth: geo.size.width)
-                    DiaryPlacementCanvas99(placements: entry.placements)
+                    DiaryPlacementCanvas99(placements: entry.placements,
+                                           surface113: "card")
                         .frame(width: geo.size.width, height: fieldH)
                         .scaleEffect(x: 1, y: 74 / max(fieldH, 1),
                                      anchor: .topLeading)
@@ -2575,7 +2577,8 @@ struct DiaryEditorView99: View {
                             onSelect: {
                                 selectedSticker101 = $0
                                 if $0 != nil { selectedPhotoId = nil }
-                            })
+                            },
+                            surface113: "edit")
                     }
                     .frame(height: 265)
                     // (108) 写字区回归纸面本体：纸底＋--rule
@@ -3139,10 +3142,20 @@ struct DiaryShareCard99: View {
                     Spacer()
                     HStack(alignment: .bottom, spacing: 8) {
                         // 情绪状态不印上纸（定版）：左只留时间。
-                        Text(DiaryEntryCard99.timeText(entry.createdAt)
-                             + (entry.fromDraft ? " · 今日草稿" : ""))
-                            .font(DiaryPaper99.song(11))
-                            .foregroundColor(DiaryPaper99.dim)
+                        // (113) 页脚三改令①：Nº 移到左下——
+                        // 日期行正下方、左对齐与日期成列（覆
+                        // 盖 (112) 右列成组排法）。
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(DiaryEntryCard99.timeText(entry.createdAt)
+                                 + (entry.fromDraft ? " · 今日草稿" : ""))
+                                .font(DiaryPaper99.song(11))
+                                .foregroundColor(DiaryPaper99.dim)
+                            Text(String(format: "Nº %04d",
+                                        DiaryStore99.shared.serialNumber(
+                                            for: entry.id)))
+                                .font(DiaryPaper99.song(9))
+                                .foregroundColor(DiaryPaper99.dim.opacity(0.7))
+                        }
                         Spacer()
                         signatureZone110
                     }
@@ -3205,14 +3218,11 @@ struct DiaryShareCard99: View {
                                     .frame(maxWidth: .infinity,
                                            alignment: .trailing)
                                     .padding(.top, 1)
-                                // (112) Nº＋网址组：紧随扫码行
-                                // 之下、同列右对齐成组。
-                                Text(String(format: "Nº %04d",
-                                            DiaryStore99.shared.serialNumber(
-                                                for: entry.id)))
-                                    .font(DiaryPaper99.song(9))
-                                    .foregroundColor(DiaryPaper99.dim.opacity(0.7))
-                                    .padding(.top, 3)
+                                // (113) 页脚三改令②：网址上移
+                                // 到右列「扫码进入」行正下方
+                                // （右列成组：码→来自 Virelai
+                                // →扫码进入→网址，均右对齐）；
+                                // Nº 已移左下日期列（见签名行）。
                                 Text(DiaryQRCode102.shortLink(for: entry.id))
                                     .font(DiaryPaper99.song(8.5))
                                     .foregroundColor(DiaryPaper99.dim)
@@ -3223,25 +3233,19 @@ struct DiaryShareCard99: View {
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .padding(.top, 8)
                         } else {
-                            // 未开放扫码：无印章/网址，品牌行与
-                            // Nº 保留（同列右对齐成组）。
+                            // 未开放扫码：无印章/网址，品牌行
+                            // 保留右列；Nº 已移左下日期列。
                             VStack(alignment: .trailing, spacing: 0) {
                                 Text("来自 Virelai")
                                     .font(DiaryPaper99.song(9))
                                     .tracking(1.6)
                                     .foregroundColor(DiaryPaper99.dim)
-                                Text(String(format: "Nº %04d",
-                                            DiaryStore99.shared.serialNumber(
-                                                for: entry.id)))
-                                    .font(DiaryPaper99.song(9))
-                                    .foregroundColor(DiaryPaper99.dim.opacity(0.7))
-                                    .padding(.top, 3)
                             }
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .padding(.top, 8)
                         }
                     }
-                    .frame(height: 168, alignment: .top)
+                    .frame(height: 136, alignment: .top)
                     .padding(.top, 10)
                 }
                 .padding(.horizontal, 24)
@@ -3255,7 +3259,8 @@ struct DiaryShareCard99: View {
                                            photos: entry.photos,
                                            photoStatic: true,
                                            fontName: entry.fontName,
-                                           animatedDog: false)
+                                           animatedDog: false,
+                                           surface113: "print")
                 }
             }
             .frame(width: cardWidth)
@@ -3291,6 +3296,12 @@ struct DiaryShareCard99: View {
                 // 与书页 surface=page 逐值对照。
                 DiaryPlacementCanvas99.logPlacements112(
                     surface: "print", entry: entry)
+                // (113) 页脚三改令落痕：本卡即打印/保存图/
+                // PDF 共用渲染（renderedCardImage102 同源），
+                // 一处落痕三面同证。
+                Breadcrumbs.log("p113 diary footer"
+                    + " no=left-below-date url=right-below-scan"
+                    + " rows=6 zone=136 scan=\(entry.scanAllowed ? 1 : 0)")
             }
     }
 
@@ -3320,6 +3331,11 @@ struct DiaryShareCard99: View {
     /// (112) 页脚改令后区高 202→168：签名行顶＝卡高−253
     /// （底距 20＋页脚区 168＋分隔 10＋签名行 ≈55），第
     /// 二项改 maxY＋437、场高项改场高＋176（同差 −34）。
+    /// (113) 页脚三改令后区高 168→136（右列少一行、Nº
+    /// 移左列日期下）：签名行顶＝卡高−221（底距 20＋页
+    /// 脚区 136＋分隔 10＋签名行 ≈55），第二项改
+    /// maxY＋405、场高项改场高＋144（同差 −32）；页脚
+    /// 全区（签名行 ≈46＋分隔 10＋本区 136）＝192＝6 格行。
     private var printMinHeight110: CGFloat {
         let fieldH = DiaryPlacementCanvas99.fieldHeight(forWidth: cardWidth)
         var maxY: CGFloat = 0
@@ -3329,7 +3345,7 @@ struct DiaryShareCard99: View {
         for ph in entry.photos {
             maxY = max(maxY, DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy).y)
         }
-        return max(fieldH + 176, maxY + 437)
+        return max(fieldH + 144, maxY + 405)
     }
 
     /// 签名落款（双通道，显形进度由打印状态机驱动）：
@@ -3381,6 +3397,25 @@ struct DiaryShareView99: View {
     /// (112) 打印页循环接管：进页时存主队列原播放模式、
     /// 打印期置 .repeatOne（该篇的歌循环不停），退页还原。
     @State private var priorPlayMode112: QueueManager.PlayMode?
+    /// (113) §4.5 播歌隔离（落法 (a) 完整快照/还原）：日
+    /// 记播歌（打印伴奏唯一入口 startEntrySong110）进场
+    /// 只取一次主播放器全量快照——队列全量/当前下标/当
+    /// 前曲/进度/playMode/播停态；退场完整还原（队列整
+    /// 表回写＋seek 回进度＋按快照播停态收尾），打印期
+    /// 的单曲循环只是快照 playMode 的临时覆盖。
+    private struct PlaySnapshot113 {
+        var queue: [FoliaTrack]
+        var index: Int
+        var trackId: String?
+        var time: TimeInterval
+        var playMode: QueueManager.PlayMode
+        var wasPlaying: Bool
+    }
+    @State private var playSnapshot113: PlaySnapshot113?
+    /// 本页是否真替换过主队列（同曲借播时不替换、退场
+    /// 只还模式与播停态，不整表回写）。
+    @State private var playisoTookOver113 = false
+    @State private var playisoRestoreToken113 = 0
     /// (112) 保存成功提示（Miller (111) 验收第 5 条⑦：
     /// 保存到相册后无完成提示）——系统风 HUD、约 1.6 秒
     /// 自消。
@@ -3496,9 +3531,77 @@ struct DiaryShareView99: View {
             if entry.scanAllowed { DiaryVisitorUpload110.upload(entry) }
         }
         .onDisappear {
-            // 打印中途离开：停掉本包起播的歌（不扰用户原
-            // 队列里本就在播的歌——startedSong110 标记）。
-            if startedSong110, engine.isPlaying { engine.pause() }
+            // (113) §4.5 播歌隔离还原（落法 (a)）：进场快照
+            // 在位时退场完整还原——替换过队列的整表回写快
+            // 照队列＋下标，装载落地后 seek 回快照进度、按
+            // 快照播停态收尾（借 QueueManager.resume-
+            // RestoredQueue 的落地轮询范式，令牌防旧轮询与
+            // 新一轮进场打架）；同曲借播（未替换）只还模式
+            // 与播停态。playMode 还原含在快照回写内（下方
+            // (112) 还原行保留作同行对账、值同源）。
+            if let snap = playSnapshot113 {
+                if playisoTookOver113 {
+                    QueueManager.shared.playMode = snap.playMode
+                    QueueManager.shared.setQueue(
+                        snap.queue, startingAt: snap.index,
+                        source: "diary-playiso-restore")
+                    playisoRestoreToken113 += 1
+                    let token = playisoRestoreToken113
+                    let targetId113 = snap.trackId
+                        ?? (snap.queue.indices.contains(snap.index)
+                            ? snap.queue[snap.index].id : nil)
+                    var attempts = 0
+                    func settleRestore113() {
+                        attempts += 1
+                        guard token == playisoRestoreToken113
+                        else { return }
+                        if snap.queue.isEmpty {
+                            if engine.isPlaying { engine.pause() }
+                            Breadcrumbs.log("p113 diary playiso phase=out"
+                                + " restored=1 engineTrack=-"
+                                + " queueCount=0 seek=0 playing=0")
+                            return
+                        }
+                        if engine.currentTrack?.id == targetId113 {
+                            engine.seek(to: snap.time)
+                            if !snap.wasPlaying { engine.pause() }
+                            Breadcrumbs.log("p113 diary playiso phase=out"
+                                + " restored=1"
+                                + " engineTrack=\(targetId113 ?? "-")"
+                                + " queueCount=\(snap.queue.count)"
+                                + " seek=\(Int(snap.time))"
+                                + " playing=\(snap.wasPlaying ? 1 : 0)")
+                            return
+                        }
+                        if attempts < 40 {
+                            DispatchQueue.main.asyncAfter(
+                                deadline: .now() + 0.25) {
+                                settleRestore113()
+                            }
+                        } else {
+                            Breadcrumbs.log("p113 diary playiso phase=out"
+                                + " restored=0 reason=load-timeout"
+                                + " engineTrack=\(engine.currentTrack?.id ?? "-")")
+                        }
+                    }
+                    settleRestore113()
+                } else {
+                    // 同曲借播：队列未动，只收播停态（本页续
+                    // 播而快照为暂停时停回）＋模式（下行）。
+                    if startedSong110, !snap.wasPlaying,
+                       engine.isPlaying { engine.pause() }
+                    Breadcrumbs.log("p113 diary playiso phase=out"
+                        + " restored=1 borrowed=1"
+                        + " engineTrack=\(snap.trackId ?? "-")"
+                        + " queueCount=\(snap.queue.count)")
+                }
+                playSnapshot113 = nil
+                playisoTookOver113 = false
+            } else if startedSong110, engine.isPlaying {
+                // 无快照兜底（songId 为空等未起播路径）：沿
+                // (110) 旧口径停本页起播的歌。
+                engine.pause()
+            }
             // (112) 循环接管还原：播放模式还给主队列（进页
             // 前就在播的用户歌曲不暂停、只还模式）。
             if let prior = priorPlayMode112 {
@@ -3812,6 +3915,26 @@ struct DiaryShareView99: View {
     /// 口径优先于旧「绝不切歌」自限，落痕可判）。
     private func startEntrySong110() {
         guard let songId = entry.songId else { return }
+        // (113) §4.5：全量快照只取一次（再打印不覆盖）——
+        // 退场据此完整还原主播放器，打印伴奏不再顶掉用
+        // 户此前的歌曲与队列（(112) 只还 playMode 的实证
+        // 缺口，log-112-analysis §五）。
+        if playSnapshot113 == nil {
+            let qm = QueueManager.shared
+            playSnapshot113 = PlaySnapshot113(
+                queue: qm.queue, index: qm.currentIndex,
+                trackId: engine.currentTrack?.id,
+                time: engine.currentTime,
+                playMode: qm.playMode,
+                wasPlaying: engine.isPlaying)
+            Breadcrumbs.log("p113 diary playiso phase=in"
+                + " engineTrack=\(engine.currentTrack?.id ?? "-")"
+                + " queueCount=\(qm.queue.count)"
+                + " queueSource=\(qm.sourcePlaylistId ?? "none")"
+                + " idx=\(qm.currentIndex)"
+                + " t=\(Int(engine.currentTime))"
+                + " playing=\(engine.isPlaying ? 1 : 0)")
+        }
         // (112) 循环接管：本页在场期间该篇的歌单曲循环——
         // 原模式只存一次（再打印一份不覆盖原值），退页在
         // onDisappear 还原。接管口径：打印页起播的歌退页
@@ -3842,6 +3965,7 @@ struct DiaryShareView99: View {
         QueueManager.shared.setQueue([track], startingAt: 0,
                                      source: "diary-print")
         startedSong110 = true
+        playisoTookOver113 = true
         Breadcrumbs.log("p110 print song play id=\(songId) src=\(source.rawValue)")
     }
 
@@ -3852,7 +3976,23 @@ struct DiaryShareView99: View {
             entry: entry, signatureFraction: 1,
             cardWidth: Self.cardWidth110).frame(width: Self.cardWidth110))
         renderer.scale = 3
-        return renderer.uiImage
+        let image = renderer.uiImage
+        // (113) saveimg 对账行（判读调整项，低优先）：
+        // 渲染时点封面缓存命中态与出图成败同行——Diary-
+        // CoverLoader99 首查同步缓存，preloadCovers112
+        // 预热后此处应 ok=1；ok=0 而 saved=1 即灰占位
+        // 复现证据（(112) 实测 preload 本身 ok=0 仍 saved）。
+        if let raw = entry.songArtwork, !raw.isEmpty {
+            let loader = NativeCoverLoader.shared
+            let key = loader.proxiedURLString(raw, tier: 256)
+            let cached = (key.flatMap { loader.cachedImage(for: $0) } != nil)
+                || loader.cachedImageAnyTier(raw: raw,
+                                             excludingTier: 256) != nil
+            Breadcrumbs.log("p113 diary saveimg renderedCover"
+                + " ok=\(cached ? 1 : 0)"
+                + " rendered=\(image != nil ? 1 : 0)")
+        }
+        return image
     }
 
     /// (112) 渲染前封面预载（Miller (111) 验收第 5 条⑦
@@ -4062,6 +4202,21 @@ struct DiaryPlacementCanvas99: View {
     @State private var scaleStart110: (key: String, scale: Double)?
     /// (112) 双指旋转起手捕获（起始绝对角）。
     @State private var rotateStart112: (key: String, rotation: Double)?
+    /// (113) §四面名（渲染帧对账用）：edit/page/print/card，
+    /// 由调用点传入；默认 unknown。
+    var surface113: String = "unknown"
+    /// (113) §4.3/§4.4 手势活变换：捏合/旋转手势期只改
+    /// 本地 transform（factor/angle），不写宿主数据——松
+    /// 手才提交一次 scale/rotation。frames 记手势期帧数
+    /// （落痕自证手势期宿主写＝0）。
+    private struct LivePinch113 {
+        var factor: CGFloat = 1
+        var angle: Double = 0
+        var frames: Int = 0
+    }
+    @State private var livePinch113: [String: LivePinch113] = [:]
+    /// (113) 旋转把手拖动起手捕获。
+    @State private var rotateHandleStart113: (key: String, rotation: Double)?
 
     /// (110) G #9＋终口径复核①：场坐标契约——fx/fy 的
     /// 分母恒为样板基准场 354×576（STICKER_FIELD_W/H），
@@ -4104,6 +4259,32 @@ struct DiaryPlacementCanvas99: View {
                 + " rot=\(Int(ph.rotation))")
         }
     }
+    /// (113) §4.1 渲染帧对账（判读调整项：对账升级为每
+    /// 面最终渲染帧）：契约点（p112）已证三面逐值相同，
+    /// 错位疑在渲染原点层——本落痕记每面画布在全局坐标
+    /// 的原点＋每枚贴纸/照片的最终渲染中心（原点＋契约
+    /// 点），下轮日志按 rendered cx/cy 逐面分判。书页在
+    /// 滚动容器内、原点随滚动变，offset 同行对照。
+    func logRenderedFrames113(origin: CGPoint, size: CGSize) {
+        for p in placements {
+            let pt = Self.point(fx: p.fx, fy: p.fy)
+            Breadcrumbs.log("p113 diary frame surface=\(surface113)"
+                + " kind=sticker id=\(p.name)"
+                + " cx=\(Int(origin.x + pt.x)) cy=\(Int(origin.y + pt.y))"
+                + " ox=\(Int(origin.x)) oy=\(Int(origin.y))"
+                + " w=\(Int(size.width)) h=\(Int(size.height))"
+                + " offset=\(Int(contentOffset))")
+        }
+        for ph in photos {
+            let pt = Self.point(fx: ph.fx, fy: ph.fy)
+            Breadcrumbs.log("p113 diary frame surface=\(surface113)"
+                + " kind=photo id=\(ph.id)"
+                + " cx=\(Int(origin.x + pt.x)) cy=\(Int(origin.y + pt.y))"
+                + " ox=\(Int(origin.x)) oy=\(Int(origin.y))"
+                + " w=\(Int(size.width)) h=\(Int(size.height))"
+                + " offset=\(Int(contentOffset))")
+        }
+    }
     /// (110) DS 二轮 A4：打印分页＝内容坐标场纵向切片
     /// ——贴纸按其内容 y 落入所属页片（每片 576），页内
     /// 偏移＝y − 页片起始 y。打印面不另设坐标：绝对落
@@ -4141,6 +4322,12 @@ struct DiaryPlacementCanvas99: View {
                             }
                         }
                         .frame(width: side110, height: side110)
+                        // (113) §4.3 热区保底：命中帧不随
+                        // scale 缩小——外层帧下限 44pt（iOS
+                        // 最小舒适热区），视觉内容仍居中按
+                        // side110 成形，落点/尺寸逐值不变。
+                        .frame(width: max(side110, 44),
+                               height: max(side110, 44))
                             .rotationEffect(.radians(placement.rotation))
                             .overlay {
                                 if editable && selectedName == placement.name {
@@ -4160,9 +4347,15 @@ struct DiaryPlacementCanvas99: View {
                             }
                             .overlay(alignment: .top) {
                                 if editable && selectedName == placement.name {
-                                    handle110(system: "arrow.clockwise", accent: false) {
-                                        onRotate?(placement.name,
-                                                  placement.rotation + Double.pi / 12)
+                                    // (113) §4.3：旋转把手改可
+                                    // 拖（拖动连续转角、轻点仍
+                                    // 步进 +15° 微调），免先进
+                                    // 点选流程的直操口径与本体
+                                    // 双指旋转同路。
+                                    rotateHandle113(
+                                        key: "s:" + placement.name,
+                                        current: placement.rotation) {
+                                        onRotate?(placement.name, $0)
                                     }
                                     .offset(y: -22)
                                 }
@@ -4178,20 +4371,32 @@ struct DiaryPlacementCanvas99: View {
                             }
                             .position(Self.point(fx: placement.fx,
                                                  fy: placement.fy))
+                            // (113) §4.3/§4.4 活变换：捏合/
+                            // 旋转手势期只叠 transform、不写
+                            // 数据（松手提交，见 pinch 活手势）。
+                            .scaleEffect(livePinch113["s:" + placement.name]?.factor ?? 1)
+                            .rotationEffect(.radians(
+                                livePinch113["s:" + placement.name]?.angle ?? 0))
                             .onTapGesture {
                                 if editable { onSelect?(placement.name) }
                             }
                             .gesture(editable ? dragGesture(for: placement,
                                                             in: geo.size) : nil)
-                            // (112) 双指捏合缩放＋旋转（与单指
-                            // 拖动并行，见 pinchScale112）。
-                            .simultaneousGesture(editable ? pinchScale112(
-                                key: "pinch-s:" + placement.name,
+                            // (113) 双指捏合缩放＋旋转（活变
+                            // 换版）：免点选直操、与单指拖动
+                            // 并行；起手落痕记 selected 态自
+                            // 证免点选成立。
+                            .simultaneousGesture(editable ? pinchScaleLive113(
+                                key: "s:" + placement.name,
+                                kind: "sticker", id: placement.name,
+                                selected: selectedName == placement.name,
                                 current: placement.scale) {
                                     onScale?(placement.name, $0)
                                 } : nil)
-                            .simultaneousGesture(editable ? pinchRotate112(
-                                key: "pinch-s:" + placement.name,
+                            .simultaneousGesture(editable ? pinchRotateLive113(
+                                key: "s:" + placement.name,
+                                kind: "sticker", id: placement.name,
+                                selected: selectedName == placement.name,
                                 current: placement.rotation) {
                                     onRotate?(placement.name, $0)
                                 } : nil)
@@ -4225,9 +4430,12 @@ struct DiaryPlacementCanvas99: View {
                         }
                         .overlay(alignment: .top) {
                             if photoHitMode == .editable && selectedPhotoId == photo.id {
-                                handle110(system: "arrow.clockwise", accent: false) {
-                                    onPhotoRotate?(photo.id,
-                                                   photo.rotation + Double.pi / 12)
+                                // (113) §4.3：旋转把手改可拖
+                                // （同贴纸口径）。
+                                rotateHandle113(
+                                    key: "p:" + photo.id,
+                                    current: photo.rotation) {
+                                    onPhotoRotate?(photo.id, $0)
                                 }
                                 .offset(y: -22)
                             }
@@ -4243,6 +4451,15 @@ struct DiaryPlacementCanvas99: View {
                         }
                         .position(Self.point(fx: photo.fx,
                                              fy: photo.fy))
+                        // (113) §4.4 活变换：照片捏合期只叠
+                        // transform（已解码图随 transform 缩
+                        // 放、不重渲染/不重解码），松手才提
+                        // 交 scale——治捏合闪屏（旧制每帧写
+                        // scale 触发整页重渲染＋posterImage
+                        // 同步磁盘解码）。
+                        .scaleEffect(livePinch113["p:" + photo.id]?.factor ?? 1)
+                        .rotationEffect(.radians(
+                            livePinch113["p:" + photo.id]?.angle ?? 0))
                         .onTapGesture {
                             if photoHitMode == .editable {
                                 onPhotoSelect?(photo.id)
@@ -4251,21 +4468,36 @@ struct DiaryPlacementCanvas99: View {
                         .gesture(photoHitMode == .editable
                             ? photoDragGesture109(for: photo, in: geo.size)
                             : nil)
-                        // (112) 双指捏合缩放＋旋转（照片同口）。
+                        // (113) 双指捏合缩放＋旋转（活变换版，
+                        // 免点选直操）。
                         .simultaneousGesture(photoHitMode == .editable
-                            ? pinchScale112(key: "pinch-p:" + photo.id,
-                                            current: photo.scale) {
+                            ? pinchScaleLive113(
+                                key: "p:" + photo.id,
+                                kind: "photo", id: photo.id,
+                                selected: selectedPhotoId == photo.id,
+                                current: photo.scale) {
                                 onPhotoScale?(photo.id, $0)
                             } : nil)
                         .simultaneousGesture(photoHitMode == .editable
-                            ? pinchRotate112(key: "pinch-p:" + photo.id,
-                                             current: photo.rotation) {
+                            ? pinchRotateLive113(
+                                key: "p:" + photo.id,
+                                kind: "photo", id: photo.id,
+                                selected: selectedPhotoId == photo.id,
+                                current: photo.rotation) {
                                 onPhotoRotate?(photo.id, $0)
                             } : nil)
                         .allowsHitTesting(photoHitMode != .none)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // (113) §4.1：画布出现即落渲染帧对账（原点取
+            // 全局帧——书页滚动面以出现时点为准、offset
+            // 同行对照；打印 ImageRenderer 下同路触发）。
+            .onAppear {
+                logRenderedFrames113(
+                    origin: geo.frame(in: .global).origin,
+                    size: geo.size)
+            }
         }
     }
 
@@ -4323,38 +4555,113 @@ struct DiaryPlacementCanvas99: View {
             )
     }
 
-    /// (112) 双指捏合缩放（Miller (111) 验收第 5 条⑤：
-    /// 贴纸旋转/缩放/移动手势不灵敏须重做）——直接在物
-    /// 上双指捏合：起手捕获起始 scale、捏合倍率直乘，
-    /// 宿主钳 [0.35, 3] 后落盘。与单指拖动 simultaneous
-    /// 并行（拖动管位置、捏合管大小/角度，互不抢占）。
-    private func pinchScale112(key: String, current: Double,
-                               apply: @escaping (Double) -> Void) -> some Gesture {
+    /// (113) 双指捏合缩放（活变换版，覆盖 (112) 直写
+    /// 版）：手势期只更新 livePinch113 的 factor（视图
+    /// transform 跟手），**不写宿主数据**——照片旧制每
+    /// 帧写 scale 触发整页重渲染＋posterImage 同步磁盘
+    /// 解码＝捏合闪屏（§4.4 定源）；松手按起始 scale×
+    /// 最终倍率提交一次。起手落 p113 diary gesture（via
+    /// ＋起手 selected 态，免点选自证）；照片另落
+    /// p113 diary photo zoom（手势期帧数＋applies=0）。
+    private func pinchScaleLive113(key: String, kind: String,
+                                   id: String, selected: Bool,
+                                   current: Double,
+                                   commit: @escaping (Double) -> Void)
+        -> some Gesture {
         MagnificationGesture()
             .onChanged { factor in
                 if scaleStart110?.key != key {
                     scaleStart110 = (key, current)
+                    Breadcrumbs.log("p113 diary gesture via=body-pinch"
+                        + " kind=\(kind) id=\(id)"
+                        + " selected=\(selected ? 1 : 0)")
                 }
-                guard let start = scaleStart110 else { return }
-                apply(start.scale * Double(factor))
+                var live = livePinch113[key] ?? LivePinch113()
+                live.factor = factor
+                live.frames += 1
+                livePinch113[key] = live
             }
-            .onEnded { _ in scaleStart110 = nil }
+            .onEnded { factor in
+                let start = scaleStart110?.key == key
+                    ? scaleStart110!.scale : current
+                if kind == "photo" {
+                    Breadcrumbs.log("p113 diary photo zoom id=\(id)"
+                        + " frames=\(livePinch113[key]?.frames ?? 0)"
+                        + " applies=0 commit=1 mode=transform")
+                }
+                commit(start * Double(factor))
+                livePinch113[key] = nil
+                if scaleStart110?.key == key { scaleStart110 = nil }
+            }
     }
 
-    /// (112) 双指旋转：起手捕获起始角度、增量直加（宿
-    /// 主 onRotate 口径为绝对角弧度）。↻ 点按步进保留
-    /// 作微调。
-    private func pinchRotate112(key: String, current: Double,
-                                apply: @escaping (Double) -> Void) -> some Gesture {
+    /// (113) 双指旋转（活变换版）：同捏合口径——手势期
+    /// 只叠 rotationEffect 活角，松手提交绝对角一次。
+    private func pinchRotateLive113(key: String, kind: String,
+                                    id: String, selected: Bool,
+                                    current: Double,
+                                    commit: @escaping (Double) -> Void)
+        -> some Gesture {
         RotationGesture()
             .onChanged { angle in
                 if rotateStart112?.key != key {
                     rotateStart112 = (key, current)
+                    Breadcrumbs.log("p113 diary gesture via=body-rotate"
+                        + " kind=\(kind) id=\(id)"
+                        + " selected=\(selected ? 1 : 0)")
                 }
-                guard let start = rotateStart112 else { return }
-                apply(start.rotation + angle.radians)
+                var live = livePinch113[key] ?? LivePinch113()
+                live.angle = angle.radians
+                livePinch113[key] = live
             }
-            .onEnded { _ in rotateStart112 = nil }
+            .onEnded { angle in
+                let start = rotateStart112?.key == key
+                    ? rotateStart112!.rotation : current
+                commit(start + angle.radians)
+                livePinch113[key] = nil
+                if rotateStart112?.key == key { rotateStart112 = nil }
+            }
+    }
+
+    /// (113) §4.3 旋转把手（可拖版）：视觉与 handle110
+    /// 同（32pt 圆＋padding 扩 44 热区）；拖动连续转角
+    /// （横拖右/纵拖上为顺时针，140pt ≈ 90°），轻点
+    /// （位移 <4pt）仍步进 +15° 微调（(112) 旧行为保
+    /// 留）。起手落痕 via=handle-rotate。
+    private func rotateHandle113(key: String, current: Double,
+                                 apply: @escaping (Double) -> Void)
+        -> some View {
+        Image(systemName: "arrow.clockwise")
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(Color(white: 0.25)))
+            .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+            .padding(6)
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        if rotateHandleStart113?.key != key {
+                            rotateHandleStart113 = (key, current)
+                            Breadcrumbs.log("p113 diary gesture"
+                                + " via=handle-rotate key=\(key)")
+                        }
+                        guard let start = rotateHandleStart113
+                        else { return }
+                        let delta = Double(v.translation.width
+                            - v.translation.height) / 140
+                            * (Double.pi / 2)
+                        apply(start.rotation + delta)
+                    }
+                    .onEnded { v in
+                        if abs(v.translation.width) < 4,
+                           abs(v.translation.height) < 4 {
+                            apply(current + Double.pi / 12)
+                        }
+                        rotateHandleStart113 = nil
+                    }
+            )
     }
 
     /// (109) 照片拖动：与贴纸 dragGesture 同式（起拖记原
@@ -4368,6 +4675,9 @@ struct DiaryPlacementCanvas99: View {
             .onChanged { value in
                 if photoDragStart109?.id != photo.id {
                     photoDragStart109 = (photo.id, photo.fx, photo.fy)
+                    Breadcrumbs.log("p113 diary gesture via=body-drag"
+                        + " kind=photo id=\(photo.id)"
+                        + " selected=\(selectedPhotoId == photo.id ? 1 : 0)")
                     onPhotoSelect?(photo.id)
                 }
                 guard let start = photoDragStart109 else { return }
@@ -4402,6 +4712,9 @@ struct DiaryPlacementCanvas99: View {
             .onChanged { value in
                 if dragStart101?.name != placement.name {
                     dragStart101 = (placement.name, placement.fx, placement.fy)
+                    Breadcrumbs.log("p113 diary gesture via=body-drag"
+                        + " kind=sticker id=\(placement.name)"
+                        + " selected=\(selectedName == placement.name ? 1 : 0)")
                     onSelect?(placement.name)
                 }
                 guard let start = dragStart101 else { return }

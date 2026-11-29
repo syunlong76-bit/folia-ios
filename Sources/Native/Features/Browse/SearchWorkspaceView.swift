@@ -401,8 +401,18 @@ struct SearchWorkspaceView: View {
     /// 系加深＋勾＋全不透明，未选态退半透。弹出/收起由
     /// 宿主转场（弹簧＋右上锚缩放淡入）承担，点单条胶囊
     /// 本体另有按压回弹（buttonStyle）。
+    /// (113) 改竖排（Miller (112) 真机改令）：展开时纵向
+    /// 一列三条（网易云/QQ音乐/酷狗自上而下），锚在右上
+    /// 平台入口胶囊下方——宿主容器已右锚（HStack＋
+    /// Spacer），本列 alignment=.trailing 逐条右对齐；
+    /// iOS 弹簧弹出/收起（宿主转场 topTrailing 锚缩放淡
+    /// 入不变）、底色随搜索页主题背景、毛玻璃、三源聚
+    /// 合多选语义全不变（网易云恒开不可点、QQ/酷狗
+    /// toggle＋持久化）。横竖屏成立，竖列高 3×36＋2×8
+    /// ＝124pt、锚顶距沿宿主口径（头部顶 padding＋46），
+    /// 不遮搜索框与页签（展开层在头部行下方）。
     private var providerCapsules112: some View {
-        HStack(spacing: 8) {
+        VStack(alignment: .trailing, spacing: 8) {
             providerCapsule112(title: "网易云", checked: true,
                                enabled: false) {}
             providerCapsule112(title: "QQ音乐", checked: qqEnabled62,
@@ -452,9 +462,16 @@ struct SearchWorkspaceView: View {
 
     /// (112) 平台胶囊落痕：三胶囊态＋聚合源数（网易云恒
     /// 1＋QQ/酷狗开关），展开/收起/切换同行可判读。
+    /// (113) 续编：同点加 p113 行（layout=vertical 自证）。
     private func logSearchPlatform112(event: String) {
         let sources = 1 + (qqEnabled62 ? 1 : 0) + (kugouEnabled62 ? 1 : 0)
         Breadcrumbs.log("p112 search platform event=\(event)"
+            + " open=\(providerMenuOpen110 ? 1 : 0)"
+            + " ne=1 qq=\(qqEnabled62 ? 1 : 0)"
+            + " kg=\(kugouEnabled62 ? 1 : 0)"
+            + " sources=\(sources)")
+        Breadcrumbs.log("p113 search platform event=\(event)"
+            + " layout=vertical"
             + " open=\(providerMenuOpen110 ? 1 : 0)"
             + " ne=1 qq=\(qqEnabled62 ? 1 : 0)"
             + " kg=\(kugouEnabled62 ? 1 : 0)"
@@ -873,15 +890,24 @@ struct SearchWorkspaceView: View {
                 }
 
                 // (98) 第 7 条：单击展开的卡内详情——大播放钮
-                // （起播后回墙、由 84 胶囊台承接）＋三枚语义
-                // 动作（收藏到歌单/进日记本/我喜欢）。
+                // ＋三枚语义动作（收藏到歌单/进日记本/我喜欢）。
+                // (113) §三.2 改令（覆盖 (98)「起播后回墙」旧
+                // 设计，log-112-analysis §四定源）：播放钮不
+                // 再 onClose() dismiss 搜索容器——点播后就地
+                // 在搜索页弹胶囊台播放：setQueue 经
+                // SearchHostPresenter 漏斗起播，容器内
+                // SearchDeck104 订阅 currentTrack 变化自动
+                // 弹台（trackChanged→setVisible），deck claim
+                // 本就在位、页面不跳转、全局队列单源同步。
                 if expandedId98 == item.id {
                     VStack(spacing: 10) {
                         Button {
                             guard !item.isUnavailable else { return }
                             Breadcrumbs.log("p98 search play id=\(track.id)")
                             onPlaySong(track, songs.map(\.track))
-                            onClose()
+                            Breadcrumbs.log("p113 search play"
+                                + " id=\(track.id)"
+                                + " deckHost=search dismissed=0")
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "play.fill")

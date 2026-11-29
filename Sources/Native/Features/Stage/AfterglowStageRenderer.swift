@@ -213,7 +213,8 @@ final class AfterglowStageRenderer: NSObject, LyricStageRenderer {
         let scale = rootView.contentScaleFactor
         var proof = LyricStageRotationProof110(texPixelSize: CGSize(
             width: rootView.bounds.width * scale,
-            height: rootView.bounds.height * scale))
+            height: rootView.bounds.height * scale),
+            reportedScale: scale)
         if let first = wordViews.first, let last = wordViews.last {
             let naturalW = wordViews.reduce(CGFloat(0)) { $0 + $1.bounds.width }
             proof.glyphAspectErrorPct = LyricStageRotationProof110

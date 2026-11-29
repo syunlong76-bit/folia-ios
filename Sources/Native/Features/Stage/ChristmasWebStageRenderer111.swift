@@ -24,7 +24,10 @@ import WebKit
 // 源）；(111) App 副本 md5 368647f4dd582a8f971793d86f6dae6b（剔内置
 // 歌＋注入桥后）。(112) 副本 md5 4ee1f89da7eadfc548ff5907b6a2221f
 // （package-xmas-web-112.py：另加 #bar 隐藏＋长句多行采样，
-// 分享源页面一字未动）。最终锁定以 Miller 对独立网页版的测试结论
+// 分享源页面一字未动）。(113) 副本 md5 405aa0d0b895bec71cb757d7d76d29cc
+// （package-xmas-web-113.py：源换圣诞网页优化十项后的
+// showcase 构建 md5 278632d553de2c8836d5e6dfdbee11f5，另注入
+// (113) 旋转回执 rotack 监听，见 §二.2）。最终锁定以 Miller 对独立网页版的测试结论
 // 为准（report-111 单列）。
 
 /// 本地资源服务：app-xmas111://page/<相对路径> → Bundle 的
@@ -102,6 +105,28 @@ final class ChristmasWebStageRenderer111: NSObject, LyricStageRenderer {
     private var lastSyncWall111: CFTimeInterval = 0
     private var playing111 = false
     private(set) var rotationRebuildToken = 0
+
+    // MARK: (113) 旋转回执（rotack）
+
+    /// (113) §二.1：WebView 类渲染器无原生纹理面——verify
+    /// 免 texEq，改判 frameEq＋页面 rotack 回执。
+    var rotationProofNeedsTexture: Bool { false }
+
+    /// 最近一记页面 rotack（页面 resize 处理完成后回 post：
+    /// innerWidth/innerHeight/drawingBuffer 宽高/resize 后
+    /// 首个 rAF 毫秒数＋到达时刻）。
+    private(set) var lastRotack113: (iw: Int, ih: Int, bufW: Int,
+        bufH: Int, rafMs: Int, at: CFTimeInterval)?
+    /// rotack 到达回调（宿主在 landed 有界等待时挂）。
+    var onRotack113: (() -> Void)?
+
+    /// 回执是否对位目标尺寸（点尺寸，±1）且新鲜（2s 内）。
+    func rotackMatches113(target: CGSize) -> Bool {
+        guard let r = lastRotack113,
+              CACurrentMediaTime() - r.at <= 2 else { return false }
+        return abs(r.iw - Int(target.width.rounded())) <= 1
+            && abs(r.ih - Int(target.height.rounded())) <= 1
+    }
 
     // MARK: 生命周期
 
@@ -298,8 +323,28 @@ extension ChristmasWebStageRenderer111: WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
         guard message.name == "xmas111",
-              let body = message.body as? [String: Any],
-              body["type"] as? String == "hb" else { return }
+              let body = message.body as? [String: Any] else { return }
+        // (113) §二.2：页面 resize 回执——页面侧 resize 处
+        // 理完成后 post（iw/ih＝innerWidth/innerHeight、
+        // buf＝drawingBuffer 宽高、rafMs＝resize 事件→处
+        // 理后首个 rAF 的毫秒数）。宿主落 p113 xmas
+        // rotack 并据此判 landed-verify（有界等 ≤400ms、
+        // 超时照常揭盖），不再 force 重建代偿。
+        if body["type"] as? String == "rotack" {
+            let iw = (body["iw"] as? NSNumber)?.intValue ?? -1
+            let ih = (body["ih"] as? NSNumber)?.intValue ?? -1
+            let bw = (body["bufW"] as? NSNumber)?.intValue ?? -1
+            let bh = (body["bufH"] as? NSNumber)?.intValue ?? -1
+            let raf = (body["rafMs"] as? NSNumber)?.intValue ?? -1
+            lastRotack113 = (iw, ih, bw, bh, raf, CACurrentMediaTime())
+            Breadcrumbs.log("p113 xmas rotack"
+                + " gen=\(rotationRebuildToken)"
+                + " iw=\(iw) ih=\(ih) buf=\(bw)x\(bh)"
+                + " rAFms=\(raf)")
+            onRotack113?()
+            return
+        }
+        guard body["type"] as? String == "hb" else { return }
         let fps = (body["fps"] as? NSNumber)?.doubleValue ?? -1
         let tris = (body["tris"] as? NSNumber)?.intValue ?? -1
         Breadcrumbs.log("p111 xmas web hb"

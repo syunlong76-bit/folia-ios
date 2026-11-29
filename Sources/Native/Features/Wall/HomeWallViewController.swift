@@ -645,6 +645,34 @@ final class HomeWallViewController: UIViewController,
         loadEntries()
     }
 
+    /// (113) §1.5＋§七.1a：导航路径 deck 重断言（主页宿
+    /// 主）——appear 边沿按当刻布局单源（宽度约束常量＋
+    /// 宿主中线）重跑 layoutIfNeeded＋settle113 对账，
+    /// 落痕 p113 deck nav（src=live 自证）。治 (112) 实
+    /// 测「appear 时刻零检查、畸形在 +5s 闲置收起才成
+    /// 形且无人拦」。
+    private func deckNavSettle113(trigger: String) {
+        guard miniBarPresented, let bar = miniBar else { return }
+        view.layoutIfNeeded()
+        let ew = miniBarWidthConstraint?.constant
+        let ecx = bar.superview?.bounds.midX
+        let pres = bar.layer.presentation() ?? bar.layer
+        Breadcrumbs.log("p113 deck nav host=home page=home"
+            + " trig=\(trigger)"
+            + " pw=\(Int(pres.frame.width))"
+            + " ew=\(ew.map { String(Int($0)) } ?? "-")"
+            + " pcx=\(Int(pres.frame.midX))"
+            + " ecx=\(ecx.map { String(Int($0)) } ?? "-")"
+            + " src=live")
+        _ = DeckShell110.settle113(
+            host: "home", page: "home", bar: bar,
+            blur: miniBlurView, glass: miniGlassTint,
+            theme: miniThemeLayer,
+            spec: DeckThemeLayoutSpec.make(collapsed: miniBarCollapsed),
+            expectedWidth: ew, expectedCenterX: ecx,
+            morphDuration: 0.1)
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         // (93) C3：版式单一状态回显——歌单页缝胶囊可能已
@@ -667,6 +695,8 @@ final class HomeWallViewController: UIViewController,
             setMiniBarContentsAlpha(target ? 0 : 1)
             setMiniBarContentsInteractive(!target)
         }
+        // (113) §1.5/§七.1a：appear 边沿 deck 重断言。
+        deckNavSettle113(trigger: "willAppear")
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -698,6 +728,8 @@ final class HomeWallViewController: UIViewController,
         refreshHomeTrackPill62()
         Breadcrumbs.log("wall.appear kind=home")
         Breadcrumbs.log("home appear")
+        // (113) §1.5：布局落定后 deck 再断言一次。
+        deckNavSettle113(trigger: "didAppear")
         // (82) 第 4 条：岛中央簇强制重发（页态=home）。
         PetIslandLayer.shared.forceResendCenter82(page: "home")
         // (62) WB §4.8：S 键命令需本墙在响应链上（外接键盘场景）。
@@ -869,7 +901,8 @@ final class HomeWallViewController: UIViewController,
                 DeckShell110.apply(bar: bar, blur: self.miniBlurView,
                                    glass: self.miniGlassTint,
                                    theme: self.miniThemeLayer,
-                                   collapsed: self.miniBarCollapsed)
+                                   collapsed: self.miniBarCollapsed,
+                                   host: "home")
                 DeckGeometry102.log(host: "home", bar: bar,
                                     blur: self.miniBlurView,
                                     glass: self.miniGlassTint,
@@ -878,14 +911,17 @@ final class HomeWallViewController: UIViewController,
                 // (112) 帧级复核（主页墙宿主）：期望宽＝刚
                 // 在上方重写的约束单源值（min(宽,高)−24）、
                 // 期望中心＝宿主中线，呈现值对账＋不达标纠正。
-                _ = DeckShell110.settle112(
-                    host: "home", bar: bar, blur: self.miniBlurView,
+                // (113) §一.3：换 settle113 剥离式纠正。
+                _ = DeckShell110.settle113(
+                    host: "home", page: "home", bar: bar,
+                    blur: self.miniBlurView,
                     glass: self.miniGlassTint,
                     theme: self.miniThemeLayer,
                     spec: DeckThemeLayoutSpec.make(
                         collapsed: self.miniBarCollapsed),
                     expectedWidth: min(size.width, size.height) - 24,
-                    expectedCenterX: bar.superview?.bounds.midX)
+                    expectedCenterX: bar.superview?.bounds.midX,
+                    morphDuration: 0.1)
             }
         }
     }
@@ -2974,7 +3010,7 @@ final class HomeWallViewController: UIViewController,
         // 再手写。
         DeckShell110.apply(bar: miniBar, blur: miniBlurView,
                            glass: miniGlassTint, theme: miniThemeLayer,
-                           collapsed: collapsed)
+                           collapsed: collapsed, host: "home")
         // 收起态命中带（3.7 (21.1)）：视觉仍 16pt，纵向命中
         // 扩到 44pt（上下各 14pt）；展开态归零，原分发不变。
         // 全部形态切换（收起/展开/边沿复位）都经此收口，开关
@@ -3022,12 +3058,16 @@ final class HomeWallViewController: UIViewController,
             // (112) 帧级复核（主页墙形态收口点）：期望宽＝
             // 宽度约束单源（min(宽,高)−24 由布局点恒写）、
             // 期望中心＝宿主中线。
-            _ = DeckShell110.settle112(
-                host: "home", bar: bar, blur: miniBlurView,
+            // (113) §一.3：换 settle113（剥离式＋postmorph
+            // 复读，morphDuration＝形态弹簧 0.5）。
+            _ = DeckShell110.settle113(
+                host: "home", page: "home", bar: bar,
+                blur: miniBlurView,
                 glass: miniGlassTint, theme: miniThemeLayer,
                 spec: DeckThemeLayoutSpec.make(collapsed: collapsed),
                 expectedWidth: miniBarWidthConstraint?.constant,
-                expectedCenterX: bar.superview?.bounds.midX)
+                expectedCenterX: bar.superview?.bounds.midX,
+                morphDuration: 0.5)
         }
         // (63) 第 2 条形态面包屑：每次形态收口落一行——标志/
         // 几何高/三识别器启停位同行，下轮日志一次判清标志与

@@ -253,6 +253,17 @@ protocol LyricStageRenderer: AnyObject {
     /// 的目标值。默认实现按 view.bounds×contentScaleFactor
     /// 给纹理尺寸、黑边/字形为 nil（未采样）。
     func rotationProof110() -> LyricStageRotationProof110
+    /// (113) §二.1/§七.2a：verify 的 tex 等式是否适用于本渲
+    /// 染器。WebView 类渲染器（ChristmasWebStageRenderer111）
+    /// 没有原生纹理面、tex 恒为点尺寸，texEq 对它在任何旋
+    /// 转下不可能为真（(111) 圣诞恒假定源）——覆写 false 后
+    /// verify 改判 frameEq＋页面 rotack 回执。其余渲染器默
+    /// 认 true，但 tex 改与 proof 自报 scale 对判（见
+    /// LyricStageRotationProof110.reportedScale），不再拿
+    /// 屏 scale 硬套 UIView 渲染器（(112) afterglow 定源：
+    /// 其自报 tex 用 contentScaleFactor=1、verify 按 3 期
+    /// 望而恒假，与圣诞同族不同机制）。
+    var rotationProofNeedsTexture: Bool { get }
 }
 
 /// (110) 旋转取证值：texPixelSize 为重建后实际输出的像素
@@ -265,6 +276,13 @@ struct LyricStageRotationProof110 {
     var texPixelSize: CGSize
     var blackEdgeFraction: Double? = nil
     var glyphAspectErrorPct: Double? = nil
+    /// (113) §七.2a：proof 自报 scale——texPixelSize 是按
+    /// 何 scale 从 bounds 算出的（UIView 类＝其 rootView
+    /// 的 contentScaleFactor，取证时实测）。verify 改判
+    /// tex == bounds × reportedScale（nil 时回落屏
+    /// scale，Metal 类 drawable 口径）。与 tex 同行落痕，
+    /// scale 口径失配从此自带证据。
+    var reportedScale: CGFloat? = nil
 
     /// 字形宽高比误差通用算法：自然尺寸（建成时实测的字形
     /// 包围盒）与呈示尺寸（当刻实际帧）宽高比之差的相对值。
@@ -286,13 +304,17 @@ extension LyricStageRenderer {
     func rebuildForRotation(bounds: CGRect, scale: CGFloat) {}
     var rotationRebuildToken: Int { 0 }
     /// 默认取证：纹理尺寸 = view 实际 bounds × 实际
-    /// contentScaleFactor（读呈现侧现值，非目标值）。
+    /// contentScaleFactor（读呈现侧现值，非目标值），
+    /// reportedScale 同步自报（(113) §七.2a）。
     func rotationProof110() -> LyricStageRotationProof110 {
         let scale = view.contentScaleFactor
         return LyricStageRotationProof110(texPixelSize: CGSize(
             width: view.bounds.width * scale,
-            height: view.bounds.height * scale))
+            height: view.bounds.height * scale),
+            reportedScale: scale)
     }
+    /// (113) §二.1：默认需要纹理等式（WebView 类覆写 false）。
+    var rotationProofNeedsTexture: Bool { true }
 }
 
 /// 样式注册条目：17 种样式全量登记（id/显示名/展示序与网页侧

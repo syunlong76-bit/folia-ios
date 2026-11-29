@@ -700,6 +700,14 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
           // 次数（seq）；rty＝verifyBuffer 自派发重试次数；
           // sup＝被合并吞掉的外部 resize 总数（随 report 出）。
           var pend98 = 0, rty98 = 0;
+          // (113) §二.5：rst（seq）按旋转代归零＋按代熔断
+          // ——(112) 日志实证 p98 rot coal 的 rst 以 30Hz
+          // 从 1 递增到 840 贯穿全段（未失效空转计数，与
+          // 旋转卡的因果未定级）：gen113/seqBase113 由原
+          // 生在每代 freeze 时经 resetGen113 重置基线；
+          // 单代内链重启超 60 即 fused113，该代不再重启
+          // 合并链（只记数），并回 post 熔断行供原生落痕。
+          var gen113 = 0, seqBase113 = 0, fused113 = false;
           // (99) 第 4 条：活版方形中间态治理——旋转中途
           // WKWebView 会报一拍混合尺寸（新宽×旧高，如
           // 852×852 → buffer 2556×2556），此时 verifyBuffer
@@ -763,6 +771,8 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
             info.coal = coal97;
             info.pend = pend98;
             info.rst = seq;
+            info.gen = gen113;
+            info.rstG = seq - seqBase113;
             info.rty = rty98;
             info.sup = coal97;
             info.sq = (info.bufW > 0 && info.bufW === info.bufH
@@ -789,6 +799,9 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
             // (97) 第 3 条：自派发直通；外部连发先合并（见上）。
             // 自派发路径不重跑 verifyBuffer（旧语义：防自派发递归）。
             if (selfDispatch) { selfDispatch = false; runResizeChain97(false); return; }
+            // (113) §二.5：本代已熔断——外部 resize 只记数、
+            // 不再重启合并链（停该代 coalesce 空转）。
+            if (fused113) { coal97 += 1; return; }
             coal97 += 1;
             if (rzTimer97) { clearTimeout(rzTimer97); pend98 = 1; }
             // (98) 第 8 条：静默合并窗 120ms 归零——同拍连发
@@ -800,8 +813,17 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
             }, 0);
           }
           function runResizeChain97(doVerify) {
+            if (fused113) return;
             if (doVerify) verifyBuffer();
             seq += 1;
+            // (113) §二.5：单代链重启超 60 熔断——本链即
+            // 停（不再起 rAF 稳定帧链），回 post 熔断行。
+            if (seq - seqBase113 > 60) {
+              fused113 = true;
+              post({ type: 'p113CoalFuse', gen: gen113,
+                     rst: seq - seqBase113 });
+              return;
+            }
             var mySeq = seq;
             resizeDoneSent = false;
             report('resize');
@@ -836,7 +858,12 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
             requestAnimationFrame(tick);
           }
           window.addEventListener('resize', onResize);
-          window.__foliaP94 = { report: report, onResize: onResize };
+          window.__foliaP94 = { report: report, onResize: onResize,
+            // (113) §二.5：原生每代 freeze 调——rst 基线
+            // 归零、熔断复位、代号 +1。
+            resetGen113: function () {
+              gen113 += 1; seqBase113 = seq; fused113 = false;
+            } };
           if (document.readyState === 'complete') {
             setTimeout(function () { verifyBuffer(); report('init'); }, 0);
           } else {
@@ -1624,6 +1651,23 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
     /// 共用同一 WebView，上一宿主的缩放/内边距不许带进新朝
     /// 向），并触发注入核查脚本的一轮 resize 核查（94-8 的
     /// buffer 校验与 stageReady 回报都挂在它的 resize 链上）。
+    /// (113) §二.5：旋转代归零入口——舞台 freeze 时调：
+    /// 注入脚本的 rst 基线按代重置＋熔断复位。首次触发
+    /// 落 p113 rot coal src 行（每会话一次，带调用点标
+    /// 识与当刻样式），后续代只重置不重复落 src。
+    private var rotCoalSrcLogged113 = false
+    func resetRotCoalGen113(style: String) {
+        if !rotCoalSrcLogged113 {
+            rotCoalSrcLogged113 = true
+            Breadcrumbs.log("p113 rot coal"
+                + " src=prepareRotationResize94 style=\(style)")
+        }
+        webView.evaluateJavaScript(
+            "window.__foliaP94 && window.__foliaP94.resetGen113"
+                + " ? window.__foliaP94.resetGen113() : -1",
+            completionHandler: nil)
+    }
+
     func prepareRotationResize94() {
         let sv = webView.scrollView
         sv.contentInsetAdjustmentBehavior = .never
@@ -2230,7 +2274,10 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
                 let pend = (body["pend"] as? NSNumber)?.intValue ?? 0
                 let rst = (body["rst"] as? NSNumber)?.intValue ?? 0
                 let sup = (body["sup"] as? NSNumber)?.intValue ?? 0
-                Breadcrumbs.log("p98 rot coal pend=\(pend) rst=\(rst) sup=\(sup)")
+                let gen113 = (body["gen"] as? NSNumber)?.intValue ?? -1
+                let rstG113 = (body["rstG"] as? NSNumber)?.intValue ?? -1
+                Breadcrumbs.log("p98 rot coal pend=\(pend) rst=\(rst) sup=\(sup)"
+                    + " gen=\(gen113) rstG=\(rstG113)")
             }
             // contentsScale 纪律：不许被改成 1（或任何非屏幕值），
             // 发现即复原并在同一行留痕。
@@ -2239,6 +2286,12 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
                 webView.layer.contentsScale = screenScale
                 Breadcrumbs.log("p94 web cs restored=\(screenScale)")
             }
+        case "p113CoalFuse":
+            // (113) §二.5：页面合并链单代重启超 60 熔断
+            // （注入脚本侧已停该代 coalesce），原生落痕。
+            let gen = (body["gen"] as? NSNumber)?.intValue ?? -1
+            let rst = (body["rst"] as? NSNumber)?.intValue ?? -1
+            Breadcrumbs.log("p113 rot coal fuse gen=\(gen) rst=\(rst)")
         case "stageResizeDone":
             // (94) 94-6：WebView resize 完成（buffer 已与新尺寸
             // 对齐）——四齐门之二，桥侧落行、舞台侧经回调结算。

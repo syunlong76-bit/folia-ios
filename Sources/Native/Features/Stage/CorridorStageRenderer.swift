@@ -249,7 +249,8 @@ final class CorridorStageRenderer: NSObject, LyricStageRenderer {
         let scale = rootView.contentScaleFactor
         var proof = LyricStageRotationProof110(texPixelSize: CGSize(
             width: rootView.bounds.width * scale,
-            height: rootView.bounds.height * scale))
+            height: rootView.bounds.height * scale),
+            reportedScale: scale)
         if let live = liveIndex, let content = contents[live],
            let first = content.wordViews.first,
            let last = content.wordViews.last {

@@ -893,6 +893,106 @@ struct DeckThemeLayoutSpec {
     }
 }
 
+/// (113) §一.1＋§七.1d：动画按 keyPath 剥离——遍历 layer
+/// 的 animationKeys()，凡 CAPropertyAnimation 的 keyPath
+/// 命中目标集（含 CAAnimationGroup 展开子动画递归检查）
+/// 一律移除。(111) 的 removeAnimation(forKey:"cornerRadius")
+/// 按 key 定点清除对 group/异 key/系统生成 key 全部落空
+/// （log-111-analysis §1.4）；(112) 日志又证实被钉死的不
+/// 只 cornerRadius，还有帧宽（pw=257）与中心（pcx=256）
+/// ——bounds/position 类动画同样残留（log-112-analysis
+/// §七.1d，与 (111) DS 的 A2 互证）。剥离条数 >0 落
+/// p113 deck strip；groups=1 表示被剥动画含动画组。
+enum DeckAnimStrip113 {
+    /// 帧/圆角类 keyPath 集（bar/blur/glass/theme 四层用）。
+    static let frameKeyPaths: Set<String> = [
+        "cornerRadius", "bounds", "position",
+    ]
+
+    /// 递归判动画（含组内子动画）是否命中 keyPath 集，
+    /// 第二返回值＝路径上是否经过动画组。
+    private static func matches(_ anim: CAAnimation,
+                                keyPaths: Set<String>)
+        -> (hit: Bool, viaGroup: Bool) {
+        if let group = anim as? CAAnimationGroup {
+            for sub in group.animations ?? [] {
+                let r = matches(sub, keyPaths: keyPaths)
+                if r.hit { return (true, true) }
+            }
+            return (false, true)
+        }
+        guard let prop = anim as? CAPropertyAnimation,
+              let kp = prop.keyPath else { return (false, false) }
+        return (keyPaths.contains(kp), false)
+    }
+
+    @discardableResult
+    static func strip(layer: CALayer?, host: String, name: String,
+                      keyPaths: Set<String> = frameKeyPaths) -> Int {
+        guard let layer else { return 0 }
+        var removed: [String] = []
+        var groups = 0
+        for key in layer.animationKeys() ?? [] {
+            guard let anim = layer.animation(forKey: key)
+            else { continue }
+            let r = matches(anim, keyPaths: keyPaths)
+            if r.hit {
+                if r.viaGroup || anim is CAAnimationGroup {
+                    groups = 1
+                }
+                layer.removeAnimation(forKey: key)
+                removed.append(key)
+            }
+        }
+        if !removed.isEmpty {
+            Breadcrumbs.log("p113 deck strip host=\(host)"
+                + " layer=\(name) n=\(removed.count)"
+                + " keys=\(removed.joined(separator: ","))"
+                + " groups=\(groups)")
+        }
+        return removed.count
+    }
+
+    /// (113) §一.2①：bar 层动画全量 dump——cornerOk=0 时
+    /// 落 p113 deck anim，供「残留 vs 被重加 vs group」
+    /// 分判（keyPath/toValue/fillMode/removedOnCompletion/
+    /// beginTime 已过时长，group 展开）。
+    static func dumpAnim113(host: String, page: String, bar: UIView) {
+        let layer = bar.layer
+        let keys = layer.animationKeys() ?? []
+        var details: [String] = []
+        func describe(_ anim: CAAnimation, _ prefix: String) {
+            if let group = anim as? CAAnimationGroup {
+                details.append("\(prefix):group")
+                for (i, sub) in (group.animations ?? []).enumerated() {
+                    describe(sub, "\(prefix).\(i)")
+                }
+                return
+            }
+            guard let prop = anim as? CAPropertyAnimation else {
+                details.append("\(prefix):other")
+                return
+            }
+            let elapsed = prop.beginTime > 0
+                ? Int((CACurrentMediaTime() - prop.beginTime) * 1000)
+                : -1
+            details.append("\(prefix):kp=\(prop.keyPath ?? "-")"
+                + ",to=\(String(describing: prop.toValue))"
+                + ",fill=\(prop.fillMode.rawValue)"
+                + ",roc=\(prop.isRemovedOnCompletion ? 1 : 0)"
+                + ",el=\(elapsed)")
+        }
+        for key in keys {
+            if let anim = layer.animation(forKey: key) {
+                describe(anim, key)
+            }
+        }
+        Breadcrumbs.log("p113 deck anim host=\(host) page=\(page)"
+            + " keys=\(keys.joined(separator: ","))"
+            + " detail=\(details.joined(separator: ";"))")
+    }
+}
+
 /// (110) A 改版：播放台四层几何收口唯一入口——按
 /// DeckThemeLayoutSpec 参数单源写值：四层圆角同写 spec
 /// 半径；主题层从 spec 生成自己的 mask（不与任何宿主
@@ -906,14 +1006,17 @@ struct DeckThemeLayoutSpec {
 /// 不在此强改。
 enum DeckShell110 {
     static func apply(bar: UIView?, blur: UIView?, glass: UIView?,
-                      theme: MiniPlayerThemeLayer?, collapsed: Bool) {
+                      theme: MiniPlayerThemeLayer?, collapsed: Bool,
+                      host: String = "?") {
         apply(spec: DeckThemeLayoutSpec.make(collapsed: collapsed),
-              bar: bar, blur: blur, glass: glass, theme: theme)
+              bar: bar, blur: blur, glass: glass, theme: theme,
+              host: host)
     }
 
     static func apply(spec: DeckThemeLayoutSpec,
                       bar: UIView?, blur: UIView?, glass: UIView?,
-                      theme: MiniPlayerThemeLayer?) {
+                      theme: MiniPlayerThemeLayer?,
+                      host: String = "?") {
         let radius = spec.uniformRadius
         // (111) 圆角互串根治：本收口常被宿主在 UIView 弹簧
         // 动画块内调用（歌单页 collapse/expand 把 setMiniBar-
@@ -926,12 +1029,22 @@ enum DeckShell110 {
         // removeAnimation(forKey:"cornerRadius") 清存量，
         // 半径写值即呈现值（形态切换的帧动画由宿主对 bar
         // 帧本身的弹簧负责，与圆角无关）。
+        // (113) §一.1＋§七.1d：存量清理从「按 key 删」升级
+        // 为「按 keyPath 剥离」——keyPath 集扩到
+        // {cornerRadius, bounds, position}（(112) 实测帧宽
+        // 与中心同样被动画终值钉死），四层＋主题 mask 层
+        // （mask 只查 path 本体）在写值之前、同一
+        // CATransaction 内剥离，剥离条数落 p113 deck strip。
         UIView.performWithoutAnimation {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for layer in [bar?.layer, blur?.layer, glass?.layer,
-                      theme?.layer] {
-            layer?.removeAnimation(forKey: "cornerRadius")
+        DeckAnimStrip113.strip(layer: bar?.layer, host: host, name: "bar")
+        DeckAnimStrip113.strip(layer: blur?.layer, host: host, name: "blur")
+        DeckAnimStrip113.strip(layer: glass?.layer, host: host, name: "glass")
+        DeckAnimStrip113.strip(layer: theme?.layer, host: host, name: "theme")
+        if let mask = theme?.layer.mask {
+            DeckAnimStrip113.strip(layer: mask, host: host, name: "mask",
+                                   keyPaths: ["path"])
         }
         bar?.layer.cornerRadius = radius
         if let bar, bar.layer.shadowOpacity > 0 {
@@ -994,7 +1107,7 @@ enum DeckShell110 {
         var fixed = 0
         if !result.0 {
             apply(spec: spec, bar: bar, blur: blur, glass: glass,
-                  theme: theme)
+                  theme: theme, host: host)
             fixed = 1
             result = check()
         }
@@ -1041,7 +1154,7 @@ enum DeckShell110 {
         var fixed = 0
         if !result.0 {
             apply(spec: spec, bar: bar, blur: blur, glass: glass,
-                  theme: theme)
+                  theme: theme, host: host)
             bar.superview?.layoutIfNeeded()
             fixed = 1
             result = check()
@@ -1056,6 +1169,106 @@ enum DeckShell110 {
             + (result.1.isEmpty ? "" : " bad=\(result.1)"))
         return result.0
     }
+
+    /// (113) §一.3＋§七.1a/1b/1c：剥离式纠正——settle112 已
+    /// 被 (112) 整段日志证伪（fixed 只写日志不改呈现：同
+    /// 事件同毫秒呈现帧纹丝不动、同一坏值跨事件逐字复
+    /// 发、thin 全段无全绿），其纠正动作只是重跑 apply、
+    /// 剥不掉被动画终值钉死的 presentation。本函数纠正＝
+    /// 「按 keyPath 剥离四层＋mask 动画（§一.1）→ 再
+    /// apply → 当场复读 → morph 完成后复读」，两次复读
+    /// 落 p113 deck settle recheck 并标注读数相位
+    /// phase=immediate/postmorph（§七.1c：+100ms 固定复
+    /// 读可能仍落在闲置收起 morph 时长内，复读延迟取
+    /// max(100ms, morph 预计时长)）。主落痕 p113 deck
+    /// frame 带 page 字段区分页面与物理宿主（§七.1b：
+    /// (112) 歌单页事件全记在 wall 名下、host=playlist
+    /// 的 settle 行为零）。
+    /// morphDuration：调用点所处 morph 的预计时长（闲置
+    /// 收起/展开弹簧 0.5；旋转 completion/appear 等已落
+    /// 定点传 0.1，复读即走 100ms 下限）。
+    static func settle113(host: String, page: String, bar: UIView,
+                          blur: UIView?, glass: UIView?,
+                          theme: MiniPlayerThemeLayer?,
+                          spec: DeckThemeLayoutSpec,
+                          expectedWidth: CGFloat?,
+                          expectedCenterX: CGFloat?,
+                          morphDuration: TimeInterval = 0.5) -> Bool {
+        func check() -> (ok: Bool, bad: String, corner: CGFloat) {
+            let pres = bar.layer.presentation() ?? bar.layer
+            let pf = pres.frame
+            var bad: [String] = []
+            if let ew = expectedWidth, abs(pf.width - ew) > 1 {
+                bad.append("pw=\(Int(pf.width))/ew=\(Int(ew))")
+            }
+            if let ecx = expectedCenterX, abs(pf.midX - ecx) > 1 {
+                bad.append("pcx=\(Int(pf.midX))/ecx=\(Int(ecx))")
+            }
+            if abs(pres.cornerRadius - spec.uniformRadius) > 0.5 {
+                bad.append("pr=\(String(format: "%.1f", pres.cornerRadius))"
+                    + "/er=\(String(format: "%.1f", spec.uniformRadius))")
+            }
+            return (bad.isEmpty, bad.joined(separator: ","),
+                    pres.cornerRadius)
+        }
+        func correct() {
+            DeckAnimStrip113.strip(layer: bar.layer, host: host,
+                                   name: "bar")
+            DeckAnimStrip113.strip(layer: blur?.layer, host: host,
+                                   name: "blur")
+            DeckAnimStrip113.strip(layer: glass?.layer, host: host,
+                                   name: "glass")
+            DeckAnimStrip113.strip(layer: theme?.layer, host: host,
+                                   name: "theme")
+            if let mask = theme?.layer.mask {
+                DeckAnimStrip113.strip(layer: mask, host: host,
+                                       name: "mask", keyPaths: ["path"])
+            }
+            apply(spec: spec, bar: bar, blur: blur, glass: glass,
+                  theme: theme, host: host)
+            bar.superview?.layoutIfNeeded()
+        }
+        var result = check()
+        var fixed = 0
+        if !result.ok {
+            correct()
+            fixed = 1
+            result = check()
+            Breadcrumbs.log("p113 deck settle recheck host=\(host)"
+                + " page=\(page) phase=immediate"
+                + " ok=\(result.ok ? 1 : 0)"
+                + " corner=\(String(format: "%.1f", result.corner))"
+                + (result.bad.isEmpty ? "" : " bad=\(result.bad)"))
+        }
+        let pres0 = bar.layer.presentation() ?? bar.layer
+        Breadcrumbs.log("p113 deck frame host=\(host) page=\(page)"
+            + " pw=\(Int(pres0.frame.width))"
+            + " ew=\(expectedWidth.map { String(Int($0)) } ?? "-")"
+            + " pcx=\(Int(pres0.frame.midX))"
+            + " ecx=\(expectedCenterX.map { String(Int($0)) } ?? "-")"
+            + " ok=\(result.ok ? 1 : 0) fixed=\(fixed)"
+            + (result.bad.isEmpty ? "" : " bad=\(result.bad)"))
+        // morph 完成复读：已落定点（appear/旋转 completion）
+        // 传小 morphDuration 时即 100ms 下限；形态收口点传
+        // 弹簧时长，复读落在 morph 之后而非其中。
+        let delay = max(0.1, morphDuration)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            var r = check()
+            var fx = 0
+            if !r.ok {
+                correct()
+                fx = 1
+                r = check()
+            }
+            Breadcrumbs.log("p113 deck settle recheck host=\(host)"
+                + " page=\(page) phase=postmorph"
+                + " ok=\(r.ok ? 1 : 0)"
+                + " corner=\(String(format: "%.1f", r.corner))"
+                + " fixed=\(fx)"
+                + (r.bad.isEmpty ? "" : " bad=\(r.bad)"))
+        }
+        return result.ok
+    }
 }
 
 /// (102) 第 5 项自证：形态收口后由三宿主各调一次——
@@ -1064,7 +1277,8 @@ enum DeckShell110 {
 /// 台一次形态切换，日志须同窗出现两行且 overflowBelow
 /// ≤0、eq=1，否则根治未达执行路径。
 enum DeckGeometry102 {
-    static func log(host: String, bar: UIView, blur: UIView?,
+    static func log(host: String, page: String? = nil, bar: UIView,
+                    blur: UIView?,
                     glass: UIView?, theme: MiniPlayerThemeLayer?,
                     knob: UIView?) {
         bar.layoutIfNeeded()
@@ -1165,7 +1379,9 @@ enum DeckGeometry102 {
                 + " topT=\(fmt(dMask[1])) topMidx=\(fmt(topMid))"
                 + " edgeEq=\(edgeEq)")
             // (110) A 改版验收落痕：presentationLayer 实测。
-            logPresentation110(host: host, bar: bar, theme: theme)
+            // (113) §七.1b：加 page 字段（缺省＝host）。
+            logPresentation110(host: host, page: page ?? host,
+                               bar: bar, theme: theme)
         }
     }
 
@@ -1186,7 +1402,8 @@ enum DeckGeometry102 {
     /// 非拉伸，cropOk=1）。ok=全判据与。src=pres 表示
     /// presentation() 取得呈现层；src=model 表示当刻无
     /// 呈现层、回落 model 值（该行只作参考、不作验收）。
-    static func logPresentation110(host: String, bar: UIView,
+    static func logPresentation110(host: String, page: String,
+                                   bar: UIView,
                                    theme: MiniPlayerThemeLayer) {
         let spec = theme.shellSpec110
         let barPres = bar.layer.presentation()
@@ -1211,8 +1428,12 @@ enum DeckGeometry102 {
         var maskBBoxEq = 0
         var topT: CGFloat = .nan
         var topMid: CGFloat = .nan
+        // (113) §一.2②：mask 路径不可读＝探针盲区（(111)
+        // P4），落 probe=blind 独立字段、不并入 ok=0。
+        var blind = 1
         if let mask = themeLayer.mask as? CAShapeLayer,
            let path = mask.path {
+            blind = 0
             let bb = path.boundingBoxOfPath
             let inBar = bb.offsetBy(dx: themeLayer.frame.minX,
                                     dy: themeLayer.frame.minY)
@@ -1240,8 +1461,13 @@ enum DeckGeometry102 {
                     && (crop.width < 0.999 || crop.height < 0.999)) ? 1 : 0
             }
         }
-        let ok = (cornerOk == 1 && topOk == 1
-            && maskBBoxEq == 1 && cropOk == 1) ? 1 : 0
+        // (113)：盲区时 topOk/maskbbox 不可读、不判负——ok
+        // 只由可读判据（圆角＋裁切）合成，行内 probe=blind
+        // 自明该行不作全绿/全红验收。
+        let ok = blind == 1
+            ? ((cornerOk == 1 && cropOk == 1) ? 1 : 0)
+            : ((cornerOk == 1 && topOk == 1
+                && maskBBoxEq == 1 && cropOk == 1) ? 1 : 0)
         func fmt(_ v: CGFloat) -> String {
             v.isNaN ? "-" : String(format: "%.1f", v)
         }
@@ -1252,6 +1478,7 @@ enum DeckGeometry102 {
             $0.corners.map(fmt).joined(separator: "/")
         } ?? "-/-/-/-"
         Breadcrumbs.log("p110 deck pres host=\(host)"
+            + " page=\(page)"
             + " form=\(spec?.formName ?? "-")"
             + " orient=\(orient)"
             + " w=\(Int(barLayer.bounds.width))"
@@ -1262,7 +1489,46 @@ enum DeckGeometry102 {
             + " maskbbox=\(maskBBoxEq)"
             + " crop=\(cropStr)"
             + " src=\(src)"
+            + (blind == 1 ? " probe=blind" : "")
             + " ok=\(ok)")
+        // (113) §一.2①③：圆角判负时同窗补动画 dump（残留
+        // vs 被重加 vs group 分判证据）＋角部采样（四角
+        // mask 路径 bbox 角点与 bar presentation 帧角点
+        // 差——(110)/(111) 两轮探针只测顶边中点的共同盲
+        // 区，毛边机制正在角部）。
+        if cornerOk == 0 {
+            DeckAnimStrip113.dumpAnim113(host: host, page: page,
+                                         bar: bar)
+            if blind == 0 {
+                logCorners113(host: host, page: page, bar: bar,
+                              theme: theme)
+            }
+        }
+    }
+
+    /// (113) §一.2③：角部采样——mask 路径 bbox 四角（换
+    /// 算到 bar 坐标）与 bar presentation 帧四角的差
+    /// （dx,dy，pt）。四角全 ≈0＝两条轮廓共角，毛边无
+    /// 角部来源；任一角显著非零＝轮廓在该角错位。
+    static func logCorners113(host: String, page: String, bar: UIView,
+                              theme: MiniPlayerThemeLayer) {
+        let barLayer = bar.layer.presentation() ?? bar.layer
+        let bf = barLayer.frame
+        let themeLayer = theme.layer.presentation() ?? theme.layer
+        guard let mask = themeLayer.mask as? CAShapeLayer,
+              let path = mask.path else { return }
+        let bb = path.boundingBoxOfPath
+        let mb = CGRect(x: bb.minX + themeLayer.frame.minX,
+                        y: bb.minY + themeLayer.frame.minY,
+                        width: bb.width, height: bb.height)
+        func d(_ a: CGFloat, _ b: CGFloat) -> String {
+            String(format: "%.1f", a - b)
+        }
+        Breadcrumbs.log("p113 deck corner host=\(host) page=\(page)"
+            + " dTL=\(d(mb.minX, bf.minX)),\(d(mb.minY, bf.minY))"
+            + " dTR=\(d(mb.maxX, bf.maxX)),\(d(mb.minY, bf.minY))"
+            + " dBL=\(d(mb.minX, bf.minX)),\(d(mb.maxY, bf.maxY))"
+            + " dBR=\(d(mb.maxX, bf.maxX)),\(d(mb.maxY, bf.maxY))")
     }
 }
 

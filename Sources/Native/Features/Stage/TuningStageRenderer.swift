@@ -462,7 +462,8 @@ final class TuningStageRenderer: NSObject, LyricStageRenderer {
         let scale = rootView.contentScaleFactor
         var proof = LyricStageRotationProof110(texPixelSize: CGSize(
             width: rootView.bounds.width * scale,
-            height: rootView.bounds.height * scale))
+            height: rootView.bounds.height * scale),
+            reportedScale: scale)
         if let lineView = currentView ?? nextView {
             proof.glyphAspectErrorPct = LyricStageRotationProof110
                 .glyphAspectError(

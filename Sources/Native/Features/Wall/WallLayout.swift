@@ -383,8 +383,13 @@ final class WallLayout: UICollectionViewLayout {
     /// (72) 可见世界窗是否仍被当前实例集完整覆盖（实例并集
     /// 矩形 ⊇ 可见窗）：漂移超限只是代理量，覆盖实测说了算
     /// ——覆盖仍足时旋转/滚动都不必 rebase，只前移锚点。
-    private func visibleRectCoveredByInstances() -> Bool {
-        guard let collectionView, !instances.isEmpty else { return false }
+    /// (113) §五落痕探针：覆盖判定只读出口（内部判定函数
+    /// 本体不外露，VC 侧 p113 playlist rot 落痕经此读）。
+    func coverageProbe113() -> Bool {
+        visibleRectCoveredByInstances()
+    }
+
+    private func visibleRectCoveredByInstances() -> Bool {        guard let collectionView, !instances.isEmpty else { return false }
         var minX = Double.greatestFiniteMagnitude
         var minY = Double.greatestFiniteMagnitude
         var maxX = -Double.greatestFiniteMagnitude

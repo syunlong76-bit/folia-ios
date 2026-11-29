@@ -55,7 +55,7 @@
     </style>
   </head>
   <body>
-    <p class="sr-only">圣诞雪夜场景：一棵由数千颗多色光点构成的发光圣诞树立在小镇的中心广场上，光点沿枝杈聚拢、疏密不均，亮芯锐利、光晕紧凑，金、红、绿、粉、蓝的彩灯光点排成树形，树顶一颗亮星，少量星尘环绕在树身周围。整个画面沉在深暗的夜色里，只有光更灿烂：树基围着一圈白色尖栅栏，栏内堆着系着丝带的礼物盒。广场中央是清扫出的石板地，石环和小路向外延伸，雪堆在广场边缘。周围一圈真实模型的小镇建筑——原木圣诞小屋、红顶旅店、白墙美式屋，远处立着一座钟楼；每家都有亮着暖光的窗户，屋顶积着雪层、檐口挂着雪线。广场周围立着覆雪的松树，五盏路灯缠着垂落的彩灯串，灯与大树之间也垂着一串串带弧度的彩灯。广场后排着四个市集小摊，条纹棚顶下分别卖炭火栗子、热饮（杯口冒着蒸汽）、彩球挂饰和姜饼。长椅围着大树，雪人守在椅边，街边平行停着两辆轿车，前灯在雪地上投下光晕，路边立着给圣诞老人寄信的红色邮箱。大小不一的雪花带着六角冰晶的形态，在缓变的风场里成阵飘落，阵风时成片斜扫；手指划过会搅动雪幕、点按会扬起一小团雪沫。雪真实地落在树冠、屋顶、路灯顶、信箱顶、长椅面、车顶、礼物盒和地面上，一点点积起来又慢慢化掉。场景里没有任何人物。歌词由构成树身的同一批粒子沿缎带般的轨迹飞出、逐字唱亮汇聚成形，字外环绕着细弱的星尘缎带，唱完顺风卷散再飞回树上原位；每一句都落在广场上方的开阔空域，整句完整可见，不被任何屋顶或树木遮挡。可拖动环绕观看，双指捏合时粒子如银河般散开。第一次点按或拖动页面后，背景音乐会以低音量淡入并循环播放；页面切到后台时音乐暂停，回到前台后恢复。</p>
+    <p class="sr-only">圣诞雪夜场景：一棵由数千颗多色光点构成的发光圣诞树立在小镇的中心广场上，光点沿枝杈聚拢、疏密不均，亮芯锐利、光晕紧凑，金、红、绿、粉、蓝的彩灯光点排成树形，树顶一颗亮星，少量星尘环绕在树身周围。整个画面沉在深暗的夜色里，只有光更灿烂：树基围着一圈白色尖栅栏，栏内堆着系着丝带的礼物盒。广场中央是清扫出的石板地，石环和小路向外延伸，雪堆在广场边缘。周围一圈真实模型的小镇建筑——原木圣诞小屋、红顶旅店、白墙美式屋，远处立着一座钟楼；每家都有亮着暖光的窗户，屋顶积着雪层、檐口挂着雪线。广场周围立着覆雪的松树，五盏路灯缠着垂落的彩灯串，灯与大树之间也垂着一串串带弧度的彩灯。广场后排着四个市集小摊，条纹棚顶下分别卖炭火栗子、热饮（杯口冒着蒸汽）、彩球挂饰和姜饼。长椅围着大树，雪人守在椅边，街边平行停着两辆轿车，前灯在雪地上投下光晕，路边立着给圣诞老人寄信的红色邮箱。大小不一的雪花带着六角冰晶的形态，在缓变的风场里成阵飘落，阵风时成片斜扫；手指划过会搅动雪幕、点按会扬起一小团雪沫。广场上有几位小镇居民在环路上散步、在长椅旁站着交谈，邮箱边还有一位驻足望着大树；点按礼物、雪人、汽车或路灯，它们都会动起来回应。夜空里挂着一轮月亮，远处不时有烟花升起绽放。小镇比先前大了一圈：广场外多了一圈亮着灯的房子、一条环路和向南延伸的街道。雪真实地落在树冠、屋顶、路灯顶、信箱顶、长椅面、车顶、礼物盒和地面上，一点点积起来又慢慢化掉。歌词由构成树身的同一批粒子沿缎带般的轨迹飞出、逐字唱亮汇聚成形，字外环绕着细弱的星尘缎带，唱完顺风卷散再飞回树上原位；每一句都落在广场上方的开阔空域，整句完整可见，不被任何屋顶或树木遮挡。可拖动环绕观看，双指捏合时粒子如银河般散开。第一次点按或拖动页面后，背景音乐会以低音量淡入并循环播放；页面切到后台时音乐暂停，回到前台后恢复。</p>
     <div id="stage" aria-hidden="true"></div>
     <div id="vignette" aria-hidden="true"></div>
     <div id="bar">
@@ -75,7 +75,7 @@
       var stage = document.getElementById('stage');
       var Q = new URLSearchParams(location.search);
       var STILL = Q.get('still') === '1';
-      var DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+      var DPR = Math.min(window.devicePixelRatio || 1, 2);   // (opt4) sharper: cap 2, not 1.5
       var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
@@ -180,18 +180,55 @@
       camera.fov = dv0.fov;
       camera.updateProjectionMatrix();
 
-      // Lyric follow state: while a line forms, the camera glides toward
-      // that line's anchor (drone-like, spring-eased); when the particles
-      // fly home, the goal drops to 0 and the camera settles back to the
-      // idle full view. A user drag cancels the follow for that line.
+      // Lyric follow state: while a line forms, the camera flies to
+      // that line's anchor framing; when the particles fly home, it
+      // flies back to the idle full view. A user drag cancels the
+      // follow for that line.
       var follow = {
-        cur: 0, goal: 0, allowed: true,
-        dTheta: 0, phi: 1.1, radius: 14,
+        allowed: true,
+        theta: dv0.theta, phi: 1.1, radius: 14,
         focus: new THREE.Vector3(0, 4.3, 0)
       };
 
+      /* ---- (opt2) single-source camera: exactly one state, `view`,
+         is written to the camera each frame. Only two things may
+         steer the GOAL, never the camera directly: the user's hand
+         (rig.t*, via the spring below) and the lyric follow, which
+         must go through flyTo() — an explicit transition that
+         snapshots the current view and eases to the goal with a
+         smootherstep curve. While a flight runs, the user goal and
+         the idle drift are ignored; a pointerdown cancels the
+         flight in place and re-syncs the user goal to wherever the
+         view currently is. No two writers ever fight again. ---- */
+      var camMode = 'user';   // 'user' | 'follow' | 'trans'
+      var view = {
+        theta: dv0.theta, phi: dv0.phi, radius: dv0.radius,
+        target: camTarget.clone()
+      };
+      var camTrans = null;
+      function snapView(v) {
+        return { theta: v.theta, phi: v.phi, radius: v.radius, target: v.target.clone() };
+      }
+      function flyTo(to, dur, endMode) {
+        var dTh = Math.atan2(Math.sin(to.theta - view.theta), Math.cos(to.theta - view.theta));
+        camTrans = {
+          t: 0, dur: Math.max(0.6, dur), from: snapView(view),
+          to: { theta: view.theta + dTh, phi: to.phi, radius: to.radius, target: to.target.clone() },
+          endMode: endMode || camMode
+        };
+        camMode = 'trans';
+      }
+      function cancelFlight() {
+        camTrans = null;
+        if (camMode !== 'user') {
+          rig.tTheta = view.theta; rig.tPhi = view.phi; rig.tRadius = view.radius;
+          camMode = 'user';
+        }
+      }
+      function smootherstep(f) { return f * f * f * (f * (f * 6 - 15) + 10); }
+
       function applyCamera(dt) {
-        // inertia
+        // user-goal inertia (steers the goal only, never the camera)
         if (!dragging && !pinching) {
           rig.tTheta += rig.velTheta * dt * 60 * 0.016;
           rig.tPhi += rig.velPhi * dt * 60 * 0.016;
@@ -199,38 +236,48 @@
           rig.velPhi *= Math.pow(0.06, dt);
           rig.tPhi = Math.max(0.92, Math.min(1.58, rig.tPhi));
         }
-        // gentle auto drift when idle
-        if (!reduced && performance.now() / 1000 - rig.lastTouch > 4 && !dragging && !pinching) {
-          rig.tTheta += dt * 0.03;
+        if (camTrans) {
+          camTrans.t += dt;
+          var f = smootherstep(Math.min(1, camTrans.t / camTrans.dur));
+          view.theta = camTrans.from.theta + (camTrans.to.theta - camTrans.from.theta) * f;
+          view.phi = camTrans.from.phi + (camTrans.to.phi - camTrans.from.phi) * f;
+          view.radius = camTrans.from.radius + (camTrans.to.radius - camTrans.from.radius) * f;
+          view.target.lerpVectors(camTrans.from.target, camTrans.to.target, f);
+          if (camTrans.t >= camTrans.dur) {
+            camMode = camTrans.endMode;
+            if (camMode === 'user') {
+              rig.tTheta = view.theta; rig.tPhi = view.phi; rig.tRadius = view.radius;
+            }
+            camTrans = null;
+          }
+        } else {
+          // idle drift steers the goal only, and never during follow
+          if (!reduced && camMode === 'user' && performance.now() / 1000 - rig.lastTouch > 4 && !dragging && !pinching) {
+            rig.tTheta += dt * 0.03;
+          }
+          var gTheta, gPhi, gRadius, gTarget;
+          if (camMode === 'follow') {
+            gTheta = view.theta + Math.atan2(
+              Math.sin(follow.theta - view.theta), Math.cos(follow.theta - view.theta));
+            gPhi = follow.phi; gRadius = follow.radius; gTarget = follow.focus;
+          } else {
+            gTheta = rig.tTheta; gPhi = rig.tPhi; gRadius = rig.tRadius; gTarget = camTarget;
+          }
+          var k = 1 - Math.pow(0.0001, dt); // spring follow
+          view.theta += (gTheta - view.theta) * k;
+          view.phi += (gPhi - view.phi) * k;
+          view.radius += (gRadius - view.radius) * k;
+          view.target.lerp(gTarget, k);
         }
-        var k = 1 - Math.pow(0.0001, dt); // spring follow
-        rig.theta += (rig.tTheta - rig.theta) * k;
-        rig.phi += (rig.tPhi - rig.phi) * k;
-        rig.radius += (rig.tRadius - rig.radius) * k;
 
-        // lyric follow: slower ease-out on the way back than on the way in
-        var fGoal = (follow.allowed && !dragging && !pinching) ? follow.goal : 0;
-        var fBase = fGoal > follow.cur ? 0.10 : 0.30;
-        follow.cur += (fGoal - follow.cur) * (1 - Math.pow(fBase, dt));
-        if (follow.cur < 0.001 && fGoal === 0) follow.cur = 0;
-        var fc = follow.cur;
-        if (STILL && Q.get('anchor') !== null) { follow.cur = follow.goal; fc = follow.cur; }   // per-anchor check frame only; plain ?still=1 keeps the default framing
-
-        var th = rig.theta + follow.dTheta * fc;
-        var ph = rig.phi + (follow.phi - rig.phi) * fc;
-        ph = Math.max(0.85, Math.min(1.58, ph));
-        var rad = rig.radius + (follow.radius - rig.radius) * fc;
-        var tx = camTarget.x + (follow.focus.x - camTarget.x) * fc;
-        var ty = camTarget.y + (follow.focus.y - camTarget.y) * fc;
-        var tz = camTarget.z + (follow.focus.z - camTarget.z) * fc;
-
+        var ph = Math.max(0.85, Math.min(1.58, view.phi));
         var sp = Math.sin(ph), y = Math.cos(ph);
         camera.position.set(
-          tx + rad * sp * Math.sin(th),
-          ty + rad * y,
-          tz + rad * sp * Math.cos(th)
+          view.target.x + view.radius * sp * Math.sin(view.theta),
+          view.target.y + view.radius * y,
+          view.target.z + view.radius * sp * Math.cos(view.theta)
         );
-        camera.lookAt(tx, ty, tz);
+        camera.lookAt(view.target.x, view.target.y, view.target.z);
       }
 
       /* ================================================================
@@ -352,7 +399,7 @@
         // travels from character to character
         '        tw *= 1.0 + (1.0 - rib) * uBreath * m * 0.16 * sin(uTime * 1.7 - aChar * 0.6);',
         '        dim = mix(1.0, rib > 0.5 ? 0.5 : (aChar <= uCharLit ? 1.0 : 0.32), m);',   // chars light in turn; ribbon at half glow
-        '        shrink = mix(1.0, 0.82, m) * (1.0 + 0.3 * sw);',   // stream swell mid-flight
+        '        shrink = mix(1.0, rib > 0.5 ? 0.82 : 1.3, m) * (1.0 + 0.3 * sw);',   // (opt5) glyph chars grow ~30% as they form — readable at a glance; ribbon stays fine
         '      }',
         '    }',
         '  }',
@@ -375,9 +422,9 @@
         'void main(){',
         '  vec2 uv = gl_PointCoord - 0.5;',
         '  float d = length(uv);',
-        '  float core = smoothstep(0.15, 0.03, d);',              // hard, pin-sharp bright core
-        '  float halo = pow(smoothstep(0.5, 0.0, d), 3.8);',     // tight halo, dies fast
-        '  float a = clamp(core + halo * 0.5, 0.0, 1.0);',
+        '  float core = smoothstep(0.18, 0.035, d);',              // (opt5) slightly bigger bright core — glyph strokes read solid without blowing out the tree
+        '  float halo = pow(smoothstep(0.5, 0.0, d), 3.4);',     // softer edge falloff, a whisper of glow
+        '  float a = clamp(core + halo * 0.55, 0.0, 1.0);',
         '  vec3 col = vColor * vTw * (0.9 + 2.1 * core);',       // white-hot centre, coloured rim
         '  gl_FragColor = vec4(col, a * uOpacity * vDim);',
         '}'
@@ -594,30 +641,46 @@
         var x = c.getContext('2d');
         if (star) {
           x.translate(256, 256);
+          // (opt1) soft ambient halo baked under the star — wide,
+          // faint, radial: candle-glow, not a searchlight
           var grd = x.createRadialGradient(0, 0, 0, 0, 0, 256);
-          grd.addColorStop(0, 'rgba(255,240,200,0.55)');
-          grd.addColorStop(0.35, 'rgba(255,210,120,0.18)');
+          grd.addColorStop(0, 'rgba(255,238,196,0.34)');
+          grd.addColorStop(0.4, 'rgba(255,206,110,0.12)');
           grd.addColorStop(1, 'rgba(255,200,100,0)');
           x.fillStyle = grd; x.fillRect(-256, -256, 512, 512);
-          // fine cross glint through the star's heart
-          var ray = x.createLinearGradient(-300, 0, 300, 0);
-          ray.addColorStop(0, 'rgba(255,242,205,0)');
-          ray.addColorStop(0.5, 'rgba(255,242,205,0.5)');
-          ray.addColorStop(1, 'rgba(255,242,205,0)');
-          x.fillStyle = ray;
-          x.fillRect(-300, -3, 600, 6);
-          x.save(); x.rotate(Math.PI / 2); x.fillRect(-300, -3, 600, 6); x.restore();
-          x.fillStyle = 'rgba(255,246,220,1)';
-          x.beginPath();
-          for (var i = 0; i < 10; i++) {
-            var r = i % 2 === 0 ? 118 : 46;
-            var a = -Math.PI / 2 + i * Math.PI / 5;
-            var px = Math.cos(a) * r, py = Math.sin(a) * r;
-            if (i === 0) x.moveTo(px, py); else x.lineTo(px, py);
+          // the star body: a plump five-point star with rounded
+          // tips (quadratic joints), warm vertical gradient fill
+          // and a bright soft heart
+          function starPath(R, r) {
+            x.beginPath();
+            for (var i = 0; i < 10; i++) {
+              var rad = i % 2 === 0 ? R : r;
+              var a = -Math.PI / 2 + i * Math.PI / 5;
+              var px = Math.cos(a) * rad, py = Math.sin(a) * rad;
+              if (i === 0) { x.moveTo(px, py); continue; }
+              var pa = -Math.PI / 2 + (i - 1) * Math.PI / 5;
+              var prad = (i - 1) % 2 === 0 ? R : r;
+              var mx = Math.cos((pa + a) / 2) * (prad + rad) * 0.53;
+              var my = Math.sin((pa + a) / 2) * (prad + rad) * 0.53;
+              x.quadraticCurveTo(mx, my, px, py);
+            }
+            x.closePath();
           }
-          x.closePath(); x.fill();
-          x.fillStyle = 'rgba(255,255,255,0.98)';
-          x.beginPath(); x.arc(0, 0, 20, 0, Math.PI * 2); x.fill();
+          var body = x.createLinearGradient(0, -120, 0, 120);
+          body.addColorStop(0, '#fff6da');
+          body.addColorStop(0.55, '#ffd977');
+          body.addColorStop(1, '#f5a83d');
+          starPath(118, 50);
+          x.fillStyle = body; x.fill();
+          x.save();
+          x.globalAlpha = 0.5; x.shadowColor = 'rgba(255,205,110,0.9)'; x.shadowBlur = 26;
+          x.fill();
+          x.restore();
+          var heart = x.createRadialGradient(0, -6, 2, 0, -6, 54);
+          heart.addColorStop(0, 'rgba(255,255,246,0.95)');
+          heart.addColorStop(1, 'rgba(255,255,246,0)');
+          x.fillStyle = heart;
+          x.beginPath(); x.arc(0, -6, 54, 0, Math.PI * 2); x.fill();
         } else {
           var g2 = x.createRadialGradient(256, 256, 0, 256, 256, 256);
           g2.addColorStop(0, 'rgba(255,255,255,1)');
@@ -633,14 +696,18 @@
         map: glowTexture(true), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.95
       }));
       starSprite.position.set(0.1, TREE_H + 0.75, 0);
-      starSprite.scale.set(3.0, 3.0, 1);
+      starSprite.scale.set(2.7, 2.7, 1);
       scene.add(starSprite);
       var starGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: softTex, color: 0xffc46a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.85
+        map: softTex, color: 0xffc46a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.5
       }));
       starGlow.position.copy(starSprite.position);
-      starGlow.scale.set(5.6, 5.6, 1);
+      starGlow.scale.set(7.2, 7.2, 1);
       scene.add(starGlow);
+      // the star's own gentle light on the treetop (static intensity)
+      var starLight = new THREE.PointLight(0xffd9a0, 7, 20, 2);
+      starLight.position.copy(starSprite.position);
+      scene.add(starLight);
 
       /* ---------------- snow ground: undulating field, flat plaza heart ---------------- */
       (function buildGround() {
@@ -734,13 +801,28 @@
          code-assembled houses, pines, lamps, stalls or cars — that
          route is retired. Three.js only places the models, lights
          them, and runs the snow, smoke, steam and light canopy.
-         There are no people anywhere in the scene.
+         (opt9) A handful of simple procedural townsfolk — built
+         from primitives in the same low-poly language — stroll
+         and chat around the plaza.
          ================================================================ */
       var snowTargets = { benches: [], flats: [] };
       var smokeSprites = [];
       var dynMats = [];    // emissive window materials, breathing slowly
       var dynLights = [];  // lamp point lights, flickering faintly
       var townReady = false;
+
+      /* ---- (opt3) tappable props registry: present / snowman /
+         car / lamp. Raycast hits resolve through userData.ixRoot;
+         tickInteractives() (below the fireworks) plays the spring
+         animation and auto-resets. ---- */
+      var interactives = [];
+      function registerInteractive(root, kind, data) {
+        var e = { root: root, kind: kind, t0: -100, data: data || {} };
+        e.data.baseRy = root.rotation.y;
+        root.traverse(function (o) { o.userData.ixRoot = e; });
+        interactives.push(e);
+        return e;
+      }
 
       function mulberry32(seed) {
         return function () {
@@ -843,8 +925,9 @@
         var g = new THREE.Group();
         var h = normalizeHeight(src.clone(true), cfg.H);
         setShadows(h);
+        if (cfg.noCast) h.traverse(function (o) { if (o.isMesh) o.castShadow = false; });   // (opt10) far ring: outside the shadow camera's heart — receive only, saves a full shadow pass per house
         g.add(h);
-        g.position.set(cfg.x, 0, cfg.z);
+        g.position.set(cfg.x, cfg.y || 0, cfg.z);
         g.rotation.y = cfg.ry;
         scene.add(g);
         contactShadow(cfg.x, cfg.z, cfg.H * 1.55, cfg.H * 1.3, 0.5);
@@ -897,7 +980,7 @@
         lampTops.push([x, 3.15, z]);
         contactShadow(x, z, 1.3, 1.3, 0.55);
         warmPool(x, z, 3.0, 0.30);
-        glowSpr(x, 3.05, z, 1.7, 1.6, 1.05, 0.5, 0.32);
+        var lampGlow = glowSpr(x, 3.05, z, 1.7, 1.6, 1.05, 0.5, 0.32);
         var cap = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.07, 10), SNOW_MAT);
         cap.position.set(x, 3.37, z); cap.receiveShadow = true;
         scene.add(cap);
@@ -906,8 +989,10 @@
           var pl = new THREE.PointLight(0xffb45c, 14, 13, 2);
           pl.position.set(x, 3.05, z);
           scene.add(pl);
-          dynLights.push({ light: pl, base: 14, ph: srand() * 6, x: x, z: z, cue: 0 });
+          var lampEntry = { light: pl, base: 14, ph: srand() * 6, x: x, z: z, cue: 0, pulseMul: 1 };
+          dynLights.push(lampEntry);
         }
+        registerInteractive(l, 'lamp', { glow: lampGlow, entry: lampEntry || null });
       }
 
       /* ---------------- market stalls ---------------- */
@@ -998,6 +1083,21 @@
       function placeCar(src, x, z, ry, tint) {
         var g = new THREE.Group();
         var c = src.clone(true);
+        // (opt3) per-car clones of the light materials, so one car's
+        // tap-flash never flashes its neighbour through a shared mat
+        var carHead = null, carTail = null;
+        c.traverse(function (o) {
+          if (o.isMesh) {
+            var mats = Array.isArray(o.material) ? o.material : [o.material];
+            mats.forEach(function (m, mi) {
+              if (m && (m.name === 'Headlights' || m.name === 'TailLights')) {
+                var cl2 = m.clone();
+                if (Array.isArray(o.material)) o.material[mi] = cl2; else o.material = cl2;
+                if (m.name === 'Headlights') carHead = cl2; else carTail = cl2;
+              }
+            });
+          }
+        });
         if (tint) {
           c.traverse(function (o) {
             if (o.isMesh) {
@@ -1034,6 +1134,7 @@
         glowSpr(hg[0], 0.55, hg[1], 1.5, 1.5, 1.1, 0.6, 0.3);
         var tg = localToWorld(x, z, ry, -len / 2 - 0.1, 0);
         glowSpr(tg[0], 0.6, tg[1], 0.9, 1.4, 0.25, 0.18, 0.3);
+        registerInteractive(g, 'car', { head: carHead, tail: carTail });
       }
 
       /* ---------------- a snowman keeping watch by the benches ---------------- */
@@ -1043,8 +1144,10 @@
         function ball(r, y) {
           var m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), snowM);
           m.position.y = y; m.castShadow = true; m.receiveShadow = true; g.add(m);
+          return m;
         }
-        ball(0.62, 0.55); ball(0.45, 1.32); ball(0.32, 1.92);
+        ball(0.62, 0.55); ball(0.45, 1.32);
+        var headBall = ball(0.32, 1.92);
         var coalM = new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.6 });
         [[-0.1, 2.02, 0.27], [0.1, 2.02, 0.27], [0, 1.42, 0.42], [0, 1.24, 0.44], [0, 0.72, 0.56]].forEach(function (cc) {
           var dot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), coalM);
@@ -1061,19 +1164,147 @@
         var scarf = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.09, 8, 18),
           new THREE.MeshStandardMaterial({ color: 0x9e2436, roughness: 0.95 }));
         scarf.rotation.x = Math.PI / 2; scarf.position.y = 1.64; g.add(scarf);
+        // (opt3) arms on shoulder pivots so the snowman can wave
+        var armPivots = [];
         [-1, 1].forEach(function (sgn) {
+          var pivot = new THREE.Group();
+          pivot.position.set(sgn * 0.38, 1.5, 0);
           var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.85, 6),
             new THREE.MeshStandardMaterial({ color: 0x4c3621, roughness: 0.95 }));
-          arm.position.set(sgn * 0.5, 1.42, 0);
+          arm.position.set(sgn * 0.36, 0.1, 0);
           arm.rotation.z = sgn * 1.05;
-          g.add(arm);
+          pivot.add(arm);
+          g.add(pivot);
+          armPivots.push(pivot);
         });
         g.position.set(-6.3, 0, -1.6);
         g.rotation.y = 0.7;
         g.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
         scene.add(g);
+        registerInteractive(g, 'snowman', { armR: armPivots[1], armL: armPivots[0], head: headBall });
         snowTargets.flats.push({ x: -6.3, z: -1.6, y: 2.52, r: 0.26 });
       })();
+
+      /* ---------------- townsfolk (opt9) ----------------
+         Simple procedural figures in the scene's own low-poly
+         language (the snowman is procedural too): capsule coats,
+         beanie / cap hats, scarves. No external assets — built
+         from primitives, ~500 triangles each, five in total.
+         Two stroll the street ring in opposite directions, two
+         chat by the benches (one gestures, one nods), one stands
+         by the mailbox looking at the tree. ---- */
+      function makePerson(cfg) {
+        var g = new THREE.Group();
+        var coatM = new THREE.MeshStandardMaterial({ color: cfg.coat, roughness: 0.92 });
+        var pantsM = new THREE.MeshStandardMaterial({ color: cfg.pants, roughness: 0.95 });
+        var skinM = new THREE.MeshStandardMaterial({ color: cfg.skin, roughness: 0.75 });
+        var darkM = new THREE.MeshStandardMaterial({ color: 0x2a2320, roughness: 0.9 });
+        var parts = {};
+        [-1, 1].forEach(function (sgn) {
+          var hip = new THREE.Group();
+          hip.position.set(sgn * 0.11, 0.86, 0);
+          var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.82, 8), pantsM);
+          leg.position.y = -0.41;
+          hip.add(leg);
+          var boot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.24), darkM);
+          boot.position.set(0, -0.8, 0.04);
+          hip.add(boot);
+          g.add(hip);
+          parts[sgn < 0 ? 'legL' : 'legR'] = hip;
+        });
+        var coat = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.30, 0.78, 10), coatM);
+        coat.position.y = 1.24; g.add(coat);
+        [-1, 1].forEach(function (sgn) {
+          var sh = new THREE.Group();
+          sh.position.set(sgn * 0.27, 1.56, 0);
+          var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.62, 8), coatM);
+          arm.position.y = -0.29;
+          sh.add(arm);
+          var hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 5), skinM);
+          hand.position.y = -0.6;
+          sh.add(hand);
+          sh.rotation.z = sgn * 0.12;
+          g.add(sh);
+          parts[sgn < 0 ? 'armL' : 'armR'] = sh;
+        });
+        var head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 12, 10), skinM);
+        head.position.y = 1.82; g.add(head); parts.head = head;
+        var hatM = new THREE.MeshStandardMaterial({ color: cfg.hatColor, roughness: 0.95 });
+        if (cfg.hat === 'beanie') {
+          var beanie = new THREE.Mesh(new THREE.SphereGeometry(0.168, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), hatM);
+          beanie.position.y = 1.865; g.add(beanie);
+        } else {
+          var brim2 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 12), hatM);
+          brim2.position.y = 1.93; g.add(brim2);
+          var topH = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.16, 12), hatM);
+          topH.position.y = 2.02; g.add(topH);
+        }
+        if (cfg.scarf) {
+          var sc = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.045, 6, 12),
+            new THREE.MeshStandardMaterial({ color: cfg.scarf, roughness: 0.95 }));
+          sc.rotation.x = Math.PI / 2; sc.position.y = 1.66; g.add(sc);
+        }
+        g.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
+        g.scale.setScalar(cfg.h || 1);
+        return { g: g, parts: parts };
+      }
+      var people = [];
+      (function buildPeople() {
+        var w1 = makePerson({ coat: 0x9e2436, pants: 0x2c3242, skin: 0xe8b98f, hat: 'beanie', hatColor: 0xf0e6d2, scarf: 0x2f6e4f, h: 1.0 });
+        scene.add(w1.g);
+        people.push({ p: w1, mode: 'walk', r: 10.6, ang: 0.6, speed: 0.105, ph: 0 });
+        var w2 = makePerson({ coat: 0x274b73, pants: 0x3a3f4a, skin: 0xc98d64, hat: 'cap', hatColor: 0x71563a, scarf: 0xc9862f, h: 0.97 });
+        scene.add(w2.g);
+        people.push({ p: w2, mode: 'walk', r: 11.5, ang: 3.4, speed: -0.09, ph: 2.1 });
+        var t1 = makePerson({ coat: 0xc9862f, pants: 0x333a2e, skin: 0xf0c8a0, hat: 'beanie', hatColor: 0x9e2436, scarf: 0xf0e6d2, h: 1.0 });
+        t1.g.position.set(-5.6, 0, 3.2); t1.g.rotation.y = 2.23;
+        scene.add(t1.g);
+        people.push({ p: t1, mode: 'talk', ph: 0.7, talker: true });
+        var t2 = makePerson({ coat: 0x2f6e4f, pants: 0x2c3242, skin: 0xdba87c, hat: 'cap', hatColor: 0x274b73, scarf: 0xc9862f, h: 1.02 });
+        t2.g.position.set(-4.7, 0, 2.5); t2.g.rotation.y = -0.91;
+        scene.add(t2.g);
+        people.push({ p: t2, mode: 'talk', ph: 3.4, talker: false });
+        var s1 = makePerson({ coat: 0x5b4a8a, pants: 0x2c3242, skin: 0xe8b98f, hat: 'beanie', hatColor: 0x274b73, scarf: 0x9e2436, h: 0.94 });
+        s1.g.position.set(6.9, 0, -2.2); s1.g.rotation.y = Math.atan2(-6.9, 2.2);
+        scene.add(s1.g);
+        people.push({ p: s1, mode: 'stand', ph: 4.0 });
+      })();
+      function tickPeople(now, dt) {
+        for (var i = 0; i < people.length; i++) {
+          var P = people[i], pt = P.p.parts, g = P.p.g;
+          if (P.mode === 'walk') {
+            P.ang += P.speed * dt;
+            var wx = Math.cos(P.ang) * P.r, wz = Math.sin(P.ang) * P.r;
+            var sw = Math.sin(now * 4.6 + P.ph);
+            g.position.set(wx, Math.abs(Math.cos(now * 4.6 + P.ph)) * 0.045, wz);
+            var dirx = -Math.sin(P.ang) * Math.sign(P.speed);
+            var dirz = Math.cos(P.ang) * Math.sign(P.speed);
+            g.rotation.y = Math.atan2(dirx, dirz);
+            pt.legL.rotation.x = sw * 0.5;
+            pt.legR.rotation.x = -sw * 0.5;
+            pt.armL.rotation.x = -sw * 0.35;
+            pt.armR.rotation.x = sw * 0.35;
+            g.rotation.z = sw * 0.02;
+          } else if (P.mode === 'talk') {
+            g.rotation.z = Math.sin(now * 0.9 + P.ph) * 0.025;
+            pt.head.rotation.y = Math.sin(now * 0.5 + P.ph) * 0.18;
+            if (P.talker) {
+              var burst = Math.max(0, Math.sin(now * 0.45 + P.ph));
+              burst = burst * burst * burst;
+              pt.armR.rotation.x = -0.55 * burst + Math.sin(now * 5.2) * 0.22 * burst;
+              pt.armL.rotation.x = Math.sin(now * 0.8 + P.ph) * 0.05;
+            } else {
+              pt.armR.rotation.x = Math.sin(now * 0.7 + P.ph) * 0.06;
+              pt.head.rotation.x = Math.max(0, Math.sin(now * 0.9 + P.ph * 2)) * 0.12;
+            }
+          } else {
+            g.rotation.z = Math.sin(now * 0.7 + P.ph) * 0.02;
+            pt.head.rotation.y = Math.sin(now * 0.33 + P.ph) * 0.3;
+            pt.armL.rotation.x = Math.sin(now * 0.9 + P.ph) * 0.04;
+            pt.armR.rotation.x = Math.sin(now * 0.8 + P.ph + 1) * 0.04;
+          }
+        }
+      }
 
       /* ---------------- plaza stone rings, trodden path, snow piles ---------------- */
       (function buildPlaza() {
@@ -1113,6 +1344,22 @@
         loadGLB('assets/mailbox.glb'),
         loadGLB('assets/belltower.glb')
       ]).then(function (res) {
+        // (opt4) texture sharpness: push every GLB texture to the
+        // hardware's anisotropy cap (<=8) so roofs/walls stay crisp
+        // at grazing angles instead of smearing
+        var ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        res.forEach(function (rr) {
+          rr.scene.traverse(function (o) {
+            if (!o.isMesh) return;
+            var mats = Array.isArray(o.material) ? o.material : [o.material];
+            mats.forEach(function (m) {
+              if (!m) return;
+              ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'].forEach(function (key) {
+                if (m[key]) m[key].anisotropy = ANISO;
+              });
+            });
+          });
+        });
         var cabinG = res[0].scene, innG = res[1].scene, whiteG = res[2].scene,
             pineG = res[3].scene, lampG = res[4].scene, stallG = res[5].scene,
             fenceG = res[6].scene, presentG = res[7].scene, benchG = res[8].scene,
@@ -1226,6 +1473,53 @@
           snowTargets.flats.push({ x: 7.7, z: -3.3, y: 1.3, r: 0.3 });
         })();
 
+        /* ---- (opt10) the town grows: the plaza becomes the heart
+           of a town instead of the whole of it.
+           - a far ring of lit homes at r 27–31, beyond the widest
+             camera orbit (26), so they read as a skyline backdrop
+             and can never block or clip the camera; they reuse the
+             same GLBs and the same shared emissive windows, sunk
+             slightly into the rolling ground, fog doing the rest
+           - a ring road + a south street extension with two more
+             parked cars and a lamp row, so the ground plane has
+             somewhere to go
+           - a mid ring of pines filling the gaps between the
+             inner houses and the far ring ---- */
+        placeHouse(whiteG, Object.assign({ x: -24, z: -16, ry: 0.7, H: 6.6, y: -0.35, noCast: true }, HOUSE_PROPS.white));
+        placeHouse(cabinG, Object.assign({ x: 22, z: -19, ry: -0.6, H: 6.0, y: -0.35, noCast: true }, HOUSE_PROPS.cabin));
+        placeHouse(innG, Object.assign({ x: -9, z: -28, ry: 0.2, H: 7.0, y: -0.4, noCast: true }, HOUSE_PROPS.inn));
+        placeHouse(whiteG, Object.assign({ x: 12, z: -26, ry: -0.25, H: 6.2, y: -0.4, noCast: true }, HOUSE_PROPS.white));
+        placeHouse(cabinG, Object.assign({ x: -29, z: 3, ry: 1.4, H: 5.8, y: -0.35, noCast: true }, HOUSE_PROPS.cabin));
+        placeHouse(innG, Object.assign({ x: 28, z: 6, ry: -1.35, H: 6.4, y: -0.35, noCast: true }, HOUSE_PROPS.inn));
+
+        /* ring road around the plaza + south street */
+        (function buildRoads() {
+          var roadM = new THREE.MeshStandardMaterial({ color: 0x39445c, roughness: 1 });
+          var ring = new THREE.Mesh(new THREE.RingGeometry(9.7, 12.7, 72).rotateX(-Math.PI / 2), roadM);
+          ring.position.y = 0.008; ring.receiveShadow = true;
+          scene.add(ring);
+          var south = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 19).rotateX(-Math.PI / 2), roadM);
+          south.position.set(0.8, 0.009, 21.5); south.rotation.y = 0.05; south.receiveShadow = true;
+          scene.add(south);
+        })();
+        placeCar(carG, -1.9, 16.9, 1.62, 0x2f5e8f);
+        placeCar(carG, 3.3, 22.5, 1.52, null);
+
+        /* lamp row down the south street + ring corners (one new
+           point light only — the dynamic-light cap holds at 7) */
+        placeLamp(lampG, -3.6, 15.6, true);
+        placeLamp(lampG, 4.4, 19.8, false);
+        placeLamp(lampG, -11.8, 8.6, false);
+        placeLamp(lampG, 12.6, 7.6, false);
+
+        /* mid-ring pines */
+        placePine(pineG, 14.5, -7.5, 6.2, 0.9);
+        placePine(pineG, -14.8, -6.5, 5.6, 2.0);
+        placePine(pineG, 11.2, 9.0, 4.8, 1.3);
+        placePine(pineG, -12.6, 9.6, 5.2, 2.6);
+        placePine(pineG, 6.8, -14.6, 6.4, 0.2);
+        placePine(pineG, -7.8, -15.6, 5.9, 1.8);
+
         /* picket fence ring around the tree (gap toward the viewer) */
         (function buildFenceRing() {
           fenceG.traverse(function (o) {
@@ -1275,6 +1569,30 @@
             pr.position.set(px2, 0, pz2);
             pr.rotation.y = srand() * Math.PI;
             scene.add(pr);
+            // (opt3) split the lid onto a hinge pivot: whichever
+            // meshes live in the box's top band become the lid, so a
+            // tap can pop it open. attach() preserves world pose.
+            pr.updateMatrixWorld(true);
+            var pbox = new THREE.Box3().setFromObject(pr);
+            var pHei = pbox.max.y - pbox.min.y;
+            var lidPivot = new THREE.Group();
+            var hinge = new THREE.Vector3(px2, pbox.min.y + pHei * 0.74, pz2);
+            lidPivot.position.copy(pr.worldToLocal(hinge.clone()));
+            pr.add(lidPivot);
+            var lidMeshes = [];
+            pr.traverse(function (o) {
+              if (o.isMesh && o !== lidPivot) {
+                var mb = new THREE.Box3().setFromObject(o);
+                if (mb.min.y > pbox.min.y + pHei * 0.68) lidMeshes.push(o);
+              }
+            });
+            lidMeshes.forEach(function (m) { lidPivot.attach(m); });
+            if (!lidMeshes.length) lidPivot = null;
+            registerInteractive(pr, 'present', {
+              lidPivot: lidPivot,
+              lidBaseY: lidPivot ? lidPivot.position.y : 0,
+              sparked: true
+            });
             snowTargets.flats.push({ x: px2, z: pz2, y: ph * 0.98, r: ph * 0.55 });
           }
           contactShadow(0, 0, 5.8, 5.8, 0.38);
@@ -1590,13 +1908,225 @@
         fallGeo.attributes.aSize.needsUpdate = true;
       }
 
-      /* ---------------- moon glow ---------------- */
-      var moon = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: softTex, color: 0xd6e4ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.16
+      /* ---------------- moon (opt7): a real moon, hung along the
+         moonlight's own azimuth (the key light sits at (-16,22,-8),
+         so the moon rides the same north-west line, lower in the
+         sky where the default framing can catch it): a shaded disc
+         with soft maria, wrapped in two layers of faint halo ---- */
+      function moonTexture() {
+        var c = document.createElement('canvas'); c.width = c.height = 256;
+        var x = c.getContext('2d');
+        var g = x.createRadialGradient(108, 104, 10, 128, 128, 124);
+        g.addColorStop(0, '#dde7f8');
+        g.addColorStop(0.75, '#b4c5de');
+        g.addColorStop(0.97, '#93a9c6');
+        g.addColorStop(1, 'rgba(147,169,198,0)');
+        x.fillStyle = g;
+        x.beginPath(); x.arc(128, 128, 124, 0, Math.PI * 2); x.fill();
+        // maria: a few soft darker patches, clipped to the disc
+        x.save();
+        x.beginPath(); x.arc(128, 128, 120, 0, Math.PI * 2); x.clip();
+        x.fillStyle = 'rgba(140,160,190,0.35)';
+        [[96, 96, 30], [150, 150, 22], [110, 168, 15], [168, 92, 13], [84, 140, 11]].forEach(function (m) {
+          var mg = x.createRadialGradient(m[0], m[1], 1, m[0], m[1], m[2]);
+          mg.addColorStop(0, 'rgba(140,160,190,0.4)');
+          mg.addColorStop(1, 'rgba(140,160,190,0)');
+          x.fillStyle = mg;
+          x.beginPath(); x.arc(m[0], m[1], m[2], 0, Math.PI * 2); x.fill();
+        });
+        // terminator: the lower-right falls into shade, matching a
+        // key light that comes from the upper left
+        var tg = x.createLinearGradient(40, 30, 250, 240);
+        tg.addColorStop(0.55, 'rgba(70,90,130,0)');
+        tg.addColorStop(1, 'rgba(70,90,130,0.34)');
+        x.fillStyle = tg; x.fillRect(0, 0, 256, 256);
+        x.restore();
+        return new THREE.CanvasTexture(c);
+      }
+      var moonPos = new THREE.Vector3(-63, 20, -58);   // azimuth between the default view axis and the light's own azimuth, ~13° up: inside the default framing, upper left
+      var moonDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(4.2, 40),
+        new THREE.MeshBasicMaterial({ map: moonTexture(), transparent: true, fog: false, depthWrite: false, color: 0xbfcfe8 })
+      );
+      moonDisc.position.copy(moonPos);
+      moonDisc.lookAt(0, 3, 0);
+      moonDisc.renderOrder = 0;
+      scene.add(moonDisc);
+      var moonHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: softTex, color: 0xbdd2ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.17, fog: false
       }));
-      moon.position.set(13, 12.5, -18);
-      moon.scale.set(4.4, 4.4, 1);
-      scene.add(moon);
+      moonHalo.position.copy(moonPos);
+      moonHalo.scale.set(12, 12, 1);
+      scene.add(moonHalo);
+      var moonHaloFar = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: softTex, color: 0x8fb0e8, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.08, fog: false
+      }));
+      moonHaloFar.position.copy(moonPos);
+      moonHaloFar.scale.set(34, 34, 1);
+      scene.add(moonHaloFar);
+
+      /* ---------------- fireworks (opt8) ----------------
+         One pooled points system; bursts are computed entirely in
+         the vertex shader from origin/velocity/birth attributes,
+         so a burst costs zero per-frame JS. Bursts are scheduled
+         high (y >= 13) and far (r >= 17) — the lyric anchors live
+         within r 5.7 / y 9.3, so a shell never crosses the text.
+         Tapping the high sky launches one on demand. ---- */
+      var FW_N = 1000;
+      var fwGeo = new THREE.BufferGeometry();
+      var fwPos = new Float32Array(FW_N * 3);
+      var fwVel = new Float32Array(FW_N * 3);
+      var fwCol = new Float32Array(FW_N * 3);
+      var fwBirth = new Float32Array(FW_N);
+      var fwLife = new Float32Array(FW_N);
+      var fwSize = new Float32Array(FW_N);
+      for (var fwi = 0; fwi < FW_N; fwi++) { fwBirth[fwi] = -100; fwPos[fwi * 3 + 1] = -60; }
+      fwGeo.setAttribute('position', new THREE.BufferAttribute(fwPos, 3));
+      fwGeo.setAttribute('aVel', new THREE.BufferAttribute(fwVel, 3));
+      fwGeo.setAttribute('aColor', new THREE.BufferAttribute(fwCol, 3));
+      fwGeo.setAttribute('aBirth', new THREE.BufferAttribute(fwBirth, 1));
+      fwGeo.setAttribute('aLife', new THREE.BufferAttribute(fwLife, 1));
+      fwGeo.setAttribute('aSize', new THREE.BufferAttribute(fwSize, 1));
+      var fwMat = new THREE.ShaderMaterial({
+        uniforms: { uTime: { value: 0 }, uPR: { value: DPR } },
+        vertexShader: [
+          'attribute vec3 aVel;',
+          'attribute vec3 aColor;',
+          'attribute float aBirth;',
+          'attribute float aLife;',
+          'attribute float aSize;',
+          'uniform float uTime;',
+          'uniform float uPR;',
+          'varying vec3 vC;',
+          'varying float vA;',
+          'void main(){',
+          '  float age = uTime - aBirth;',
+          '  float f = clamp(age / aLife, 0.0, 1.0);',
+          '  vec3 p = position + aVel * age * (1.0 - 0.3 * f) + vec3(0.0, -1.3, 0.0) * age * age * 0.5;',
+          '  vA = (age < 0.0 || age > aLife) ? 0.0 : pow(1.0 - f, 1.35) * smoothstep(0.0, 0.04, f);',
+          '  vC = aColor;',
+          '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+          '  gl_PointSize = aSize * uPR * (150.0 / max(1.0, -mv.z));',
+          '  gl_Position = projectionMatrix * mv;',
+          '}'
+        ].join('\n'),
+        fragmentShader: [
+          'varying vec3 vC;',
+          'varying float vA;',
+          'void main(){',
+          '  vec2 uv = gl_PointCoord - 0.5;',
+          '  float d = length(uv);',
+          '  float core = smoothstep(0.2, 0.03, d);',
+          '  float halo = pow(smoothstep(0.5, 0.0, d), 2.6);',
+          '  float a = clamp(core + halo * 0.55, 0.0, 1.0);',
+          '  gl_FragColor = vec4(vC * (0.85 + 1.6 * core), a * vA);',
+          '}'
+        ].join('\n'),
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        transparent: true
+      });
+      animatedMats.push(fwMat);
+      var fwPts = new THREE.Points(fwGeo, fwMat);
+      fwPts.frustumCulled = false;
+      fwPts.renderOrder = 6;
+      scene.add(fwPts);
+      var fwNext = 0;
+      var FW_COLORS = [[1, 0.78, 0.35], [1, 0.36, 0.3], [0.45, 1, 0.6], [0.5, 0.72, 1], [1, 0.55, 0.8], [0.95, 0.9, 1]];
+      function spawnBurst(x, y, z, count, speed, life, size, col) {
+        for (var i = 0; i < count; i++) {
+          var idx = fwNext; fwNext = (fwNext + 1) % FW_N;
+          var th = Math.random() * Math.PI * 2, pu = Math.acos(2 * Math.random() - 1);
+          var sp = speed * (0.35 + Math.random() * 0.75);
+          fwPos[idx * 3] = x; fwPos[idx * 3 + 1] = y; fwPos[idx * 3 + 2] = z;
+          fwVel[idx * 3] = Math.sin(pu) * Math.cos(th) * sp;
+          fwVel[idx * 3 + 1] = Math.cos(pu) * sp * 0.92;
+          fwVel[idx * 3 + 2] = Math.sin(pu) * Math.sin(th) * sp;
+          fwCol[idx * 3] = col[0]; fwCol[idx * 3 + 1] = col[1]; fwCol[idx * 3 + 2] = col[2];
+          fwBirth[idx] = perfNow;
+          fwLife[idx] = life * (0.7 + Math.random() * 0.6);
+          fwSize[idx] = size * (0.75 + Math.random() * 0.6);
+        }
+        fwGeo.attributes.position.needsUpdate = true;
+        fwGeo.attributes.aVel.needsUpdate = true;
+        fwGeo.attributes.aColor.needsUpdate = true;
+        fwGeo.attributes.aBirth.needsUpdate = true;
+        fwGeo.attributes.aLife.needsUpdate = true;
+        fwGeo.attributes.aSize.needsUpdate = true;
+      }
+      function launchFirework(x, y, z) {
+        var col = FW_COLORS[(Math.random() * FW_COLORS.length) | 0];
+        spawnBurst(x, y, z, 120, 3.6, 2.3, 0.34, col);
+      }
+      var fwTimer = 5;
+
+      /* ---------------- (opt3) interactive animation driver ------
+         Damped-spring envelopes; every prop returns exactly to its
+         registered base pose when its timer expires. ---- */
+      function springPulse(e, freq, decay) { return Math.exp(-decay * e) * Math.sin(freq * e); }
+      function tickInteractives(now) {
+        for (var i = 0; i < interactives.length; i++) {
+          var it = interactives[i];
+          if (it.t0 < 0) continue;
+          var e = now - it.t0, d = it.data, root = it.root;
+          if (it.kind === 'present') {
+            if (e > 2.4) {
+              root.position.y = 0; root.rotation.y = d.baseRy;
+              if (d.lidPivot) { d.lidPivot.rotation.x = 0; d.lidPivot.position.y = d.lidBaseY; }
+              it.t0 = -100; continue;
+            }
+            root.position.y = Math.max(0, springPulse(e, 10, 3.2)) * 0.22;
+            root.rotation.y = d.baseRy + springPulse(e, 7, 2.6) * 0.12;
+            if (d.lidPivot) {
+              var openF = e < 0.18 ? smootherstep(e / 0.18) : (e > 1.5 ? Math.max(0.1, 1 - (e - 1.5) / 0.7) : 1);
+              d.lidPivot.rotation.x = -1.85 * openF;
+              d.lidPivot.position.y = d.lidBaseY + (e < 1.5 ? Math.sin(Math.min(1, e / 0.18) * Math.PI) * 0.09 : 0);
+            }
+            if (!d.sparked && e > 0.08) {
+              d.sparked = true;
+              spawnBurst(root.position.x, 0.95, root.position.z, 26, 1.5, 0.9, 0.2, [1, 0.82, 0.45]);
+            }
+          } else if (it.kind === 'snowman') {
+            if (e > 2.6) {
+              root.rotation.z = 0; root.rotation.y = d.baseRy;
+              if (d.armR) d.armR.rotation.z = 0;
+              it.t0 = -100; continue;
+            }
+            root.rotation.z = Math.sin(e * 7) * 0.085 * Math.exp(-e * 1.3);
+            root.rotation.y = d.baseRy + Math.sin(e * 3.5) * 0.06 * Math.exp(-e * 1.1);
+            if (d.armR) {
+              var env = Math.min(1, e / 0.25) * (e > 2.0 ? Math.max(0, 1 - (e - 2.0) / 0.6) : 1);
+              d.armR.rotation.z = -1.15 * env * (0.72 + 0.28 * Math.sin(e * 11));
+            }
+            if (d.head) d.head.rotation.z = Math.sin(e * 5) * 0.1 * Math.exp(-e * 1.2);
+          } else if (it.kind === 'car') {
+            if (e > 1.8) {
+              root.position.y = 0; root.rotation.z = 0;
+              if (d.head) d.head.emissiveIntensity = 3.2;
+              if (d.tail) d.tail.emissiveIntensity = 2.2;
+              it.t0 = -100; continue;
+            }
+            root.position.y = Math.abs(springPulse(e, 12, 3.5)) * 0.05;
+            root.rotation.z = springPulse(e, 9, 3) * 0.02;
+            var flash = Math.pow(Math.max(0, Math.sin(e * 9)), 3) * Math.exp(-e * 1.1);
+            if (d.head) d.head.emissiveIntensity = 3.2 + 5.0 * flash;
+            if (d.tail) d.tail.emissiveIntensity = 2.2 + 2.6 * flash;
+          } else if (it.kind === 'lamp') {
+            if (e > 2.2) {
+              if (d.glow) { d.glow.material.opacity = 0.32; d.glow.scale.setScalar(1.7); }
+              if (d.entry) d.entry.pulseMul = 1;
+              it.t0 = -100; continue;
+            }
+            var lEnv = Math.exp(-e * 1.1);
+            var lPulse = 1 + 1.1 * lEnv * (0.72 + 0.28 * Math.sin(e * 14));
+            if (d.glow) {
+              d.glow.material.opacity = 0.32 * Math.min(1.9, lPulse);
+              d.glow.scale.setScalar(1.7 * (1 + 0.55 * lEnv));
+            }
+            if (d.entry) d.entry.pulseMul = lPulse;
+          }
+        }
+      }
 
       /* ================================================================
          LYRICS — borrowed from the shared pool, never a separate system.
@@ -1678,7 +2208,7 @@
         };
       }
 
-      var LYR_MAX = 2300;
+      var LYR_MAX = 2600;
       var sampleCanvas = document.createElement('canvas');
 
       // Sample a line into glyph-local targets: [{x, y, z, ch}]
@@ -1721,7 +2251,7 @@
         });
         var img = x.getImageData(0, 0, W, H).data;
         var pts = [];
-        var step = 3;
+        var step = 2;   // (opt5) denser glyph sampling: strokes fill in solid, no dotted look
         for (var yy = 0; yy < H; yy += step) {
           for (var xx = 0; xx < W; xx += step) {
             if (img[(yy * W + xx) * 4 + 3] > 110) pts.push([xx, yy]);
@@ -1797,16 +2327,22 @@
         var glyph = sampleGlyph(text, anchor.scale);
         curGlyphW = glyph.worldW; curGlyphH = glyph.worldH;
 
-        // aim the follow camera at this anchor (shortest arc from here)
-        var dTh = anchor.theta - rig.tTheta;
-        dTh = Math.atan2(Math.sin(dTh), Math.cos(dTh));
-        follow.dTheta = dTh;
+        // aim the follow camera at this anchor: one explicit flight
+        // through flyTo() — the only camera writer besides the hand
+        follow.theta = anchor.theta;
         follow.phi = anchor.phi;
         follow.radius = anchor.radius;
         follow.focus.copy(anchor.pos);
         follow.focus.y = Math.min(anchor.pos.y, 8.6);
         follow.allowed = true;
-        follow.goal = 1;
+        homeFlown = false;
+        if (STILL && Q.get('anchor') !== null) {
+          view.theta = anchor.theta; view.phi = anchor.phi;
+          view.radius = anchor.radius; view.target.copy(follow.focus);
+          camTrans = null; camMode = 'follow';
+        } else {
+          flyTo({ theta: anchor.theta, phi: anchor.phi, radius: anchor.radius, target: follow.focus }, 2.4, 'follow');
+        }
 
         glyphGlow.position.copy(anchor.pos);
         glyphGlow.scale.set(curGlyphW * 1.4, curGlyphH * 3.4, 1);
@@ -1858,9 +2394,13 @@
         return text.length;
       }
 
-      var GATHER = 2.3, HOLD_T = 3.0, RETURN_T = 1.7, GAP_T = 0.5;
+      // (opt2) slower line cadence: gather 3.0 + hold 4.2 + return
+      // 2.0 + gap 0.8 = a 10 s line, so every line gets a full,
+      // readable hold instead of flashing past
+      var GATHER = 3.0, HOLD_T = 4.2, RETURN_T = 2.0, GAP_T = 0.8;
       var LINE_TOTAL = GATHER + HOLD_T + RETURN_T + GAP_T;
       var lineIdx = 0, lineStart = null, curLineLen = 1;
+      var homeFlown = false;
       var forcedL = parseInt(Q.get('line') || '0', 10);
       if (forcedL >= 0 && forcedL < LINES.length) lineIdx = forcedL;
       curLineLen = assignLine(LINES[lineIdx]);
@@ -1880,29 +2420,36 @@
           sharedU.uFly.value = t / GATHER;
           sharedU.uReturn.value = 0;
           sharedU.uCharLit.value = (t / GATHER) * (curLineLen + 0.6);
-          follow.goal = 1;
-          shade = 0.52 * (t / GATHER);
+          shade = 0.6 * (t / GATHER);
         } else if (t < GATHER + HOLD_T) {
           sharedU.uFly.value = 1;
           sharedU.uReturn.value = 0;
           sharedU.uCharLit.value = curLineLen + 1;
-          follow.goal = 1;
-          shade = 0.52;
+          shade = 0.6;
         } else if (t < GATHER + HOLD_T + RETURN_T) {
           sharedU.uFly.value = 1;
           sharedU.uReturn.value = (t - GATHER - HOLD_T) / RETURN_T;
-          follow.goal = 0;   // particles fly home, camera drifts back wide
-          shade = 0.52 * (1 - (t - GATHER - HOLD_T) / RETURN_T);
+          // particles fly home: the camera makes ONE return flight
+          // to the idle wide framing (same theta, no swing-around)
+          if (!homeFlown) {
+            homeFlown = true;
+            if (follow.allowed && camMode !== 'user') {
+              var dvH = defaultView();
+              flyTo({ theta: view.theta, phi: dvH.phi, radius: dvH.radius, target: camTarget }, 2.6, 'user');
+            } else {
+              camMode = 'user';
+            }
+          }
+          shade = 0.6 * (1 - (t - GATHER - HOLD_T) / RETURN_T);
         } else {
           sharedU.uFly.value = 0;
           sharedU.uReturn.value = 0;
-          follow.goal = 0;
           shade = 0;
         }
         glyphShade.material.opacity = shade;
         glyphGlow.material.opacity = shade * 0.32;
-        sharedU.uBreath.value = shade / 0.52;
-        lyricEnv = shade / 0.52;
+        sharedU.uBreath.value = shade / 0.6;
+        lyricEnv = shade / 0.6;
         // glyph sits at this line's anchor and turns to face the camera
         if (curAnchor) {
           sharedU.uLyrPos.value.copy(curAnchor.pos);
@@ -1927,6 +2474,13 @@
       );
       rippleSphere.position.set(0, 4.2, 0);
       scene.add(rippleSphere);
+      // (opt8) invisible sky shell: a tap that lands high in the
+      // sky (and on nothing else) asks for a firework
+      var skySphere = new THREE.Mesh(
+        new THREE.SphereGeometry(58, 16, 12),
+        new THREE.MeshBasicMaterial({ visible: false, side: THREE.BackSide })
+      );
+      scene.add(skySphere);
 
       function setSpreadMats(v) {
         orbit.material.uniforms.uSpread.value = v * 1.7;
@@ -1937,6 +2491,7 @@
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         rig.lastTouch = performance.now() / 1000;
         follow.allowed = false;   // the user's hand outranks the follow camera
+        cancelFlight();           // (opt2) hand takes over in place — no snap, no fight
         if (pointers.size === 1) {
           dragging = true; pinching = false;
           lastX = e.clientX; lastY = e.clientY;
@@ -2006,6 +2561,28 @@
             -(e.clientY / window.innerHeight) * 2 + 1
           );
           raycaster.setFromCamera(ndc, camera);
+          // (opt3) tappable props first: present / snowman / car / lamp
+          var ixRoots = [];
+          for (var ixi = 0; ixi < interactives.length; ixi++) ixRoots.push(interactives[ixi].root);
+          var ixHit = ixRoots.length ? raycaster.intersectObjects(ixRoots, true) : [];
+          if (ixHit.length) {
+            var ixNode = ixHit[0].object;
+            while (ixNode && !ixNode.userData.ixRoot) ixNode = ixNode.parent;
+            if (ixNode && ixNode.userData.ixRoot) {
+              var ixEntry = ixNode.userData.ixRoot;
+              ixEntry.t0 = perfNow;
+              if (ixEntry.kind === 'present') ixEntry.data.sparked = false;
+              return;
+            }
+          }
+          // (opt8) a tap high in the sky launches a firework there
+          var skyHit = raycaster.intersectObject(skySphere);
+          if (skyHit.length && skyHit[0].point.y > 12) {
+            var fp = skyHit[0].point.clone();
+            fp.multiplyScalar(30 / fp.length());
+            launchFirework(fp.x, Math.max(13.5, Math.min(20, fp.y)), fp.z);
+            return;
+          }
           var hit = raycaster.intersectObject(rippleSphere);
           var pt;
           if (hit.length) {
@@ -2034,6 +2611,7 @@
       stage.addEventListener('wheel', function (e) {
         e.preventDefault();
         userZoomed = true;
+        cancelFlight();
         rig.tRadius = Math.max(8.5, Math.min(26, rig.tRadius + e.deltaY * 0.012));
         spreadTarget = 0.45;
         setTimeout(function () { if (!pinching) spreadTarget = 0; }, 160);
@@ -2048,7 +2626,7 @@
         if (!userZoomed) rig.tRadius = defaultRadius();   // rotation reframes the whole tree
         renderer.setSize(window.innerWidth, window.innerHeight);
         composer.setSize(window.innerWidth, window.innerHeight);
-        DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
         renderer.setPixelRatio(DPR);
         animatedMats.forEach(function (m) { m.uniforms.uPR.value = DPR; });
       }
@@ -2058,6 +2636,8 @@
       /* ---------------- readiness + measured frame stats ---------------- */
       var frameCount = 0;
       var statsDone = false;
+      var fpsEMA = 0;
+      window.__fps = 0;
       function computeStats() {
         try {
           var gl = renderer.getContext();
@@ -2074,11 +2654,12 @@
             nonBlackRatio: +(nonBlack / total).toFixed(3),
             meanLuma: +(sum / total).toFixed(3),
             drawCalls: renderer.info.render.calls,
-            triangles: renderer.info.render.triangles
+            triangles: renderer.info.render.triangles,
+            fps: window.__fps || 0
           };
           window.__stats = stats;
           var el = document.getElementById('stats');
-          if (el) el.textContent = '实时 3D 渲染 · 非黑像素 ' + (stats.nonBlackRatio * 100).toFixed(1) + '% · 平均亮度 ' + stats.meanLuma.toFixed(3) + ' · draw call ' + stats.drawCalls + ' · 三角面 ' + (stats.triangles / 1000).toFixed(1) + 'k';
+          if (el) el.textContent = '实时 3D 渲染 · 非黑像素 ' + (stats.nonBlackRatio * 100).toFixed(1) + '% · 平均亮度 ' + stats.meanLuma.toFixed(3) + ' · draw call ' + stats.drawCalls + ' · 三角面 ' + (stats.triangles / 1000).toFixed(1) + 'k · FPS ' + stats.fps;
         } catch (e) { /* stats are diagnostic only */ }
       }
 
@@ -2217,13 +2798,43 @@
         }, 2000);
       })();
 
+
+      /* (113) rotation ack: post after page resize handling. */
+      (function () {
+        var xmasRotT113 = 0;
+        window.addEventListener('resize', function () {
+          xmasRotT113 = performance.now();
+          requestAnimationFrame(function () {
+            try {
+              if (window.webkit && window.webkit.messageHandlers
+                  && window.webkit.messageHandlers.xmas111) {
+                var dbSize113 = renderer.getDrawingBufferSize(
+                  new THREE.Vector2());
+                window.webkit.messageHandlers.xmas111.postMessage({
+                  type: 'rotack',
+                  iw: window.innerWidth, ih: window.innerHeight,
+                  bufW: Math.round(dbSize113.x),
+                  bufH: Math.round(dbSize113.y),
+                  rafMs: Math.round(performance.now() - xmasRotT113)
+                });
+              }
+            } catch (e) {}
+          });
+        });
+      })();
+
       /* ---------------- main loop ---------------- */
       var clock = new THREE.Clock();
       var perfNow = 0;
       function animate() {
         if (STILL && townReady && frameCount >= 40) return;   // fixed frame: settle with the town in, then stop
         requestAnimationFrame(animate);
-        var dt = Math.min(0.05, clock.getDelta());
+        var rawDt = clock.getDelta();
+        var dt = Math.min(0.05, rawDt);
+        if (rawDt > 0.0005 && rawDt < 1) {
+          fpsEMA = fpsEMA ? fpsEMA * 0.94 + (1 / rawDt) * 0.06 : 1 / rawDt;
+          window.__fps = Math.round(fpsEMA);
+        }
         perfNow = clock.elapsedTime;
         if (STILL) { perfNow = 4.2; dt = 0; }   // fixed-moment frame for capture
 
@@ -2239,15 +2850,17 @@
         if (!pinching && spreadTarget > 0 && spreadCur > 0.4) spreadTarget = 0;
         setSpreadMats(spreadCur);
 
-        starSprite.material.opacity = 0.82 + 0.18 * Math.sin(perfNow * 1.6);
-        var ss = 2.9 + 0.26 * Math.sin(perfNow * 1.6);
+        // (opt1) the star breathes slowly and shallowly — a candle,
+        // not a strobe: ±5% opacity, ±3% size at 0.8 rad/s
+        starSprite.material.opacity = 0.94 + 0.05 * Math.sin(perfNow * 0.8);
+        var ss = 2.7 * (1 + 0.03 * Math.sin(perfNow * 0.8));
         starSprite.scale.set(ss, ss, 1);
         // star cue: while a line is held beside the treetop star,
         // the star's halo swells in answer (glyph legibility first —
         // the shade behind the text is untouched)
         var starCue = cueName === 'star' ? lyricEnv : 0;
-        starGlow.material.opacity = 0.85 * (1 + 0.55 * starCue);
-        var sgs = 5.6 * (1 + 0.18 * starCue);
+        starGlow.material.opacity = 0.5 * (1 + 0.5 * starCue) + 0.04 * Math.sin(perfNow * 0.8);
+        var sgs = 7.2 * (1 + 0.15 * starCue);
         starGlow.scale.set(sgs, sgs, 1);
 
         // chimney smoke: puffs rise, swell, drift with the wind, dissolve
@@ -2262,10 +2875,15 @@
         }
         treePool.material.opacity = 0.85 + 0.15 * Math.sin(perfNow * 0.9);
 
-        // window glass breathes, lamp light flickers — slow, asynchronous
+        // (opt6) flicker fix: the old lamp term multiplied sines at
+        // 13.7 Hz and 3.1 Hz — that product IS the visible flicker /
+        // frame-stepping Miller reported. All dynamic light and
+        // emissive modulation is now slow (< 0.4 Hz) and shallow
+        // (±3%): candle-breathing, never strobing. Dynamic point
+        // lights are capped at 7 for the whole scene.
         for (var dmi = 0; dmi < dynMats.length; dmi++) {
           var dmo = dynMats[dmi];
-          dmo.mat.emissiveIntensity = dmo.base * (1 + 0.05 * Math.sin(perfNow * dmo.sp + dmo.ph));
+          dmo.mat.emissiveIntensity = dmo.base * (1 + 0.03 * Math.sin(perfNow * dmo.sp * 0.4 + dmo.ph));
         }
         // lamp cue: the street lamp nearest a lamp-side line
         // brightens in gentle answer while the line is held
@@ -2281,11 +2899,24 @@
         }
         for (var dli = 0; dli < dynLights.length; dli++) {
           var dlo = dynLights[dli];
-          dlo.light.intensity = dlo.base * (1 + 0.05 * Math.sin(perfNow * 13.7 + dlo.ph) * Math.sin(perfNow * 3.1 + dlo.ph) + 0.03 * Math.sin(perfNow * 1.3 + dlo.ph))
-            * (1 + 0.45 * (dlo.cue || 0) * (0.75 + 0.25 * Math.sin(perfNow * 7 + dlo.ph)));
+          dlo.light.intensity = dlo.base
+            * (1 + 0.02 * Math.sin(perfNow * 1.1 + dlo.ph) + 0.012 * Math.sin(perfNow * 0.43 + dlo.ph * 1.7))
+            * (1 + 0.45 * (dlo.cue || 0) * (0.8 + 0.2 * Math.sin(perfNow * 2.2 + dlo.ph)))
+            * (dlo.pulseMul || 1);
         }
 
         updateFallingSnow(dt, perfNow);
+        tickInteractives(perfNow);
+        tickPeople(perfNow, dt);
+        // (opt8) scheduled fireworks: every 6–13 s, high and far
+        if (!STILL) {
+          fwTimer -= dt;
+          if (fwTimer <= 0) {
+            fwTimer = 6 + Math.random() * 7;
+            var fa = Math.random() * Math.PI * 2, fr = 17 + Math.random() * 11;
+            launchFirework(Math.cos(fa) * fr, 13.5 + Math.random() * 5.5, Math.sin(fa) * fr - 4);
+          }
+        }
         pinchSnow += (pinchSnowTarget - pinchSnow) * (1 - Math.pow(0.02, dt));
         snow.material.uniforms.uGust.value = windState.gust * 0.85 + pinchSnow * 0.7;
         applyCamera(dt);
@@ -2298,6 +2929,7 @@
           statsDone = true;
           window.__ready = true;
         }
+        if (townReady && frameCount === 300) computeStats();   // refresh once the fps EMA has settled
       }
       // kick off through rAF, not a direct call: the first frame's
       // shader compiles must not run inside script evaluation, where

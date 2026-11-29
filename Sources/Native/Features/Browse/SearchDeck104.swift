@@ -443,9 +443,13 @@ final class SearchDeck104: UIView {
         // (110) A 改版：收口改走 DeckShell110（参数单源
         // DeckThemeLayoutSpec＋主题层自生成 mask），与三
         // 宿主同一入口。
+        // (113) §一.4：apply 加 host＋本收口点补 settle113
+        // （五宿主全覆盖；期望宽本宿主无单源常量、传 nil
+        // 只验中心＋圆角——(112) search 的实证坏值正是
+        // thin 圆角互串 42）。
         DeckShell110.apply(bar: self, blur: blurView,
                            glass: glassTint, theme: themeLayer,
-                           collapsed: want)
+                           collapsed: want, host: "search")
         for content in [coverView, titleLabel, artistLabel, prevButton,
                         playButton, nextButton, consoleButton, rimLight,
                         knobView] {
@@ -486,6 +490,14 @@ final class SearchDeck104: UIView {
         DeckGeometry102.log(host: "search", bar: self,
                             blur: blurView, glass: glassTint,
                             theme: themeLayer, knob: knobView)
+        // (113) §一.4：search 形态收口 settle113 对账。
+        _ = DeckShell110.settle113(
+            host: "search", page: "search", bar: self,
+            blur: blurView, glass: glassTint, theme: themeLayer,
+            spec: DeckThemeLayoutSpec.make(collapsed: want),
+            expectedWidth: nil,
+            expectedCenterX: superview?.bounds.midX,
+            morphDuration: 0.5)
     }
 
     private func resetIdleTimer() {
