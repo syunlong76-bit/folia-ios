@@ -451,10 +451,12 @@ final class SettingsTextPageViewController: UIViewController {
         titleLabel.textColor = .white
         let copyButton = UIButton(type: .system)
         copyButton.setTitle("复制全文", for: .normal)
+        copyButton.setTitleColor(.white, for: .normal)   // (110) D 去蓝
         copyButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
         copyButton.addTarget(self, action: #selector(copyAll), for: .touchUpInside)
         let doneButton = UIButton(type: .system)
         doneButton.setTitle("完成", for: .normal)
+        doneButton.setTitleColor(.white, for: .normal)   // (110) D 去蓝
         doneButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
         doneButton.addTarget(self, action: #selector(close), for: .touchUpInside)
         header.addArrangedSubview(titleLabel)

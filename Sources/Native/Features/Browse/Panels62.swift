@@ -543,10 +543,12 @@ final class BridgeLog62ViewController: UIViewController {
         pageLabel.textColor = UIColor.white.withAlphaComponent(0.55)
         let exportButton = UIButton(type: .system)
         exportButton.setTitle("导出", for: .normal)
+        exportButton.setTitleColor(.white, for: .normal)   // (110) D 去蓝
         exportButton.addAction(UIAction { [weak self] _ in self?.exportTapped() },
                                for: .touchUpInside)
         let prevButton = UIButton(type: .system)
         prevButton.setTitle("上一页", for: .normal)
+        prevButton.setTitleColor(.white, for: .normal)   // (110) D 去蓝
         prevButton.addAction(UIAction { [weak self] _ in
             guard let self, self.page > 0 else { return }
             self.page -= 1
@@ -554,6 +556,7 @@ final class BridgeLog62ViewController: UIViewController {
         }, for: .touchUpInside)
         let nextButton = UIButton(type: .system)
         nextButton.setTitle("下一页", for: .normal)
+        nextButton.setTitleColor(.white, for: .normal)   // (110) D 去蓝
         nextButton.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             let pages = max(1, Int(ceil(Double(self.allLines.count) / Double(self.pageSize))))
@@ -563,6 +566,7 @@ final class BridgeLog62ViewController: UIViewController {
         }, for: .touchUpInside)
         let doneButton = UIButton(type: .system)
         doneButton.setTitle("完成", for: .normal)
+        doneButton.setTitleColor(.white, for: .normal)   // (110) D 去蓝
         doneButton.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) },
                              for: .touchUpInside)
         header.addArrangedSubview(titleLabel)

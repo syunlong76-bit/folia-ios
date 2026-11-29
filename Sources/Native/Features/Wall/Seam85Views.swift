@@ -938,18 +938,28 @@ final class SeamMaster: UIView {
         refreshQRTabs()
     }
 
+    /// (110) D：播放钮白色圆盘（视觉盘面）——独立子视图
+    /// 承载，盘径由 layout 按钮框内缩 8pt 结算（宽档
+    /// 38 框→30 盘、窄档 30 框→22 盘），热区仍为整框。
+    private let playDisc110 = UIView()
+
     private func buildFooter() {
-        // 缝底播放区：上一首/暂停白圆钮/下一首——中央钮径
-        // 38 与点播台中央钮同值，字形走 DeckGlyph82 同一工
-        // 厂（prev/next 19、play/pause 20），三钮热区 ≥38。
+        // 缝底播放区：上一首/暂停白圆钮/下一首——字形走
+        // DeckGlyph82 同一工厂（prev/next 19、play/pause
+        // 20），三钮热区 ≥30。
+        // (110) D：Miller (108) 点名缝底白色圆钮相对两侧
+        // 上下曲过大不协调——白盘自整框满铺（38）改内缩
+        // 盘面（playDisc110，框宽−8），母版单源：主页缝/
+        // 歌单缝共用本类，一处改两缝齐。
         prevButton.setImage(DeckGlyph82.image(.prev, pointSize: 19), for: .normal)
         prevButton.tintColor = .white
         prevButton.accessibilityLabel = "上一首"
         prevButton.addTarget(self, action: #selector(prevTapped),
                              for: .touchUpInside)
         contentView.addSubview(prevButton)
-        playButton.backgroundColor = .white
-        playButton.layer.cornerRadius = 19
+        playDisc110.backgroundColor = .white
+        playDisc110.isUserInteractionEnabled = false
+        playButton.insertSubview(playDisc110, at: 0)
         playButton.tintColor = UIColor(red: 22.0 / 255, green: 22.0 / 255,
                                        blue: 27.0 / 255, alpha: 1)
         playButton.accessibilityLabel = "播放"
@@ -1898,6 +1908,13 @@ final class SeamMaster: UIView {
             nextButton.frame = CGRect(x: centerX + side95 - 19, y: transportY + 3,
                                       width: 38, height: 38)
         }
+        // (110) D：白盘按钮框内缩 8pt 居中（两档共用）。
+        let discD = max(playButton.bounds.width - 8, 16)
+        playDisc110.frame = CGRect(
+            x: (playButton.bounds.width - discD) / 2,
+            y: (playButton.bounds.height - discD) / 2,
+            width: discD, height: discD)
+        playDisc110.layer.cornerRadius = discD / 2
 
         // 主区/二维码区共用同一矩形（原地切换）。
         let mainY: CGFloat = 40

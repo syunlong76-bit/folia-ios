@@ -769,6 +769,7 @@ final class AIHelp62ViewController: UIViewController, UITableViewDataSource, UIT
         view.addSubview(title)
         let done = UIButton(type: .system)
         done.setTitle("完成", for: .normal)
+        done.setTitleColor(.white, for: .normal)   // (110) D 去蓝
         done.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) },
                        for: .touchUpInside)
         done.translatesAutoresizingMaskIntoConstraints = false
