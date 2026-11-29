@@ -1344,7 +1344,7 @@ final class StageViewController: UIViewController {
             var verify = fxRotVerify111()
             var rotDeferred113 = false
             if !verify.ok {
-                if !renderer.rotationProofNeedsTexture {
+                if !(renderer?.rotationProofNeedsTexture ?? true) {
                     // (113) §二.2：WebView 类——frameEq＋
                     // rotack 回执为据：已对位即过；未到进
                     // 有界等待（≤400ms，超时照常揭盖），

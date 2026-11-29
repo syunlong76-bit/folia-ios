@@ -976,11 +976,16 @@ enum DeckAnimStrip113 {
             let elapsed = prop.beginTime > 0
                 ? Int((CACurrentMediaTime() - prop.beginTime) * 1000)
                 : -1
-            details.append("\(prefix):kp=\(prop.keyPath ?? "-")"
-                + ",to=\(String(describing: prop.toValue))"
-                + ",fill=\(prop.fillMode.rawValue)"
-                + ",roc=\(prop.isRemovedOnCompletion ? 1 : 0)"
-                + ",el=\(elapsed)")
+            let kp = prop.keyPath ?? "-"
+            let to = String(describing: prop.toValue)
+            let fill = prop.fillMode.rawValue
+            let roc = prop.isRemovedOnCompletion ? 1 : 0
+            var line = prefix + ":kp=" + kp
+            line += ",to=" + to
+            line += ",fill=" + fill
+            line += ",roc=" + String(roc)
+            line += ",el=" + String(elapsed)
+            details.append(line)
         }
         for key in keys {
             if let anim = layer.animation(forKey: key) {
