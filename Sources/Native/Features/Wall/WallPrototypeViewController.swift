@@ -2246,8 +2246,8 @@ final class WallPrototypeViewController: UIViewController,
             guard let self, self.viewIfLoaded?.window != nil,
                   self.playlistLayout91 == 0, !self.posterActive102
             else { return }
-            let cv = self.collectionView
-            guard cv.bounds.width > 0 else { return }
+            guard let cv = self.collectionView,
+                  cv.bounds.width > 0 else { return }
             let sample = CGSize(width: 96, height: 208)
             let img = UIGraphicsImageRenderer(size: sample).image { _ in
                 cv.drawHierarchy(in: CGRect(origin: .zero, size: sample),
