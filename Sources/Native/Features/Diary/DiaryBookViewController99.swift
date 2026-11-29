@@ -31,7 +31,8 @@ final class DiaryBookViewController99: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 0.98, green: 0.95, blue: 0.89, alpha: 1)
+        // (108) 宿主底 = 样板桌面 --bg #23201d（锁/书根同底，不露浅闪）。
+        view.backgroundColor = UIColor(red: 0.137, green: 0.125, blue: 0.114, alpha: 1)
         Breadcrumbs.log("p102 diary open direct")
         showLock()
     }

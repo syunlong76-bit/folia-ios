@@ -170,7 +170,8 @@ struct DiaryLockGate102: View {
     @ObservedObject private var store = DiaryLockStore102.shared
     var body: some View {
         ZStack {
-            Color(red: 0.16, green: 0.15, blue: 0.20).ignoresSafeArea()
+            // (108) 锁屏底照样板 LockScreen：#1b1815。
+            Color(red: 0.106, green: 0.094, blue: 0.082).ignoresSafeArea()
             if store.configured {
                 DiaryLockScreen102(onUnlock: onUnlock, onClose: onClose)
             } else {
