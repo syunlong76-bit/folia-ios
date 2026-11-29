@@ -1059,42 +1059,29 @@ final class StageViewController: UIViewController {
         Breadcrumbs.log("p98 rot mode v=\(rotLive98 ? "live" : "frz")")
         // (100) 第 2 项：live/frz 自证（名 "p100 rot live=" 14 字节）。
         Breadcrumbs.log("p100 rot live=\(rotLive98 ? 1 : 0)")
-        // (98) 第 8 条：冻结拍即以目标尺寸并行启动网页层
-        // 重建——不等 landed、不等静默合并：帧先行设目标
-        // 尺寸、清 zoom/inset 残留、即刻派 resize（桥侧防
-        // 抖已摘、JS 合并窗已归零，重建与系统转场并行跑）。
+        // (114) 第 7 条（DS 对账方案 B，否决简报原案的单
+        // WebView 交叉淡入）：段内不派 resize——帧只在
+        // alongside 动画块内随转场设（活视图单权威源），
+        // landed 后真实 resize 只由帧变触发一次；rotack/
+        // ready 自此只作遥测（见 p98RotReleaseAtLanded）。
         if webEmbedStyleId != nil {
-            let wv98 = WebEffectBridge.shared.webView
-            wv98.frame = CGRect(origin: wv98.frame.origin, size: size)
-            WebEffectBridge.shared.prepareRotationResize94()
             // (113) §二.5：coal 计数按旋转代归零（桥侧注
             // 入脚本 gen113 基线重置；首次触发落 src 行）。
             WebEffectBridge.shared.resetRotCoalGen113(
                 style: activeStyleId)
-            WebEffectBridge.shared.nudgeEffectResize81()
+            Breadcrumbs.logSync("p114 rot begin gen=\(generation)"
+                + " path=web cover=none")
         }
-        // (100) 第 2 项：盖面路径覆盖 live（方案 (a)，二选一
-        // 定案）——live 与 frz 同设盖：转场期 WKWebView 藏
-        // 在冻帧盖下，不再被系统转场当刚性平面斜转出黑角；
-        // resized 到即 p99SwapRotCover 换目标构图、landed 经
-        // p98RotReleaseAtLanded 有界揭盖（≤400ms）。选 (a)
-        // 不选 (b)（改转场方式）的理由：盖路已在 frz 上实
-        // 跑，复用同一释放/换盖/自证链，改动只是一处门控；
-        // (b) 须绕开系统旋转快照（自定义转场或禁动画），仓
-        // 内无现成路径，会牵动 layoutStage 冻结管线、安全
-        // 区/灵动岛 refront 与宠物层，风险面远大于收益。
-        // 盲测二选一自此只剩日志上的模式标记，不再有盖/
-        // 无盖的行为差。
-        if webEmbedStyleId != nil {
-            beginWebRotCover81(generation: generation)
-        }
-        // (102) 第 6 项：原生样式同拍上遮面（网页样式走
-        // 上面的 WebView 盖、两路互斥）。盖在冻结拍装、按
-        // 目标尺寸重排在盖下进行（alongside 既有单轮
-        // layoutStage），landed 经 p98RotReleaseAtLanded
-        // 揭盖；另设 900ms 有界兜底防盖滞留（cap102）。
+        // (114) 第 7 条：原生路撤盖（DS 对账）——纯原生
+        // 渲染器是活 UIView，转场由协调器 alongside 驱动
+        // （下方解冻＋layoutStage＋重建即活画面同帧过渡），
+        // 不再装快照盖；圣诞（WebView 渲染器）的清屏窗改
+        // 在 landed 以当刻快照短遮罩处理（cover=shortSnap，
+        // 见 p98RotReleaseAtLanded），段内同样无盖。
         if webEmbedStyleId == nil {
-            installNativeRotCover102(generation: generation, targetSize: size)
+            let isXmas114 = renderer is ChristmasWebStageRenderer111
+            Breadcrumbs.logSync("p114 rot begin gen=\(generation)"
+                + " path=\(isXmas114 ? "xmas" : "native") cover=none")
             // (110) 方案 (c)：特效层自此纳入同一遮面生命
             // 周期——记旧尺寸，重建在盖下完成（alongside
             // 布局点/p98 landed 结算点二选一先到者执行）。
@@ -1313,14 +1300,18 @@ final class StageViewController: UIViewController {
                             blur: stageBlurView, glass: stageGlassTint,
                             theme: stageThemeLayer,
                             knob: stageProgressKnob)
-        _ = DeckShell110.settle113(
+        // (114) 第 4 条④：stage landed 换 settle114 只断
+        // 言（期望宽直读台宽约束常量、中心读宿主中线）。
+        _ = DeckShell110.settle114(
             host: "stage", page: "stage", bar: stageBar,
             blur: stageBlurView, glass: stageGlassTint,
             theme: stageThemeLayer,
-            spec: DeckThemeLayoutSpec.make(
-                collapsed: stageBarCollapsed),
-            expectedWidth: nil,
-            expectedCenterX: stageBar.superview?.bounds.midX,
+            spec: DeckLayoutSpec114(
+                themeSpec: DeckThemeLayoutSpec.make(
+                    collapsed: stageBarCollapsed),
+                expectedWidth: stageBarWidthConstraint?.constant,
+                expectedCenterX: stageBar.superview?.bounds.midX,
+                source: "stage-cons-width"),
             morphDuration: 0.1)
         let dt = Int((CACurrentMediaTime() - p94RotStart) * 1000)
         Breadcrumbs.log("p98 rot rel dt=\(dt)"
@@ -1373,43 +1364,36 @@ final class StageViewController: UIViewController {
                 }
             }
             if rotDeferred113 {
+                // (114) 第 7 条（DS 方案 B）：landed 当刻
+                // 快照作短遮罩（aspect 填充＋黑底）遮
+                // WebKit resize 清屏窗，rotack 到达或
+                // 250ms 上限先到者交叉淡出（约 100ms）；
+                // rotack 降为遥测＋有界上限、不再门控揭
+                // 盖（旧 400ms 死等删除）。
+                installXmasShortMask114(
+                    generation: stageRotationGeneration)
                 armXmasRotWait113(
                     generation: stageRotationGeneration)
             } else {
                 Breadcrumbs.logSync("p111 fx rotate phase=landed-verify"
                     + " gen=\(stageRotationGeneration)"
                     + " ok=\(verify.ok ? 1 : 0) \(verify.detail)")
+                // (114) 第 7 条：原生路总时长行（无盖路径
+                // 在 landed 即全程走完）。
+                if renderer != nil {
+                    logRotTotal114(cover: "none")
+                }
             }
             scheduleFxRotationProof110(generation: stageRotationGeneration)
         }
-        // (102) 第 6 项：原生盖在 landed 当场揭——盖下布
-        // 局已按目标尺寸补齐（上方 p94RotCatchUpLayout）、
-        // 渲染器未停帧，交叉淡入即活画面；揭后不进网页
-        // 盖的有界等待链。
-        if nativeRotCover102 != nil {
-            // (113) §二.2：圣诞 rotack 有界等待中——揭盖由
-            // 回执到达/超时完成点接管，本处不抢揭。
-            if xmasRotRevealDeferred113 == stageRotationGeneration {
-                return
-            }
-            revealNativeRotCover102(via: "landed102")
-            return
+        // (114) 第 7 条：两路均已撤盖——landed 无盖可揭、
+        // 无有界等待链；网页路总时长在此结算（原生路已
+        // 在校验段/短遮罩完成点结算；旧网页盖的 landed98/
+        // hold98/cap98 揭盖链随撤盖作废，ready 信号只留
+        // p98 rot sig 诊断）。
+        if webEmbedStyleId != nil {
+            logRotTotal114(cover: "none")
         }
-        guard webRotCover81 != nil else { return }
-        if p94RotStageReady {
-            revealWebRotCover81(via: "landed98")
-            return
-        }
-        let gen = p94RotGen
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, gen == self.p94RotGen else { return }
-            self.p98RotHoldWork = nil
-            if self.webRotCover81 != nil {
-                self.revealWebRotCover81(via: "cap98")
-            }
-        }
-        p98RotHoldWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 
     /// 释放后补轮：冻结期记下的待办布局以最终 bounds 单轮
@@ -1766,13 +1750,64 @@ final class StageViewController: UIViewController {
                 + " gen=\(generation)"
                 + " ok=\(verify.ok ? 1 : 0) \(verify.detail)"
                 + " rotack=timeout")
-            if self.nativeRotCover102 != nil {
-                self.revealNativeRotCover102(via: "landed102")
-            }
+            // (114) 第 7 条：250ms 上限到——揭短遮罩（旧
+            // 400ms 全程盖＋超时揭盖口径作废）。
+            self.revealXmasShortMask114(via: "cap114")
         }
         xmasRotWait113 = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4,
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25,
                                       execute: work)
+    }
+
+    // MARK: - (114) 第 7 条：圣诞 landed 短遮罩＋总时长行
+
+    /// (114) 第 7 条（DS 方案 B）：landed 当刻快照短遮罩
+    /// ——只在圣诞 rotack 未及到达时装：快照视图拉满新
+    /// bounds（黑底垫）遮 WebKit resize 清屏，rotack 到
+    /// 达或 250ms 上限先到者以约 100ms 交叉淡出揭除。
+    /// 转场段内不装（段内活 WebView 由系统转场带动）。
+    private var xmasShortMask114: UIView?
+    private func installXmasShortMask114(generation: Int) {
+        guard let renderer else { return }
+        xmasShortMask114?.removeFromSuperview()
+        let mask = UIView(frame: rendererContainer.bounds)
+        mask.backgroundColor = .black
+        mask.isUserInteractionEnabled = false
+        mask.clipsToBounds = true
+        if let snap = renderer.view.snapshotView(
+            afterScreenUpdates: false) {
+            snap.frame = mask.bounds
+            snap.isUserInteractionEnabled = false
+            mask.addSubview(snap)
+        }
+        rendererContainer.addSubview(mask)
+        xmasShortMask114 = mask
+        Breadcrumbs.logSync("p114 rot shortmask gen=\(generation)"
+            + " installed=1")
+    }
+
+    /// 短遮罩揭除（交叉淡出约 100ms）＋总时长行结算
+    /// （cover=shortSnap）。重复调用自守卫空转。
+    private func revealXmasShortMask114(via: String) {
+        guard let mask = xmasShortMask114 else { return }
+        xmasShortMask114 = nil
+        UIView.animate(withDuration: 0.1, delay: 0,
+                       options: [.curveEaseOut]) {
+            mask.alpha = 0
+        } completion: { _ in
+            mask.removeFromSuperview()
+        }
+        Breadcrumbs.logSync("p114 rot shortmask reveal via=\(via)")
+        logRotTotal114(cover: "shortSnap")
+    }
+
+    /// (114) 第 7 条：单次旋转总时长行（freeze 起点＝
+    /// stageRotStart82；cover＝none/shortSnap）。
+    private func logRotTotal114(cover: String) {
+        let ms = Int((CACurrentMediaTime() - stageRotStart82) * 1000)
+        Breadcrumbs.logSync("p114 rot total"
+            + " gen=\(stageRotationGeneration) ms=\(ms)"
+            + " cover=\(cover)")
     }
 
     /// (113) §二.2：rotack 到达且尺寸对位——完成被延迟的
@@ -1791,9 +1826,9 @@ final class StageViewController: UIViewController {
         Breadcrumbs.logSync("p111 fx rotate phase=landed-verify"
             + " gen=\(stageRotationGeneration)"
             + " ok=1 \(verify.detail) rotack=1")
-        if nativeRotCover102 != nil {
-            revealNativeRotCover102(via: "landed102")
-        }
+        // (114) 第 7 条：rotack 先到——揭短遮罩并结算总
+        // 时长（旧原生盖揭盖点随撤盖改此）。
+        revealXmasShortMask114(via: "rotack114")
     }
 
     /// (110) 揭盖后取证排程：0.4s 后（盖 0.25s 淡出已完、
@@ -2641,17 +2676,26 @@ final class StageViewController: UIViewController {
         // 网页运行 → 原生：原生层在网页层之上装配（既有转场），
         // 落定后摘网页层（detachWebEmbed 延后一拍执行）。
         let leavingWebEmbed = webEmbedStyleId != nil
-        // (62) INT-13：样式切换转场接线（WD StyleSwapTransition62
-        // 帮助类）——旧层快照淡出 + 新层首帧淡入（系统弹簧）。
-        let swapTransition = StyleSwapTransition62(container: rendererContainer)
-        swapTransition.begin(oldView: renderer?.view)
-        renderer?.setLifecycle(.destroyed, active: false)
-        renderer?.unmount()
-        renderer?.view.removeFromSuperview()
-        renderer = nil
-        activeStyleId = styleId
-        mountRenderer(styleId: styleId)
-        swapTransition.finish(newView: renderer?.view)
+        let fromStyle114 = activeStyleId
+        if let old = renderer, !leavingWebEmbed {
+            // (114) 第 8 条：原生→原生改双渲染器共存交叉
+            // 淡入（见 crossfadeSwap114）。
+            crossfadeSwap114(old: old, from: fromStyle114, to: styleId)
+        } else {
+            // (62) INT-13：样式切换转场接线（WD StyleSwapTransition62
+            // 帮助类）——旧层快照淡出 + 新层首帧淡入（系统弹簧）。
+            // (114) 第 8 条：本路只剩网页层离场/无旧渲染器
+            // 两情形（原生→原生走 crossfadeSwap114）。
+            let swapTransition = StyleSwapTransition62(container: rendererContainer)
+            swapTransition.begin(oldView: renderer?.view)
+            renderer?.setLifecycle(.destroyed, active: false)
+            renderer?.unmount()
+            renderer?.view.removeFromSuperview()
+            renderer = nil
+            activeStyleId = styleId
+            mountRenderer(styleId: styleId)
+            swapTransition.finish(newView: renderer?.view)
+        }
         if leavingWebEmbed {
             // 代次校验（(67) 独立审查修复）：0.5s 内切回网页样式
             // 时 armWebFade 已递增 webSwapGeneration，这发迟到的
@@ -2666,6 +2710,66 @@ final class StageViewController: UIViewController {
         refreshStyleButton()
         Breadcrumbs.log("stage gate style switch to=\(styleId)")
         Breadcrumbs.log("swap.done phase=\(asmPhase63) to=\(styleId)")
+    }
+
+    // MARK: - (114) 第 8 条：样式切换双渲染器交叉淡入
+
+    /// 共存期旧渲染器（淡出完成后销毁）；连续切换时上一
+    /// 轮旧层先立即收尾，防三层叠加。
+    private var swapOldRenderer114: LyricStageRenderer?
+    private var swapCrossfadeGen114 = 0
+
+    /// (114) 第 8 条：双渲染器共存约 300ms 弹簧交叉淡入
+    /// ——旧渲染器保持存活（不销毁、不摘视图）与新渲染器
+    /// 同帧共存，新层 0→1、旧层 1→0 同一弹簧，完成后才
+    /// 销毁旧层（替换旧「旧层即毁＋快照淡出」的硬换）。
+    /// footprint 门控：新层装配后实测全 App footprint 越
+    /// 450MB 硬线即门控触发——旧层立即销毁（退回瞬时切
+    /// 换）、落 gate=over，本条共存部分停在门控处待后续
+    /// 包以实测分布再议，不许越线硬上。
+    private func crossfadeSwap114(old: LyricStageRenderer,
+                                  from: String, to: String) {
+        if let prev = swapOldRenderer114 {
+            swapOldRenderer114 = nil
+            prev.setLifecycle(.destroyed, active: false)
+            prev.unmount()
+            prev.view.removeFromSuperview()
+        }
+        swapCrossfadeGen114 += 1
+        let gen = swapCrossfadeGen114
+        let beforeMB = Breadcrumbs.footprintMB97()
+        let oldView = old.view
+        activeStyleId = to
+        mountRenderer(styleId: to)
+        let duringMB = Breadcrumbs.footprintMB97()
+        let over = duringMB > 450
+        Breadcrumbs.log("p114 swap xfade from=\(from) to=\(to)"
+            + " beforeMB=\(beforeMB) duringMB=\(duringMB)"
+            + " gate=\(over ? "over" : "pass")")
+        guard let newView = renderer?.view, !over else {
+            // 门控触发/新层异常：旧层立即销毁（瞬时切换）。
+            old.setLifecycle(.destroyed, active: false)
+            old.unmount()
+            oldView.removeFromSuperview()
+            renderer?.view.alpha = 1
+            return
+        }
+        swapOldRenderer114 = old
+        newView.alpha = 0
+        UIView.animate(withDuration: 0.3, delay: 0,
+                       usingSpringWithDamping: 0.9,
+                       initialSpringVelocity: 0.15,
+                       options: [.beginFromCurrentState]) {
+            newView.alpha = 1
+            oldView.alpha = 0
+        } completion: { [weak self] _ in
+            guard let self, gen == self.swapCrossfadeGen114,
+                  self.swapOldRenderer114 === old else { return }
+            self.swapOldRenderer114 = nil
+            old.setLifecycle(.destroyed, active: false)
+            old.unmount()
+            oldView.removeFromSuperview()
+        }
     }
 
     // MARK: 网页运行嵌入（3.7 (67) A2/A4）
@@ -5024,14 +5128,18 @@ final class StageViewController: UIViewController {
                                 blur: stageBlurView, glass: stageGlassTint,
                                 theme: stageThemeLayer,
                                 knob: stageProgressKnob)
-            // (113) §一.4：stage 形态收口 settle113 对账。
-            _ = DeckShell110.settle113(
+            // (114) 第 4 条④：stage 形态收口换 settle114
+            // 只断言（期望走台宽约束单源）。
+            _ = DeckShell110.settle114(
                 host: "stage", page: "stage", bar: stageBar,
                 blur: stageBlurView, glass: stageGlassTint,
                 theme: stageThemeLayer,
-                spec: DeckThemeLayoutSpec.make(collapsed: collapsed),
-                expectedWidth: nil,
-                expectedCenterX: stageBar.superview?.bounds.midX,
+                spec: DeckLayoutSpec114(
+                    themeSpec: DeckThemeLayoutSpec.make(
+                        collapsed: collapsed),
+                    expectedWidth: stageBarWidthConstraint?.constant,
+                    expectedCenterX: stageBar.superview?.bounds.midX,
+                    source: "stage-cons-width"),
                 morphDuration: 0.5)
         }
         setNeedsUpdateOfHomeIndicatorAutoHidden()

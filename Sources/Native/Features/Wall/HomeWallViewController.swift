@@ -645,32 +645,37 @@ final class HomeWallViewController: UIViewController,
         loadEntries()
     }
 
-    /// (113) §1.5＋§七.1a：导航路径 deck 重断言（主页宿
-    /// 主）——appear 边沿按当刻布局单源（宽度约束常量＋
-    /// 宿主中线）重跑 layoutIfNeeded＋settle113 对账，
-    /// 落痕 p113 deck nav（src=live 自证）。治 (112) 实
-    /// 测「appear 时刻零检查、畸形在 +5s 闲置收起才成
-    /// 形且无人拦」。
-    private func deckNavSettle113(trigger: String) {
+    /// (114) 第 4 条②：主页台期望几何单源——期望宽直读
+    /// 生效中的宽度约束常量、期望中心读宿主中线，与布
+    /// 局共用同一约束对象（settle114 只对账不自带口径）。
+    private func deckSpec114(collapsed: Bool) -> DeckLayoutSpec114 {
+        DeckLayoutSpec114(
+            themeSpec: DeckThemeLayoutSpec.make(collapsed: collapsed),
+            expectedWidth: miniBarWidthConstraint?.constant,
+            expectedCenterX: miniBar?.superview?.bounds.midX,
+            source: "home-cons-width")
+    }
+
+    /// (114) 第 4 条④：导航路径 deck 断言（只读版）——
+    /// appear 边沿 layoutIfNeeded 后 settle114 对账（不
+    /// 写值、fixed 恒 0）＋三层探针＋appear+5s 像素采样
+    /// 调度。取代 (113) deckNavSettle113 的剥离式纠正
+    /// （(113) 判读：纠正写值被布局层当场覆盖、自证无
+    /// 效，修法已下沉布局层）。
+    private func deckNavAssert114(trigger: String) {
         guard miniBarPresented, let bar = miniBar else { return }
         view.layoutIfNeeded()
-        let ew = miniBarWidthConstraint?.constant
-        let ecx = bar.superview?.bounds.midX
-        let pres = bar.layer.presentation() ?? bar.layer
-        Breadcrumbs.log("p113 deck nav host=home page=home"
-            + " trig=\(trigger)"
-            + " pw=\(Int(pres.frame.width))"
-            + " ew=\(ew.map { String(Int($0)) } ?? "-")"
-            + " pcx=\(Int(pres.frame.midX))"
-            + " ecx=\(ecx.map { String(Int($0)) } ?? "-")"
-            + " src=live")
-        _ = DeckShell110.settle113(
+        let spec = deckSpec114(collapsed: miniBarCollapsed)
+        Breadcrumbs.log("p114 deck nav host=home page=home"
+            + " trig=\(trigger) src=live")
+        _ = DeckShell110.settle114(
             host: "home", page: "home", bar: bar,
             blur: miniBlurView, glass: miniGlassTint,
-            theme: miniThemeLayer,
-            spec: DeckThemeLayoutSpec.make(collapsed: miniBarCollapsed),
-            expectedWidth: ew, expectedCenterX: ecx,
+            theme: miniThemeLayer, spec: spec,
             morphDuration: 0.1)
+        DeckProbe114.schedulePixelProbe(
+            host: "home", page: "home", bar: bar,
+            spec: spec.themeSpec, when: "appear5s", delay: 5)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -696,7 +701,7 @@ final class HomeWallViewController: UIViewController,
             setMiniBarContentsInteractive(!target)
         }
         // (113) §1.5/§七.1a：appear 边沿 deck 重断言。
-        deckNavSettle113(trigger: "willAppear")
+        deckNavAssert114(trigger: "willAppear")
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -729,7 +734,7 @@ final class HomeWallViewController: UIViewController,
         Breadcrumbs.log("wall.appear kind=home")
         Breadcrumbs.log("home appear")
         // (113) §1.5：布局落定后 deck 再断言一次。
-        deckNavSettle113(trigger: "didAppear")
+        deckNavAssert114(trigger: "didAppear")
         // (82) 第 4 条：岛中央簇强制重发（页态=home）。
         PetIslandLayer.shared.forceResendCenter82(page: "home")
         // (62) WB §4.8：S 键命令需本墙在响应链上（外接键盘场景）。
@@ -911,16 +916,15 @@ final class HomeWallViewController: UIViewController,
                 // (112) 帧级复核（主页墙宿主）：期望宽＝刚
                 // 在上方重写的约束单源值（min(宽,高)−24）、
                 // 期望中心＝宿主中线，呈现值对账＋不达标纠正。
-                // (113) §一.3：换 settle113 剥离式纠正。
-                _ = DeckShell110.settle113(
+                // (114) 第 4 条④：换 settle114 只断言（期望
+                // 直读生效宽度约束常量，与布局单源）。
+                _ = DeckShell110.settle114(
                     host: "home", page: "home", bar: bar,
                     blur: self.miniBlurView,
                     glass: self.miniGlassTint,
                     theme: self.miniThemeLayer,
-                    spec: DeckThemeLayoutSpec.make(
+                    spec: self.deckSpec114(
                         collapsed: self.miniBarCollapsed),
-                    expectedWidth: min(size.width, size.height) - 24,
-                    expectedCenterX: bar.superview?.bounds.midX,
                     morphDuration: 0.1)
             }
         }
@@ -3058,15 +3062,12 @@ final class HomeWallViewController: UIViewController,
             // (112) 帧级复核（主页墙形态收口点）：期望宽＝
             // 宽度约束单源（min(宽,高)−24 由布局点恒写）、
             // 期望中心＝宿主中线。
-            // (113) §一.3：换 settle113（剥离式＋postmorph
-            // 复读，morphDuration＝形态弹簧 0.5）。
-            _ = DeckShell110.settle113(
+            // (114) 第 4 条④：换 settle114 只断言不写值。
+            _ = DeckShell110.settle114(
                 host: "home", page: "home", bar: bar,
                 blur: miniBlurView,
                 glass: miniGlassTint, theme: miniThemeLayer,
-                spec: DeckThemeLayoutSpec.make(collapsed: collapsed),
-                expectedWidth: miniBarWidthConstraint?.constant,
-                expectedCenterX: bar.superview?.bounds.midX,
+                spec: deckSpec114(collapsed: collapsed),
                 morphDuration: 0.5)
         }
         // (63) 第 2 条形态面包屑：每次形态收口落一行——标志/

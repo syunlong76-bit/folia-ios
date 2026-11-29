@@ -1272,6 +1272,8 @@ struct DiaryEntryPage104: View {
     /// 分带（0=回位/1=已滚），带变化时打 coord 对照。
     @State private var scrollOffset110: CGFloat = 0
     @State private var coordBand110 = 0
+    /// (114) 第 1 条：锚点元素实帧（本面坐标系实测回传）。
+    @State private var anchorFramesPage114: [String: CGRect] = [:]
     @FocusState private var focus110: DiaryField110?
 
     private enum DiaryField110: Hashable { case title, body }
@@ -1425,6 +1427,47 @@ struct DiaryEntryPage104: View {
         return CGFloat(max(1, lines)) * Self.grid + 16 + Self.grid
     }
 
+    /// (114) 第 1 条：存量迁移——锚点帧到位后，把未迁移
+    /// 落点按本面实帧就近吸附（anchorSuggestion114 单源
+    /// 判定）写回条目；全迁完后恒空转（无 nil 项可写）。
+    private func migrateAnchors114IfNeeded(frames: [String: CGRect]) {
+        guard !frames.isEmpty else { return }
+        var writes: [(Bool, String, String, Double, Double)] = []
+        for p in entry.placements where p.anchor114 == nil {
+            let pt = DiaryPlacementCanvas99.point(fx: p.fx, fy: p.fy)
+            if let s = DiaryPlacementCanvas99.anchorSuggestion114(
+                point: pt, frames: frames) {
+                writes.append((false, p.name, s.anchor, s.dx, s.dy))
+            }
+        }
+        for ph in entry.photos where ph.anchor114 == nil {
+            let pt = DiaryPlacementCanvas99.point(fx: ph.fx, fy: ph.fy)
+            if let s = DiaryPlacementCanvas99.anchorSuggestion114(
+                point: pt, frames: frames) {
+                writes.append((true, ph.id, s.anchor, s.dx, s.dy))
+            }
+        }
+        guard !writes.isEmpty else { return }
+        let list = writes
+        mutate110 { e in
+            for w in list {
+                if w.0, let i = e.photos.firstIndex(
+                    where: { $0.id == w.1 }) {
+                    e.photos[i].anchor114 = w.2
+                    e.photos[i].adx114 = w.3
+                    e.photos[i].ady114 = w.4
+                } else if !w.0, let i = e.placements.firstIndex(
+                    where: { $0.name == w.1 }) {
+                    e.placements[i].anchor114 = w.2
+                    e.placements[i].adx114 = w.3
+                    e.placements[i].ady114 = w.4
+                }
+            }
+        }
+        Breadcrumbs.log("p114 diary migrate surface=page"
+            + " entry=\(entry.id) n=\(list.count)")
+    }
+
     /// (110) 追加：长纸本体——页面不再写死一屏：内容实测
     /// 高超页高时整页成一张可竖滚的长纸（正文写几千字不
     /// 截断、格线随正文区生长跟随）；贴纸/照片场仍以页
@@ -1505,6 +1548,8 @@ struct DiaryEntryPage104: View {
                     // 其下正文/贴纸相对位移 8pt（(111) 验收
                     // 第 5 条①三面错位的版式侧实差之一）。
                     .padding(.top, entry.title.isEmpty ? 24 : 16)
+                    // (114) 第 1 条：歌卡实帧登记为锚点。
+                    .diaryAnchor114("song")
                 }
                 // (110) DS 二轮 A8：「＋」追加卡（同页多卡，
                 // 与主卡同式、无歌词行——追加歌无当时歌词
@@ -1577,6 +1622,8 @@ struct DiaryEntryPage104: View {
                 .frame(maxWidth: .infinity,
                        minHeight: bodyMinHeight110(pageGeo),
                        alignment: .topLeading)
+                // (114) 第 1 条：正文区实帧登记为锚点。
+                .diaryAnchor114("body")
                 if !entry.tags.isEmpty {
                     HStack(spacing: 6) {
                         ForEach(entry.tags, id: \.self) { tag in
@@ -1710,12 +1757,41 @@ struct DiaryEntryPage104: View {
                     // (110) DS 二轮 A2：滚动偏移只作对照项
                     // 传画布落痕（坐标换算不含此项）。
                     contentOffset: scrollOffset110,
+                    // (114) 第 1 条：锚点实帧＋落点回锚＋
+                    // 第 2 条落点落痕（仅就地编辑态开启——
+                    // 独立编辑器自 (110) 起不再呈出，本面即
+                    // 实际编辑面；读态不开免噪声）。
+                    anchorFrames114: anchorFramesPage114,
+                    onReanchor114: { kind, id, anchor, dx, dy in
+                        mutate110 { e in
+                            if kind == "sticker",
+                               let i = e.placements.firstIndex(
+                                   where: { $0.name == id }) {
+                                e.placements[i].anchor114 = anchor
+                                e.placements[i].adx114 = dx
+                                e.placements[i].ady114 = dy
+                            } else if kind == "photo",
+                                      let i = e.photos.firstIndex(
+                                          where: { $0.id == id }) {
+                                e.photos[i].anchor114 = anchor
+                                e.photos[i].adx114 = dx
+                                e.photos[i].ady114 = dy
+                            }
+                        }
+                    },
+                    touchTrace114: editing,
                     surface113: "page")
             }
         }
         .frame(width: pageGeo.size.width,
                height: max(pageGeo.size.height, contentHeight110),
                alignment: .topLeading)
+        // (114) 第 1 条：锚点坐标系＋实帧回传（含存量迁移）。
+        .coordinateSpace(name: "diaryAnchor114")
+        .onPreferenceChange(DiaryAnchorFrameKey114.self) { frames in
+            anchorFramesPage114 = frames
+            migrateAnchors114IfNeeded(frames: frames)
+        }
         .contentShape(Rectangle())
         .onTapGesture {
             if editing {
@@ -2993,6 +3069,10 @@ struct DiaryShareCard99: View {
     var cardWidth: CGFloat = 330
     @ObservedObject private var sigStore = DiarySignature99.shared
     @ObservedObject private var fontSig102 = DiaryFontSignature102.shared
+    /// (114) 第 1 条：打印面锚点实帧（本面实测回传；初值
+    /// 由 onAppear 从跨实例缓存播种——保存图/PDF 的
+    /// ImageRenderer 新实例靠缓存拿到预览面实测帧）。
+    @State private var anchorFramesPrint114: [String: CGRect] = [:]
 
     /// (108) 打印纸日期（样板 PrintSheet 日期行同式）。
     private var prettyDate: String {
@@ -3073,6 +3153,8 @@ struct DiaryShareCard99: View {
                         .background(RoundedRectangle(cornerRadius: 16)
                             .fill(DiaryPaper99.ink.opacity(0.045)))
                         .padding(.top, entry.title.isEmpty ? 24 : 16)
+                        // (114) 第 1 条：打印歌卡实帧登记。
+                        .diaryAnchor114("song")
                     }
                     // (110) DS 二轮 A8：追加卡同印（与书页同式）。
                     ForEach(entry.moreSongs, id: \.id) { extra in
@@ -3119,6 +3201,8 @@ struct DiaryShareCard99: View {
                         }
                         .frame(minHeight: printBodyZoneHeight112,
                                alignment: .topLeading)
+                        // (114) 第 1 条：打印正文区实帧登记。
+                        .diaryAnchor114("body")
                         .padding(.top, 32)
                     }
                     if !entry.tags.isEmpty {
@@ -3145,11 +3229,24 @@ struct DiaryShareCard99: View {
                         // (113) 页脚三改令①：Nº 移到左下——
                         // 日期行正下方、左对齐与日期成列（覆
                         // 盖 (112) 右列成组排法）。
-                        VStack(alignment: .leading, spacing: 3) {
+                        // (114) 第 3 条：左下改三层——日期 →
+                        // 横线（细分隔线、左列宽）→ Nº；列高
+                        // 恒等对账：旧 spacing 3 一档＝新
+                        // spacing 1＋线 1＋spacing 1，签名行
+                        // 总高不变、页脚 zone 136 不动。
+                        VStack(alignment: .leading, spacing: 1) {
                             Text(DiaryEntryCard99.timeText(entry.createdAt)
                                  + (entry.fromDraft ? " · 今日草稿" : ""))
                                 .font(DiaryPaper99.song(11))
                                 .foregroundColor(DiaryPaper99.dim)
+                            Rectangle()
+                                .fill(DiaryPaper99.dim.opacity(0.35))
+                                // (114) 第 3 条：线宽＝左列宽
+                                // （日期行文本宽，Songti SC 11
+                                // 实测字宽；不用弹性宽防线体
+                                // 撑满整行）。
+                                .frame(width: footerDateWidth114,
+                                       height: 1)
                             Text(String(format: "Nº %04d",
                                         DiaryStore99.shared.serialNumber(
                                             for: entry.id)))
@@ -3260,17 +3357,33 @@ struct DiaryShareCard99: View {
                                            photoStatic: true,
                                            fontName: entry.fontName,
                                            animatedDog: false,
+                                           // (114) 第 1 条：打印面
+                                           // 按本面实测锚点帧落位。
+                                           anchorFrames114: anchorFramesPrint114,
                                            surface113: "print")
                 }
             }
             .frame(width: cardWidth)
             .frame(minHeight: printMinHeight110, alignment: .topLeading)
             .background(DiaryPaper99.paper)
+            // (114) 第 1 条：锚点坐标系＋实帧回传（兼写跨
+            // 实例缓存供 ImageRenderer 新实例播种）。
+            .coordinateSpace(name: "diaryAnchor114")
+            .onPreferenceChange(DiaryAnchorFrameKey114.self) { frames in
+                anchorFramesPrint114 = frames
+                DiaryAnchorCache114.shared.set(frames, for: entry.id)
+            }
             // (110) 终口径复核①＋DS 二轮 A4 落痕：首枚贴
             // 纸的打印落点＋所属页片/片内偏移（与书页
             // side=book 对照——同一 point() 内容坐标、
             // 打印不另设坐标，x/y/slice/inY 必须全同）。
             .onAppear {
+                // (114) 第 1 条：锚点帧冷播种（ImageRenderer
+                // 新实例先读跨实例缓存，实测回传随后覆盖）。
+                if anchorFramesPrint114.isEmpty {
+                    anchorFramesPrint114 =
+                        DiaryAnchorCache114.shared.frames(for: entry.id)
+                }
                 if let p = entry.placements.first {
                     let pt = DiaryPlacementCanvas99.point(fx: p.fx, fy: p.fy)
                     Breadcrumbs.log("p110 diary printcoord side=print name=\(p.name) x=\(Int(pt.x)) y=\(Int(pt.y)) slice=\(DiaryPlacementCanvas99.sliceIndex(forContentY: pt.y)) inY=\(Int(DiaryPlacementCanvas99.sliceOffsetY(forContentY: pt.y)))")
@@ -3302,7 +3415,22 @@ struct DiaryShareCard99: View {
                 Breadcrumbs.log("p113 diary footer"
                     + " no=left-below-date url=right-below-scan"
                     + " rows=6 zone=136 scan=\(entry.scanAllowed ? 1 : 0)")
+                // (114) 第 3 条：左下三层（日期→横线→Nº）。
+                Breadcrumbs.log("p114 diary footer"
+                    + " left=date,rule,no rulew=\(Int(footerDateWidth114))"
+                    + " rows=6 zone=136")
             }
+    }
+
+    /// (114) 第 3 条：页脚左列宽＝日期行文本宽（Songti
+    /// SC 11 字宽实测，与页脚横线同宽）。
+    private var footerDateWidth114: CGFloat {
+        let s = DiaryEntryCard99.timeText(entry.createdAt)
+            + (entry.fromDraft ? " · 今日草稿" : "")
+        let font = UIFont(name: "Songti SC", size: 11)
+            ?? UIFont.systemFont(ofSize: 11)
+        return ceil((s as NSString).size(
+            withAttributes: [.font: font]).width)
     }
 
     /// (112) 打印正文区估高（格线区）：逐段按每行约 16
@@ -4162,6 +4290,46 @@ enum DiaryPhotoHitMode109 {
 /// (109) 照片贴图同场渲染：与贴纸同一 fx/fy 分数坐标、
 /// 同一宽归一口径（贴纸边 54、拍立得宽 168，均 ×scale
 /// ×（场宽/354)）、同一拖动手势管线。
+/// (114) 第 1 条：锚点元素实帧回传键——歌卡（"song"）/
+/// 正文区（"body"）在宿主面命名坐标系 "diaryAnchor114"
+/// 内的帧，由 diaryAnchor114 修饰符实测、宿主以
+/// onPreferenceChange 收进状态后喂画布（打印面另经
+/// DiaryAnchorCache114 跨实例传递，见 DiaryShareCard99）。
+struct DiaryAnchorFrameKey114: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect],
+                       nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+extension View {
+    /// (114) 第 1 条：把本视图在 "diaryAnchor114" 坐标
+    /// 系内的实帧登记为锚点 key 的帧。
+    func diaryAnchor114(_ key: String) -> some View {
+        background(GeometryReader { proxy in
+            Color.clear.preference(
+                key: DiaryAnchorFrameKey114.self,
+                value: [key: proxy.frame(in: .named("diaryAnchor114"))])
+        })
+    }
+}
+
+/// (114) 第 1 条：打印锚点帧跨实例缓存——保存图/PDF 走
+/// ImageRenderer 新建 DiaryShareCard99 实例（实测来不及
+/// 回传），由同条目的互动打印预览实例先行实测写入、本
+/// 缓存作新实例的初始帧（冷缓存回落场坐标＝旧行为）。
+final class DiaryAnchorCache114 {
+    static let shared = DiaryAnchorCache114()
+    private var store: [String: [String: CGRect]] = [:]
+    func frames(for entryId: String) -> [String: CGRect] {
+        store[entryId] ?? [:]
+    }
+    func set(_ frames: [String: CGRect], for entryId: String) {
+        if !frames.isEmpty { store[entryId] = frames }
+    }
+}
+
 struct DiaryPlacementCanvas99: View {
     let placements: [DiaryStickerPlacement99]
     /// (109) 照片贴图落点（默认空，既有调用点零改动）。
@@ -4197,6 +4365,23 @@ struct DiaryPlacementCanvas99: View {
     /// p110 diary coord：同贴纸不同 offset 下内容坐标
     /// 回读不变，判据 ≤2pt 由真机日志对照）。
     var contentOffset: CGFloat = 0
+    /// (114) 第 1 条：锚点元素实帧（画布坐标系，宿主以
+    /// PreferenceKey 实测回传）——"song"＝歌卡帧、"body"
+    /// ＝正文区帧。已迁移落点按「锚点帧左上＋(adx,ady)」
+    /// 落位（resolvedPoint114），三面各按自己的实帧解
+    /// 析、相对锚点偏移逐面同值（验收 ≤2pt）。
+    var anchorFrames114: [String: CGRect] = [:]
+    /// (114) 第 1 条：拖动落点后回锚回调（kind, id,
+    /// anchor, dx, dy）——宿主据此写 anchor114/adx114/
+    /// ady114 落盘；未接线的面（打印/卡面）不回锚。
+    var onReanchor114: ((String, String, String, Double, Double) -> Void)? = nil
+    /// (114) 第 2 条：edit/page 编辑面全局落点落痕开关
+    /// （宿主 editable 时传 true）：任何落在画布上的触
+    /// 摸先记一行 p114 diary touch（落点＋命中物），与
+    /// p113 diary gesture 的 via 行对照分判动态贴纸为
+    /// 何收不到手势（落空/命中未触发/触发未提交）。
+    var touchTrace114: Bool = false
+    @State private var touchTraceLatch114 = false
     @State private var dragStart101: (name: String, fx: Double, fy: Double)?
     @State private var photoDragStart109: (id: String, fx: Double, fy: Double)?
     @State private var scaleStart110: (key: String, scale: Double)?
@@ -4285,6 +4470,117 @@ struct DiaryPlacementCanvas99: View {
                 + " offset=\(Int(contentOffset))")
         }
     }
+    /// (114) 第 1 条：锚点解析——已迁移落点按本面锚点
+    /// 实帧落位；未迁移/锚点帧缺失回落场坐标 point()
+    /// （存量行为不变，迁移由宿主在帧到位后补写）。
+    func resolvedPoint114(fx: Double, fy: Double,
+                          anchor: String?, adx: Double?,
+                          ady: Double?) -> CGPoint {
+        if let anchor, let dx = adx, let dy = ady,
+           let f = anchorFrames114[anchor] {
+            return CGPoint(x: f.minX + CGFloat(dx),
+                           y: f.minY + CGFloat(dy))
+        }
+        return Self.point(fx: fx, fy: fy)
+    }
+
+    /// (114) 第 1 条：落点就近吸附——点落在歌卡帧（含
+    /// 12pt 扩张）内取 song，其余取 body（相对正文区
+    /// 帧左上，正文是页面流式内容的主锚）；两帧皆缺失
+    /// 返回 nil（不回锚、保留场坐标）。迁移与拖动落点
+    /// 共用本判定，口径单源。
+    static func anchorSuggestion114(
+        point: CGPoint, frames: [String: CGRect]
+    ) -> (anchor: String, dx: Double, dy: Double)? {
+        if let song = frames["song"],
+           song.insetBy(dx: -12, dy: -12).contains(point) {
+            return ("song", Double(point.x - song.minX),
+                    Double(point.y - song.minY))
+        }
+        if let body = frames["body"] {
+            return ("body", Double(point.x - body.minX),
+                    Double(point.y - body.minY))
+        }
+        return nil
+    }
+
+    /// (114) 第 1 条落痕：逐枚记锚点 id＋锚点元素实帧
+    /// （aframe）＋解析后渲染中心（cx/cy）＋场坐标对照
+    /// （fx/fy）——三面（edit/page/print）同行对读：同
+    /// 枚贴纸的相对锚点偏移逐面同值即锚点制成立，渲染
+    /// 中心差应 ≤2pt（锚点帧本身在各面的版式差除外，
+    /// aframe 同行可分判）。
+    func logAnchors114() {
+        for p in placements {
+            let field = Self.point(fx: p.fx, fy: p.fy)
+            let resolved = resolvedPoint114(
+                fx: p.fx, fy: p.fy, anchor: p.anchor114,
+                adx: p.adx114, ady: p.ady114)
+            let f = p.anchor114.flatMap { anchorFrames114[$0] }
+            Breadcrumbs.log("p114 diary frame surface=\(surface113)"
+                + " kind=sticker id=\(p.name)"
+                + " anchor=\(p.anchor114 ?? "field")"
+                + " aframe=\(f.map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width))x\(Int($0.height))" } ?? "-")"
+                + " cx=\(Int(resolved.x)) cy=\(Int(resolved.y))"
+                + " fx=\(Int(field.x)) fy=\(Int(field.y))")
+        }
+        for ph in photos {
+            let field = Self.point(fx: ph.fx, fy: ph.fy)
+            let resolved = resolvedPoint114(
+                fx: ph.fx, fy: ph.fy, anchor: ph.anchor114,
+                adx: ph.adx114, ady: ph.ady114)
+            let f = ph.anchor114.flatMap { anchorFrames114[$0] }
+            Breadcrumbs.log("p114 diary frame surface=\(surface113)"
+                + " kind=photo id=\(ph.id)"
+                + " anchor=\(ph.anchor114 ?? "field")"
+                + " aframe=\(f.map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width))x\(Int($0.height))" } ?? "-")"
+                + " cx=\(Int(resolved.x)) cy=\(Int(resolved.y))"
+                + " fx=\(Int(field.x)) fy=\(Int(field.y))")
+        }
+    }
+
+    /// (114) 第 2 条：全局落点落痕手势——与贴纸本体手
+    /// 势 simultaneous（不抢手势、只观察）：每次触摸序
+    /// 列首记一行，命中判定按解析后渲染帧（贴纸＝热区
+    /// 帧、照片＝拍立得帧近似），落空记 hit=none。
+    private var touchTraceGesture114: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { v in
+                guard touchTrace114, !touchTraceLatch114 else { return }
+                touchTraceLatch114 = true
+                let loc = v.location
+                var hit = "none"
+                for p in placements {
+                    let c = resolvedPoint114(
+                        fx: p.fx, fy: p.fy, anchor: p.anchor114,
+                        adx: p.adx114, ady: p.ady114)
+                    let side = max(CGFloat(84 * p.scale), 44)
+                    if CGRect(x: c.x - side / 2, y: c.y - side / 2,
+                              width: side, height: side).contains(loc) {
+                        hit = "sticker:\(p.name)"
+                        break
+                    }
+                }
+                if hit == "none" {
+                    for ph in photos {
+                        let c = resolvedPoint114(
+                            fx: ph.fx, fy: ph.fy, anchor: ph.anchor114,
+                            adx: ph.adx114, ady: ph.ady114)
+                        let w = CGFloat(168 * ph.scale)
+                        let h = w / CGFloat(max(ph.aspect, 0.2)) + 28
+                        if CGRect(x: c.x - w / 2, y: c.y - h / 2,
+                                  width: w, height: h).contains(loc) {
+                            hit = "photo:\(ph.id)"
+                            break
+                        }
+                    }
+                }
+                Breadcrumbs.log("p114 diary touch surface=\(surface113)"
+                    + " at=\(Int(loc.x)),\(Int(loc.y)) hit=\(hit)")
+            }
+            .onEnded { _ in touchTraceLatch114 = false }
+    }
+
     /// (110) DS 二轮 A4：打印分页＝内容坐标场纵向切片
     /// ——贴纸按其内容 y 落入所属页片（每片 576），页内
     /// 偏移＝y − 页片起始 y。打印面不另设坐标：绝对落
@@ -4369,8 +4665,13 @@ struct DiaryPlacementCanvas99: View {
                                     .offset(x: 22, y: 22)
                                 }
                             }
-                            .position(Self.point(fx: placement.fx,
-                                                 fy: placement.fy))
+                            // (114) 第 1 条：渲染点改锚点
+                            // 解析（未迁移回落场坐标）。
+                            .position(resolvedPoint114(
+                                fx: placement.fx, fy: placement.fy,
+                                anchor: placement.anchor114,
+                                adx: placement.adx114,
+                                ady: placement.ady114))
                             // (113) §4.3/§4.4 活变换：捏合/
                             // 旋转手势期只叠 transform、不写
                             // 数据（松手提交，见 pinch 活手势）。
@@ -4449,8 +4750,11 @@ struct DiaryPlacementCanvas99: View {
                                 .offset(x: 22, y: 22)
                             }
                         }
-                        .position(Self.point(fx: photo.fx,
-                                             fy: photo.fy))
+                        // (114) 第 1 条：渲染点改锚点解析。
+                        .position(resolvedPoint114(
+                            fx: photo.fx, fy: photo.fy,
+                            anchor: photo.anchor114,
+                            adx: photo.adx114, ady: photo.ady114))
                         // (113) §4.4 活变换：照片捏合期只叠
                         // transform（已解码图随 transform 缩
                         // 放、不重渲染/不重解码），松手才提
@@ -4490,6 +4794,9 @@ struct DiaryPlacementCanvas99: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // (114) 第 2 条：全局落点落痕（观察型、与本体
+            // 手势并行不抢）。
+            .simultaneousGesture(touchTraceGesture114)
             // (113) §4.1：画布出现即落渲染帧对账（原点取
             // 全局帧——书页滚动面以出现时点为准、offset
             // 同行对照；打印 ImageRenderer 下同路触发）。
@@ -4497,6 +4804,8 @@ struct DiaryPlacementCanvas99: View {
                 logRenderedFrames113(
                     origin: geo.frame(in: .global).origin,
                     size: geo.size)
+                // (114) 第 1 条：锚点帧对账（含 edit 面）。
+                logAnchors114()
             }
         }
     }
@@ -4674,7 +4983,17 @@ struct DiaryPlacementCanvas99: View {
         return DragGesture(minimumDistance: 0)
             .onChanged { value in
                 if photoDragStart109?.id != photo.id {
-                    photoDragStart109 = (photo.id, photo.fx, photo.fy)
+                    // (114) 第 1 条：起手捕获改解析点等值
+                    // 场坐标——已锚定照片的渲染点≠场点，
+                    // 按场点起拖会首帧跳位（增量同值、只
+                    // 换基准）。
+                    let rp = resolvedPoint114(
+                        fx: photo.fx, fy: photo.fy,
+                        anchor: photo.anchor114,
+                        adx: photo.adx114, ady: photo.ady114)
+                    photoDragStart109 = (photo.id,
+                        Double(rp.x / Self.fieldRefWidth),
+                        Double(rp.y / Self.fieldRefHeight))
                     Breadcrumbs.log("p113 diary gesture via=body-drag"
                         + " kind=photo id=\(photo.id)"
                         + " selected=\(selectedPhotoId == photo.id ? 1 : 0)")
@@ -4699,6 +5018,14 @@ struct DiaryPlacementCanvas99: View {
                         start.fy + Double(value.translation.height / Self.fieldRefHeight)))
                     let pt = Self.point(fx: fx, fy: fy)
                     Breadcrumbs.log("p110 diary coord drag photo=\(photo.id) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
+                    // (114) 第 1 条：落点回锚（宿主落盘
+                    // anchor/adx/ady；fx/fy 已由 onChanged
+                    // 写成解析点等值场坐标、双轨一致）。
+                    if let sug = Self.anchorSuggestion114(
+                        point: pt, frames: anchorFrames114) {
+                        onReanchor114?("photo", photo.id,
+                                       sug.anchor, sug.dx, sug.dy)
+                    }
                 }
                 photoDragStart109 = nil
             }
@@ -4711,7 +5038,16 @@ struct DiaryPlacementCanvas99: View {
         return DragGesture(minimumDistance: 0)
             .onChanged { value in
                 if dragStart101?.name != placement.name {
-                    dragStart101 = (placement.name, placement.fx, placement.fy)
+                    // (114) 第 1 条：起手捕获改解析点等值
+                    // 场坐标（同照片口径，防锚定贴纸首帧
+                    // 跳位）。
+                    let rp = resolvedPoint114(
+                        fx: placement.fx, fy: placement.fy,
+                        anchor: placement.anchor114,
+                        adx: placement.adx114, ady: placement.ady114)
+                    dragStart101 = (placement.name,
+                        Double(rp.x / Self.fieldRefWidth),
+                        Double(rp.y / Self.fieldRefHeight))
                     Breadcrumbs.log("p113 diary gesture via=body-drag"
                         + " kind=sticker id=\(placement.name)"
                         + " selected=\(selectedName == placement.name ? 1 : 0)")
@@ -4735,6 +5071,12 @@ struct DiaryPlacementCanvas99: View {
                         start.fy + Double(value.translation.height / Self.fieldRefHeight)))
                     let pt = Self.point(fx: fx, fy: fy)
                     Breadcrumbs.log("p110 diary coord drag name=\(placement.name) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
+                    // (114) 第 1 条：落点回锚（同照片口径）。
+                    if let sug = Self.anchorSuggestion114(
+                        point: pt, frames: anchorFrames114) {
+                        onReanchor114?("sticker", placement.name,
+                                       sug.anchor, sug.dx, sug.dy)
+                    }
                 }
                 dragStart101 = nil
             }

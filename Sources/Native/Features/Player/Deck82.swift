@@ -1024,6 +1024,40 @@ enum DeckShell110 {
                       theme: MiniPlayerThemeLayer?,
                       host: String = "?") {
         let radius = spec.uniformRadius
+        // (114) 第 4 条③：morph 同 animator——本收口若被宿
+        // 主在 UIView 动画块内调用（形态切换的弹簧块，块
+        // 内还要 layoutIfNeeded 驱动约束帧动画），圆角不
+        // 再摘除块上下文瞬时写值：四层半径以普通写值进同
+        // 一动画上下文（backing layer 的隐式动画继承块的
+        // 时长/弹簧曲线——(111) 已实证块内写 cornerRadius
+        // 会挂隐式动画，本版反其道用之），与帧同 animator
+        // 同步到达；主题 mask 的 path 不是 view 属性、块
+        // 上下文带不动，单独挂 CABasicAnimation（path，
+        // from 旧 path，时长＝块时长，曲线为系统弹簧控制
+        // 点近似 (0.30, 1.35, 0.44, 1.0)——mask 曲线为近
+        // 似、四层半径为精确继承，报告口径以此为准）。
+        // 块外（appear/落定等静态收口）维持 (113) 瞬时路
+        // 径一字不变。
+        if UIView.inheritedAnimationDuration > 0 {
+            bar?.layer.cornerRadius = radius
+            if let bar, bar.layer.shadowOpacity > 0 {
+                bar.clipsToBounds = false
+            }
+            blur?.layer.cornerRadius = radius
+            blur?.clipsToBounds = true
+            glass?.layer.cornerRadius = radius
+            glass?.clipsToBounds = true
+            if let theme {
+                var rect: CGRect?
+                if let bar, bar !== theme {
+                    bar.layoutIfNeeded()
+                    rect = theme.convert(bar.bounds, from: bar)
+                }
+                theme.applyShellMaskMorph114(spec, rect: rect)
+                theme.assertThemeCrop110()
+            }
+            return
+        }
         // (111) 圆角互串根治：本收口常被宿主在 UIView 弹簧
         // 动画块内调用（歌单页 collapse/expand 把 setMiniBar-
         // Form 放进 animate 块「随动画走」），块内上下文给
@@ -1274,6 +1308,255 @@ enum DeckShell110 {
                 + (r.bad.isEmpty ? "" : " bad=\(r.bad)"))
         }
         return result.ok
+    }
+
+    /// (114) 第 4 条④＋第 5 条：settle 降级为只断言不写
+    /// 值——呈现层读数（帧宽/中心/圆角）与 DeckLayout-
+    /// Spec114 单源期望对账，不一致只落痕报警（fixed 恒
+    /// 0），不再剥离/重写图层自证（(113) 已证：图层写值
+    /// 7ms 即被布局层覆盖、双复读读 model 层等于自证）。
+    /// 修法在布局层（第 4 条①②③），本函数只负责证明。
+    /// 同点并发三层探针（DeckProbe114）：con 约束层当场
+    /// 落、mask 层直读当场落、px 像素层按 morph 中点
+    /// （morphDuration ≥0.4 时 +150ms）调度；appear 点
+    /// 的 +5s 像素采样由宿主 deckNavAssert114 调度。
+    static func settle114(host: String, page: String, bar: UIView,
+                          blur: UIView?, glass: UIView?,
+                          theme: MiniPlayerThemeLayer?,
+                          spec: DeckLayoutSpec114,
+                          morphDuration: TimeInterval = 0.5,
+                          seam: Bool? = nil) -> Bool {
+        func check() -> (ok: Bool, bad: String, corner: CGFloat) {
+            let pres = bar.layer.presentation() ?? bar.layer
+            let pf = pres.frame
+            var bad: [String] = []
+            if let ew = spec.expectedWidth, abs(pf.width - ew) > 1 {
+                bad.append("pw=\(Int(pf.width))/ew=\(Int(ew))")
+            }
+            if let ecx = spec.expectedCenterX, abs(pf.midX - ecx) > 1 {
+                bad.append("pcx=\(Int(pf.midX))/ecx=\(Int(ecx))")
+            }
+            if abs(pres.cornerRadius - spec.themeSpec.uniformRadius) > 0.5 {
+                bad.append("pr=\(String(format: "%.1f", pres.cornerRadius))"
+                    + "/er=\(String(format: "%.1f", spec.themeSpec.uniformRadius))")
+            }
+            return (bad.isEmpty, bad.joined(separator: ","),
+                    pres.cornerRadius)
+        }
+        let r0 = check()
+        let pres0 = bar.layer.presentation() ?? bar.layer
+        Breadcrumbs.log("p114 deck frame host=\(host) page=\(page)"
+            + " pw=\(Int(pres0.frame.width))"
+            + " ew=\(spec.expectedWidth.map { String(Int($0)) } ?? "-")"
+            + " pcx=\(Int(pres0.frame.midX))"
+            + " ecx=\(spec.expectedCenterX.map { String(Int($0)) } ?? "-")"
+            + " ok=\(r0.ok ? 1 : 0) fixed=0"
+            + " src=\(spec.source) phase=immediate"
+            + (r0.bad.isEmpty ? "" : " bad=\(r0.bad)"))
+        DeckProbe114.logConstraints(host: host, page: page, bar: bar,
+                                    spec: spec, seam: seam)
+        DeckProbe114.logMask(host: host, page: page, bar: bar,
+                             theme: theme, spec: spec.themeSpec)
+        if morphDuration >= 0.4 {
+            DeckProbe114.schedulePixelProbe(
+                host: host, page: page, bar: bar,
+                spec: spec.themeSpec, when: "morph-mid", delay: 0.15)
+        }
+        let delay = max(0.1, morphDuration)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            let r = check()
+            Breadcrumbs.log("p114 deck frame host=\(host) page=\(page)"
+                + " phase=postmorph"
+                + " ok=\(r.ok ? 1 : 0) fixed=0"
+                + " corner=\(String(format: "%.1f", r.corner))"
+                + (r.bad.isEmpty ? "" : " bad=\(r.bad)"))
+        }
+        return r0.ok
+    }
+}
+
+/// (114) 第 4 条②：播放台期望几何单源——主题 spec 与期
+/// 望宽/期望中心同包，期望值由宿主从「当刻生效的约束对
+/// 象本身」现读（src 标注来源），布局与校验共用同一组
+/// 常量/约束，不再出现 settle 自带期望口径与布局不同尺
+/// 的旧病（(113) 判读：双行时 ew 被设计为 nil、ecx 与
+/// 生效布局不同尺）。
+struct DeckLayoutSpec114 {
+    let themeSpec: DeckThemeLayoutSpec
+    let expectedWidth: CGFloat?
+    let expectedCenterX: CGFloat?
+    let source: String
+}
+
+/// (114) 第 5 条：播放台三层探针（px/con/mask，缺一不
+/// 许出包）——取代 (110)–(113) 的 model 层自证读数：
+/// px 像素层把台身子树隔离渲染（台外即透明），逐像素
+/// 算到 spec 圆角矩形的有符号距离，统计轮廓外仍有实
+/// 像素的「毛边签名」；con 约束层在 layout 完成点对账
+/// 生效约束常量＋布局帧＋缝呈现旗；mask 层直读主题层
+/// mask 的 path 包围盒（终结四包 probe=blind）。
+enum DeckProbe114 {
+
+    /// 圆角矩形有符号距离（负=内、正=外，pt）。
+    private static func sdRoundRect(_ p: CGPoint, rect: CGRect,
+                                    radius: CGFloat) -> CGFloat {
+        let r = min(radius, min(rect.width, rect.height) / 2)
+        let qx = abs(p.x - rect.midX) - (rect.width / 2 - r)
+        let qy = abs(p.y - rect.midY) - (rect.height / 2 - r)
+        let ax = max(qx, 0), ay = max(qy, 0)
+        return hypot(ax, ay) + min(max(qx, qy), 0) - r
+    }
+
+    static func schedulePixelProbe(host: String, page: String,
+                                   bar: UIView,
+                                   spec: DeckThemeLayoutSpec,
+                                   when: String,
+                                   delay: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            pixelProbe(host: host, page: page, bar: bar,
+                       spec: spec, when: when)
+        }
+    }
+
+    /// 像素层：渲染台身子树到透明底（呈现态），在轮廓
+    /// 外带内采样：sd>1.5pt 且 alpha≥230 的像素记 hard
+    /// （实心溢出＝毛边签名），sd>0.5 且 alpha>8 记 soft
+    /// （阴影等半透成分单列、不判负）。逐角（角区边长
+    /// =半径+2）＋总量落痕。
+    static func pixelProbe(host: String, page: String, bar: UIView,
+                           spec: DeckThemeLayoutSpec, when: String) {
+        guard bar.window != nil, bar.bounds.width > 4,
+              bar.bounds.height > 4 else {
+            Breadcrumbs.log("p114 deck px host=\(host) page=\(page)"
+                + " when=\(when) skip=nowindow")
+            return
+        }
+        let pres = bar.layer.presentation() ?? bar.layer
+        let size = pres.frame.size
+        guard size.width > 4, size.height > 4 else {
+            Breadcrumbs.log("p114 deck px host=\(host) page=\(page)"
+                + " when=\(when) skip=nosize")
+            return
+        }
+        let sampleScale: CGFloat = 0.5
+        let pxSize = CGSize(width: size.width * sampleScale,
+                            height: size.height * sampleScale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let img = UIGraphicsImageRenderer(size: pxSize,
+                                          format: format).image { _ in
+            bar.drawHierarchy(in: CGRect(origin: .zero, size: pxSize),
+                              afterScreenUpdates: false)
+        }
+        guard let cg = img.cgImage, let raw = cg.dataProvider?.data,
+              let ptr = CFDataGetBytePtr(raw) else {
+            Breadcrumbs.log("p114 deck px host=\(host) page=\(page)"
+                + " when=\(when) skip=nodata")
+            return
+        }
+        let bpr = cg.bytesPerRow
+        let rect = CGRect(origin: .zero, size: size)
+        let radius = spec.uniformRadius
+        var hard = 0, soft = 0
+        var corners = [0, 0, 0, 0]  // TL TR BL BR（hard）
+        let cornerSpan = radius + 2
+        for j in 0..<cg.height {
+            for i in 0..<cg.width {
+                let pt = CGPoint(x: (CGFloat(i) + 0.5) / sampleScale,
+                                 y: (CGFloat(j) + 0.5) / sampleScale)
+                let sd = sdRoundRect(pt, rect: rect, radius: radius)
+                if sd < -1.5 { continue }
+                let o = j * bpr + i * 4
+                let a = ptr[o + 3]
+                guard a > 8 else { continue }
+                if sd > 1.5 && a >= 230 {
+                    hard += 1
+                    if pt.x < cornerSpan || pt.x > rect.width - cornerSpan,
+                       pt.y < cornerSpan || pt.y > rect.height - cornerSpan {
+                        let cx = pt.x < rect.midX ? 0 : 1
+                        let cy = pt.y < rect.midY ? 0 : 2
+                        corners[cy + cx] += 1
+                    }
+                } else if sd > 0.5 {
+                    soft += 1
+                }
+            }
+        }
+        Breadcrumbs.log("p114 deck px host=\(host) page=\(page)"
+            + " when=\(when) hard=\(hard) soft=\(soft)"
+            + " tl=\(corners[0]) tr=\(corners[1])"
+            + " bl=\(corners[2]) br=\(corners[3])"
+            + " r=\(String(format: "%.1f", radius))"
+            + " ok=\(hard == 0 ? 1 : 0)")
+    }
+
+    /// 约束层：layout 完成点读台身生效约束（宿主视图上
+    /// 以台身为一端的 width/leading/trailing/centerX）
+    /// ＋台身布局帧（model）＋缝呈现旗＋spec 来源。
+    static func logConstraints(host: String, page: String, bar: UIView,
+                               spec: DeckLayoutSpec114, seam: Bool?) {
+        var parts: [String] = []
+        if let sup = bar.superview {
+            for c in sup.constraints where c.isActive {
+                let first = c.firstItem as? UIView
+                let second = c.secondItem as? UIView
+                guard first == bar || second == bar else { continue }
+                switch c.firstAttribute {
+                case .width, .leading, .trailing, .centerX:
+                    parts.append("\(c.firstAttribute.rawValue)"
+                        + "=\(String(format: "%.1f", c.constant))")
+                default:
+                    break
+                }
+            }
+        }
+        let f = bar.frame
+        Breadcrumbs.log("p114 deck con host=\(host) page=\(page)"
+            + " frame=\(Int(f.minX)),\(Int(f.minY)),"
+            + "\(Int(f.width))x\(Int(f.height))"
+            + " cons=[\(parts.joined(separator: " "))]"
+            + " seam=\(seam.map { $0 ? "1" : "0" } ?? "-")"
+            + " src=\(spec.source)")
+    }
+
+    /// mask 层：直读主题层 mask（CAShapeLayer）的 path
+    /// 包围盒＋mask 帧，与主题层 bounds 对账等式；无
+    /// mask 时明写 mask=none 并落决定轮廓者（台身半径
+    /// ＋裁剪链位），终结 probe=blind。
+    static func logMask(host: String, page: String, bar: UIView,
+                        theme: MiniPlayerThemeLayer?,
+                        spec: DeckThemeLayoutSpec) {
+        guard let theme else {
+            Breadcrumbs.log("p114 deck mask host=\(host) page=\(page)"
+                + " mask=none theme=nil")
+            return
+        }
+        if let mask = theme.layer.mask as? CAShapeLayer,
+           let path = mask.path {
+            let bb = path.boundingBoxOfPath
+            let tb = theme.bounds
+            let ox = mask.frame.minX + bb.minX
+            let oy = mask.frame.minY + bb.minY
+            let eq = abs(ox) < 1 && abs(oy) < 1
+                && abs(bb.width - tb.width) < 1
+                && abs(bb.height - tb.height) < 1
+            Breadcrumbs.log("p114 deck mask host=\(host) page=\(page)"
+                + " kind=shape"
+                + " bbox=\(Int(bb.minX)),\(Int(bb.minY)),"
+                + "\(Int(bb.width))x\(Int(bb.height))"
+                + " mframe=\(Int(mask.frame.minX)),\(Int(mask.frame.minY))"
+                + " tbounds=\(Int(tb.width))x\(Int(tb.height))"
+                + " eq=\(eq ? 1 : 0)")
+        } else if theme.layer.mask != nil {
+            Breadcrumbs.log("p114 deck mask host=\(host) page=\(page)"
+                + " kind=other")
+        } else {
+            Breadcrumbs.log("p114 deck mask host=\(host) page=\(page)"
+                + " mask=none contour=barRadius"
+                + " r=\(String(format: "%.1f", bar.layer.cornerRadius))"
+                + " barclip=\(bar.clipsToBounds ? 1 : 0)"
+                + " themeclip=\(theme.clipsToBounds ? 1 : 0)")
+        }
     }
 }
 

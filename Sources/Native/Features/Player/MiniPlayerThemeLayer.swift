@@ -220,7 +220,36 @@ final class MiniPlayerThemeLayer: UIView {
         CATransaction.setDisableActions(true)
         layer.cornerRadius = spec.uniformRadius
         refreshShellMask110()
+        // (114) 瞬时收口清掉可能残留的 morph path 动画，
+        // 防旧动画在静态收口后继续驱动呈现 path。
+        shellMask110?.removeAnimation(forKey: "pathMorph114")
         CATransaction.commit()
+    }
+
+    /// (114) 第 4 条③：morph 期 mask 收口——先快照旧
+    /// path、按新 spec 重生成 path（model 值），再挂
+    /// CABasicAnimation(path) 以块动画时长驱动呈现 path
+    /// 同步形变（曲线为系统弹簧控制点近似）。本层自身
+    /// cornerRadius 走普通写值继承块上下文（backing
+    /// layer），与四层半径同 animator。
+    func applyShellMaskMorph114(_ spec: DeckThemeLayoutSpec,
+                                rect: CGRect?) {
+        let oldPath = shellMask110?.path
+        shellSpec110 = spec
+        if let rect { shellRect110 = rect }
+        layer.cornerRadius = spec.uniformRadius
+        refreshShellMask110()
+        if let oldPath, let mask = shellMask110,
+           let newPath = mask.path,
+           UIView.inheritedAnimationDuration > 0 {
+            let anim = CABasicAnimation(keyPath: "path")
+            anim.fromValue = oldPath
+            anim.toValue = newPath
+            anim.duration = UIView.inheritedAnimationDuration
+            anim.timingFunction = CAMediaTimingFunction(
+                controlPoints: 0.30, 1.35, 0.44, 1.0)
+            mask.add(anim, forKey: "pathMorph114")
+        }
     }
 
     private func refreshShellMask110() {

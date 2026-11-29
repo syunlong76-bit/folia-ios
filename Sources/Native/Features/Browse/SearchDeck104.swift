@@ -447,9 +447,10 @@ final class SearchDeck104: UIView {
         // （五宿主全覆盖；期望宽本宿主无单源常量、传 nil
         // 只验中心＋圆角——(112) search 的实证坏值正是
         // thin 圆角互串 42）。
-        DeckShell110.apply(bar: self, blur: blurView,
-                           glass: glassTint, theme: themeLayer,
-                           collapsed: want, host: "search")
+        // (114) 第 4 条③：apply 挪进 changes 闭包——动画
+        // 时 apply 在 UIView 动画块内执行、走 morph 分支
+        // （圆角与帧同 animator）；非动画时 changes() 直
+        // 调、块外走瞬时路径（与旧位点行为等价）。
         for content in [coverView, titleLabel, artistLabel, prevButton,
                         playButton, nextButton, consoleButton, rimLight,
                         knobView] {
@@ -472,6 +473,11 @@ final class SearchDeck104: UIView {
         NSLayoutConstraint.activate(want ? trackCollapsedCs : trackExpandedCs)
         let changes = { [weak self] in
             guard let self else { return }
+            // (114) 第 4 条③：apply 在动画块内执行（见上）。
+            DeckShell110.apply(bar: self, blur: self.blurView,
+                               glass: self.glassTint,
+                               theme: self.themeLayer,
+                               collapsed: want, host: "search")
             self.superview?.layoutIfNeeded()
         }
         if animated {
@@ -490,13 +496,15 @@ final class SearchDeck104: UIView {
         DeckGeometry102.log(host: "search", bar: self,
                             blur: blurView, glass: glassTint,
                             theme: themeLayer, knob: knobView)
-        // (113) §一.4：search 形态收口 settle113 对账。
-        _ = DeckShell110.settle113(
+        // (114) 第 4 条④：search 形态收口换 settle114 只断言。
+        _ = DeckShell110.settle114(
             host: "search", page: "search", bar: self,
             blur: blurView, glass: glassTint, theme: themeLayer,
-            spec: DeckThemeLayoutSpec.make(collapsed: want),
-            expectedWidth: nil,
-            expectedCenterX: superview?.bounds.midX,
+            spec: DeckLayoutSpec114(
+                themeSpec: DeckThemeLayoutSpec.make(collapsed: want),
+                expectedWidth: nil,
+                expectedCenterX: superview?.bounds.midX,
+                source: "search-center"),
             morphDuration: 0.5)
     }
 

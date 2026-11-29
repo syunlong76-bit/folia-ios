@@ -28,6 +28,17 @@ struct DiaryStickerPlacement99: Codable, Equatable, Identifiable {
     var scale: Double
     var rotation: Double
     var id: String { name }
+    /// (114) 第 1 条锚点制：anchor＝"song"（歌卡）／
+    /// "body"（正文区）／nil（存量未迁移、仍走 fx/fy 场
+    /// 坐标）；adx/ady＝落点相对锚点元素帧左上的偏移
+    /// （pt）。三面渲染时按各面实测的锚点帧＋偏移落位，
+    /// 取代「钉在 354×576 固定场、与流式内容无锚定关
+    /// 系」的旧契约（(113) 定源：打印歌卡相对上移约
+    /// 45pt 而贴纸不动致相对下坠）。旧档无此三键、解码
+    /// 回落 nil，迁移在书页/编辑面出现时按实帧补写。
+    var anchor114: String? = nil
+    var adx114: Double? = nil
+    var ady114: Double? = nil
 }
 
 /// (109) 照片贴图落点（样板 PhotoLayer 口径）：与贴纸落点
@@ -50,6 +61,12 @@ struct DiaryPhotoPlacement109: Codable, Equatable, Identifiable {
     var fy: Double
     var scale: Double
     var rotation: Double
+    /// (114) 第 1 条锚点制（与 DiaryStickerPlacement99
+    /// 同义）：anchor＝"song"/"body"/nil（未迁移），
+    /// adx/ady＝相对锚点帧左上偏移（pt）。
+    var anchor114: String? = nil
+    var adx114: Double? = nil
+    var ady114: Double? = nil
 }
 
 /// (109) 照片贴图媒体仓：Documents/DiaryMedia109/ 下的本地

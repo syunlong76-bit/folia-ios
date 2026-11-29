@@ -2145,20 +2145,15 @@ final class WallPrototypeViewController: UIViewController,
         // 已被 (112) 日志证伪）；本点在形态 morph 起点被
         // 调，morphDuration 传弹簧时长 0.5，postmorph 复
         // 读落在 morph 完成后（§七.1c）。
+        // (114) 第 4 条④：换 settle114 只断言不写值，期
+        // 望走 deckSpec114 约束单源；缝旗传实际呈现事实。
         if let miniBar {
-            let spec112 = capsuleTwoRow101
-                ? DeckThemeLayoutSpec.twoRow()
-                : DeckThemeLayoutSpec.make(collapsed: collapsed)
-            _ = DeckShell110.settle113(
+            _ = DeckShell110.settle114(
                 host: "wall", page: "playlist", bar: miniBar,
                 blur: miniBlurView,
                 glass: miniGlassTint, theme: miniThemeLayer,
-                spec: spec112,
-                expectedWidth: capsuleTwoRow101
-                    ? nil : min(view.bounds.width,
-                                view.bounds.height) - 24,
-                expectedCenterX: miniBar.superview?.bounds.midX,
-                morphDuration: 0.5)
+                spec: deckSpec114(collapsed: collapsed),
+                morphDuration: 0.5, seam: seamActuallyPresented114())
         }
     }
 
@@ -2171,52 +2166,184 @@ final class WallPrototypeViewController: UIViewController,
     /// 调：重跑布局单源（applyCapsuleLayout101）→
     /// layoutIfNeeded → settle113 对账，期望宽/中心当刻
     /// 现算（落痕 src=live 自证，出现 cached 即缺陷）。
-    /// (113) §五落痕：歌单页旋转前后几何对账（host 字段
-    /// 用页面名 playlist——判读调整项）。bounds＝宿主当刻
-    /// 帧、cols＝实例集不同 x 原点数（有效列数）、
-    /// content＝布局 contentSize、first＝首个可见项、
-    /// scale＝cameraScale、covered＝实例集覆盖判定。
-    private func playlistRotTrace113(phase: String) {
-        let b = view.bounds
-        let cols = Set(wallLayout.instances
-            .map { Int($0.rect.x.rounded()) }).count
-        let cs = wallLayout.collectionViewContentSize
-        let first = collectionView.indexPathsForVisibleItems
-            .map(\.item).min() ?? -1
-        Breadcrumbs.log("p113 playlist rot host=playlist"
-            + " phase=\(phase) view=\(currentViewName106())"
-            + " bounds=\(Int(b.width))x\(Int(b.height))"
-            + " cols=\(cols)"
-            + " content=\(Int(cs.width))x\(Int(cs.height))"
-            + " first=\(first)"
-            + " scale=\(String(format: "%.2f", wallLayout.cameraScale))"
-            + " covered=\(wallLayout.coverageProbe113() ? 1 : 0)")
+    /// (114) 第 9 条：旋转前/落定几何对账。修 (113) 探针两
+    /// 缺陷：bounds 改读 collectionView 当刻真实帧（旧制读
+    /// VC view.bounds，背景 VC/转场未落定时与布局实际使
+    /// 用的帧脱节，post 行恒报旧竖屏值）；post 行 deferred
+    /// 一个 runloop tick 后读（旧制 completion 当刻读可见
+    /// 项恒 -1）。cols＝实例集不同 x 原点数、content＝布局
+    /// contentSize、first＝首个可见项、scale＝cameraScale、
+    /// covered＝实例集覆盖判定。
+    private func playlistRotTrace114(phase: String, deferred: Bool = false) {
+        let work = { [weak self] in
+            guard let self else { return }
+            let b = self.collectionView.bounds
+            let cols = Set(self.wallLayout.instances
+                .map { Int($0.rect.x.rounded()) }).count
+            let cs = self.wallLayout.collectionViewContentSize
+            let first = self.collectionView.indexPathsForVisibleItems
+                .map(\.item).min() ?? -1
+            Breadcrumbs.log("p114 playlist rot host=playlist"
+                + " phase=\(phase) view=\(self.currentViewName106())"
+                + " bounds=\(Int(b.width))x\(Int(b.height))"
+                + " cols=\(cols)"
+                + " content=\(Int(cs.width))x\(Int(cs.height))"
+                + " first=\(first)"
+                + " scale=\(String(format: "%.2f", self.wallLayout.cameraScale))"
+                + " covered=\(self.wallLayout.coverageProbe113() ? 1 : 0)")
+        }
+        if deferred {
+            DispatchQueue.main.async(execute: work)
+        } else {
+            work()
+        }
     }
 
-    private func deckNavSettle113(trigger: String) {
+    /// (114) 第 9 条根修（VC 侧）：取景复验——appear 与旋转
+    /// landed 共用。cameraScale 按当刻真实 bounds 重算（旧
+    /// 制只在 centerCameraIfNeeded 首规划定一次＋(113)
+    /// rotfix 在旋转 completion 用转场目标 size 重算；VC
+    /// 不在前台/代际被顶替时 completion 不跑或 size 与真
+    /// 实帧脱节，scale 滞留横屏 0.64 进竖屏、实例集形状
+    /// 停在横屏窗口——(113) 真机日志 post 行 scale=0.64
+    /// bounds=393x852 与竖屏截图互证）。scale 变才重居中
+    /// contentOffset（与 centerCameraIfNeeded 同式）；无
+    /// 论 scale 是否变都跑 refreshInstances——覆盖优先口
+    /// 径（WallLayout (114) 改版）在其中实测覆盖、未覆
+    /// 盖即 rebase，不留「没转/没滚就不查」的滞留态。
+    private func revalidateWallFraming114(trigger: String) {
+        guard didCenterCamera, wallLayout.totalEntries > 0,
+              view.bounds.width > 0 else { return }
+        let want = Self.cameraScale(forWidth: view.bounds.width)
+        let old = wallLayout.cameraScale
+        if abs(want - old) > 0.001 {
+            wallLayout.cameraScale = want
+            wallLayout.invalidateLayout()
+            if wallLayout.refreshInstances() {
+                collectionView.reloadData()
+            }
+            let cell = wallLayout.cellViewSize
+            collectionView.contentOffset = CGPoint(x: cell.width, y: cell.height)
+            Breadcrumbs.log("p114 wall frame host=playlist trig=\(trigger)"
+                + " scale=\(String(format: "%.2f", old))->\(String(format: "%.2f", want))"
+                + " bounds=\(Int(view.bounds.width))x\(Int(view.bounds.height))"
+                + " covered=\(wallLayout.coverageProbe113() ? 1 : 0)")
+        } else if wallLayout.refreshInstances() {
+            collectionView.reloadData()
+            Breadcrumbs.log("p114 wall frame host=playlist trig=\(trigger)"
+                + " scale=\(String(format: "%.2f", want)) rebase=1"
+                + " covered=\(wallLayout.coverageProbe113() ? 1 : 0)")
+        }
+    }
+
+    /// (114) 第 9 条③：下半屏黑占比探针——appear/landed 落
+    /// 定后对墙面本体（collectionView，不含台/宠物覆层）
+    /// 采样：纵向 55%–90% 带（避开底部台区）内 RGB 全
+    /// <12 的像素占比。截图病例该带 ≈1.0；阈值 0.35 以
+    /// 上判负 ok=0（深色封面也是内容、不算黑）。
+    private func scheduleWallBlackfrac114() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+            guard let self, self.viewIfLoaded?.window != nil,
+                  self.playlistLayout91 == 0, !self.posterActive102
+            else { return }
+            let cv = self.collectionView
+            guard cv.bounds.width > 0 else { return }
+            let sample = CGSize(width: 96, height: 208)
+            let img = UIGraphicsImageRenderer(size: sample).image { _ in
+                cv.drawHierarchy(in: CGRect(origin: .zero, size: sample),
+                                 afterScreenUpdates: false)
+            }
+            guard let cg = img.cgImage,
+                  let raw = cg.dataProvider?.data,
+                  let ptr = CFDataGetBytePtr(raw) else {
+                Breadcrumbs.log("p114 wall blackfrac host=playlist frac=-1")
+                return
+            }
+            let bpr = cg.bytesPerRow
+            let y0 = Int(Double(cg.height) * 0.55)
+            let y1 = Int(Double(cg.height) * 0.90)
+            var black = 0, total = 0
+            for y in y0..<y1 {
+                for x in 0..<cg.width {
+                    let o = y * bpr + x * 4
+                    if ptr[o] < 12 && ptr[o + 1] < 12 && ptr[o + 2] < 12 {
+                        black += 1
+                    }
+                    total += 1
+                }
+            }
+            let frac = total > 0 ? Double(black) / Double(total) : -1
+            Breadcrumbs.log("p114 wall blackfrac host=playlist"
+                + " orient=\(cv.bounds.width < cv.bounds.height ? "port" : "land")"
+                + " frac=\(String(format: "%.3f", frac))"
+                + " ok=\(frac >= 0 && frac < 0.35 ? 1 : 0)"
+                + " cov=\(self.wallLayout.coverageProbe113() ? 1 : 0)"
+                + " scale=\(String(format: "%.2f", self.wallLayout.cameraScale))")
+        }
+    }
+
+    /// (114) 第 4 条①：缝「实际呈现」事实源——门控开＋
+    /// 无补间在飞＋渲染开口 >1pt＋缝视图未隐藏，四者全
+    /// 立才算呈现。取代 seamExpanded85（门控意图）：旧
+    /// 制意图一开就按两行几何落位，缝还在补间途中/被近
+    /// 边收窄挤没时台已按缝宽左锚，(101) 缝锚约束与呈
+    /// 现缝脱节即 (113) 判读的 pw=257 钉死源之一。两行
+    /// 几何改读本事实：开缝补间落定后由 seamTweenStep85
+    /// 完成点补调 applyCapsuleLayout101 启用、关缝同理
+    /// 退出，补间途中保持旧形态。
+    private func seamActuallyPresented114() -> Bool {
+        guard seamGateOpen106 == true, seamTween85 == nil,
+              let seam = playlistSeam85, !seam.isHidden else {
+            return false
+        }
+        return wallLayout.seamGeometry85().width > 1
+    }
+
+    /// (114) 第 4 条②：歌单台期望几何单源——两行时直读
+    /// 生效中的左右锚约束常量现算期望宽/中心（宽＝宿主
+    /// 宽 − lead − (−trail)、中心＝lead＋宽/2），单行时
+    /// 读宽度约束常量＋宿主中线；与布局共用同一组约束
+    /// 对象，settle114 只对账。
+    private func deckSpec114(collapsed: Bool) -> DeckLayoutSpec114 {
+        let themeSpec = capsuleTwoRow101
+            ? DeckThemeLayoutSpec.twoRow()
+            : DeckThemeLayoutSpec.make(collapsed: collapsed)
+        if capsuleTwoRow101, let lead = miniBarLead101,
+           let trail = miniBarTrail101,
+           lead.isActive, trail.isActive {
+            let w = view.bounds.width - lead.constant + trail.constant
+            return DeckLayoutSpec114(
+                themeSpec: themeSpec, expectedWidth: w,
+                expectedCenterX: lead.constant + w / 2,
+                source: "wall-cons-tworow")
+        }
+        return DeckLayoutSpec114(
+            themeSpec: themeSpec,
+            expectedWidth: miniBarWidthConstraint?.constant
+                ?? (min(view.bounds.width, view.bounds.height) - 24),
+            expectedCenterX: miniBar?.superview?.bounds.midX,
+            source: "wall-cons-width")
+    }
+
+    /// (114) 第 4 条④：导航路径 deck 断言（只读版）——
+    /// 重跑布局单源→layoutIfNeeded→settle114 对账（不
+    /// 写值）＋三层探针＋appear+5s 像素采样调度。取代
+    /// (113) deckNavSettle113。
+    private func deckNavAssert114(trigger: String) {
         guard miniBarPresented, let bar = miniBar else { return }
         applyCapsuleLayout101()
         view.layoutIfNeeded()
-        let spec = capsuleTwoRow101
-            ? DeckThemeLayoutSpec.twoRow()
-            : DeckThemeLayoutSpec.make(collapsed: miniBarCollapsed)
-        let ew: CGFloat? = capsuleTwoRow101
-            ? nil : min(view.bounds.width, view.bounds.height) - 24
-        let ecx = bar.superview?.bounds.midX
-        let pres = bar.layer.presentation() ?? bar.layer
-        Breadcrumbs.log("p113 deck nav host=wall page=playlist"
-            + " trig=\(trigger)"
-            + " pw=\(Int(pres.frame.width))"
-            + " ew=\(ew.map { String(Int($0)) } ?? "-")"
-            + " pcx=\(Int(pres.frame.midX))"
-            + " ecx=\(ecx.map { String(Int($0)) } ?? "-")"
-            + " src=live")
-        _ = DeckShell110.settle113(
+        let spec = deckSpec114(collapsed: miniBarCollapsed)
+        Breadcrumbs.log("p114 deck nav host=wall page=playlist"
+            + " trig=\(trigger) src=live")
+        _ = DeckShell110.settle114(
             host: "wall", page: "playlist", bar: bar,
             blur: miniBlurView, glass: miniGlassTint,
             theme: miniThemeLayer, spec: spec,
-            expectedWidth: ew, expectedCenterX: ecx,
-            morphDuration: 0.1)
+            morphDuration: 0.1, seam: seamActuallyPresented114())
+        DeckProbe114.schedulePixelProbe(
+            host: "wall", page: "playlist", bar: bar,
+            spec: spec.themeSpec, when: "appear5s", delay: 5)
     }
 
     /// (86) 第 5 条：旋转落定按新朝向重写收起轨宽（同主页
@@ -2406,10 +2533,12 @@ final class WallPrototypeViewController: UIViewController,
     /// （收缝/横屏/收起形态）即整组复原单行定版。
     private func applyCapsuleLayout101() {
         guard let bar = miniBar else { return }
+        // (114) 第 4 条①：两行判定改读缝实际呈现（不再
+        // 读门控意图 seamExpanded85）。
         let want = PlaylistLayout101.capsuleTwoRowActive(
             viewWidth: view.bounds.width,
             viewHeight: view.bounds.height,
-            seamExpanded: seamExpanded85) && !miniBarCollapsed
+            seamExpanded: seamActuallyPresented114()) && !miniBarCollapsed
         guard want != capsuleTwoRow101 else { return }
         capsuleTwoRow101 = want
         let seamW = PlaylistLayout101.seamExpandedWidth(
@@ -2504,10 +2633,11 @@ final class WallPrototypeViewController: UIViewController,
         bar.transform = .identity
         // 两行胶囊：强制重走判定分支（同值守卫先翻转再调，
         // 使整组约束/半径/行位无条件重写一次）。
+        // (114) 第 4 条①：判定改读缝实际呈现。
         let wantTwo = PlaylistLayout101.capsuleTwoRowActive(
             viewWidth: view.bounds.width,
             viewHeight: view.bounds.height,
-            seamExpanded: seamExpanded85) && !miniBarCollapsed
+            seamExpanded: seamActuallyPresented114()) && !miniBarCollapsed
         if capsuleTwoRow101 == wantTwo {
             capsuleTwoRow101 = !wantTwo
         }
@@ -3225,6 +3355,11 @@ final class WallPrototypeViewController: UIViewController,
         if t >= 1 {
             link.invalidate()
             if seamTween85 === link { seamTween85 = nil }
+            // (114) 第 4 条①：缝补间落定点补跑两行判定——
+            // 开缝落定才启用两行几何、关缝落定才退出（补
+            // 间途中 applyCapsuleLayout101 读「实际呈现」
+            // 恒为旧形态，见 seamActuallyPresented114）。
+            applyCapsuleLayout101()
         }
     }
 
@@ -3718,8 +3853,8 @@ final class WallPrototypeViewController: UIViewController,
         Breadcrumbs.log("wall.rotate freeze gen=\(generation) wall=tracks"
             + " from=\(Int(fromSize.width))x\(Int(fromSize.height))"
             + " to=\(Int(size.width))x\(Int(size.height))")
-        // (113) §五：旋转前几何对账（与 landed 的 post 行成对分判）。
-        playlistRotTrace113(phase: "pre")
+        // (114) 第 9 条：旋转前几何对账（与 landed 的 post 行成对分判）。
+        playlistRotTrace114(phase: "pre")
         coordinator.animate(alongsideTransition: { [weak self] _ in
             guard let self else { return }
             // (75) 工具条朝向组随转场首帧切换（同主页墙）。
@@ -3753,55 +3888,31 @@ final class WallPrototypeViewController: UIViewController,
             Breadcrumbs.log("p106 layout view=\(self.currentViewName106())"
                 + " seam=\((self.seamGateOpen106 ?? false) ? "on" : "off")"
                 + " rot=1")
-            // (113) §五歌单横屏黑边：落定后按新 bounds 重算
-            // cameraScale 并重跑覆盖校验——旧制 cameraScale
-            // 只在 centerCameraIfNeeded 首规划按初始宽定一
-            // 次（竖屏 393→0.52），旋转到横屏（852 应 0.64）
-            // 永不更新，可见世界窗变宽而实例集仍按旧 scale
-            // 的 overscan 规划、覆盖不足即露黑（审计头号嫌
-            // 疑，靠 pre/post 落痕分判：pre 行 scale 与新宽
-            // 应有值对照、covered 判负即坐实）。守冻结口
-            // 径：只在落定后做一次（scale 变→键变→
-            // refreshInstances 一次重算＋contentOffset 按
-            // 新 cell 重居中，与 centerCameraIfNeeded 同式）。
-            let wantScale113 = Self.cameraScale(
-                forWidth: size.width)
-            if abs(wantScale113 - self.wallLayout.cameraScale)
-                > 0.001 {
-                let oldScale113 = self.wallLayout.cameraScale
-                self.wallLayout.cameraScale = wantScale113
-                self.wallLayout.invalidateLayout()
-                if self.wallLayout.refreshInstances() {
-                    self.collectionView.reloadData()
-                }
-                let cell113 = self.wallLayout.cellViewSize
-                self.collectionView.contentOffset = CGPoint(
-                    x: cell113.width, y: cell113.height)
-                Breadcrumbs.log("p113 playlist rotfix host=playlist"
-                    + " scale=\(String(format: "%.2f", oldScale113))"
-                    + "->\(String(format: "%.2f", wantScale113))"
-                    + " covered=\(self.wallLayout.coverageProbe113() ? 1 : 0)")
-            }
-            self.playlistRotTrace113(phase: "post")
+            // (114) 第 9 条：落定取景复验取代 (113) rotfix——
+            // 先 layoutIfNeeded 落定真实帧，再按真实 bounds
+            // 复验 scale＋覆盖（旧制用转场目标 size 定 scale、
+            // 且只在 scale 变时才 refresh，覆盖无人复验，滞
+            // 留态由此进静态页；判读见 revalidateWallFraming114
+            // 注）。post 落痕 deferred 一 tick 读真值。
+            self.view.layoutIfNeeded()
+            self.revalidateWallFraming114(trigger: "rot")
+            self.playlistRotTrace114(phase: "post", deferred: true)
+            self.scheduleWallBlackfrac114()
             // (112) 旋转落定帧级复核（墙面宿主）：期望宽按
             // 新尺寸单源（min(宽,高)−24）、期望中心＝新中线。
-            // (113) §一.3：换 settle113（剥离式＋postmorph
-            // 复读；旋转 completion 已落定，morphDuration
-            // 传 0.1 走 100ms 下限）。
+            // (114) 第 4 条④：换 settle114 只断言，期望走
+            // deckSpec114 约束单源（completion 已落定，
+            // morphDuration 传 0.1 走 100ms 下限）。
             if self.miniBarPresented, let bar = self.miniBar {
-                let spec112 = self.capsuleTwoRow101
-                    ? DeckThemeLayoutSpec.twoRow()
-                    : DeckThemeLayoutSpec.make(
-                        collapsed: self.miniBarCollapsed)
-                _ = DeckShell110.settle113(
+                _ = DeckShell110.settle114(
                     host: "wall", page: "playlist", bar: bar,
                     blur: self.miniBlurView,
                     glass: self.miniGlassTint,
-                    theme: self.miniThemeLayer, spec: spec112,
-                    expectedWidth: self.capsuleTwoRow101
-                        ? nil : min(size.width, size.height) - 24,
-                    expectedCenterX: bar.superview?.bounds.midX,
-                    morphDuration: 0.1)
+                    theme: self.miniThemeLayer,
+                    spec: self.deckSpec114(
+                        collapsed: self.miniBarCollapsed),
+                    morphDuration: 0.1,
+                    seam: self.seamActuallyPresented114())
             }
         }
     }
@@ -3828,7 +3939,7 @@ final class WallPrototypeViewController: UIViewController,
         miniThemeLayer?.setHostVisible(true)
         // (113) §1.5/§七.1a：appear 边沿 deck 重断言（治
         // 导航路径畸形——(112) 实测 appear 后零检查）。
-        deckNavSettle113(trigger: "willAppear")
+        deckNavAssert114(trigger: "willAppear")
         // (70) B3：出现边沿先按几何核一次形态/识别器同步。
         resyncMiniBarFormToGeometry70()
     }
@@ -3862,7 +3973,12 @@ final class WallPrototypeViewController: UIViewController,
         // 可能仍是旧值），失同步在此收口。
         resyncMiniBarFormToGeometry70()
         // (113) §1.5：布局落定后 deck 再断言一次（帧已终值）。
-        deckNavSettle113(trigger: "didAppear")
+        deckNavAssert114(trigger: "didAppear")
+        // (114) 第 9 条：appear 取景复验＋下半屏黑占比探针
+        // （治旋转滞留态在静态页永久存留——旧制 appear 不
+        // 复验 scale/覆盖）。
+        revalidateWallFraming114(trigger: "appear")
+        scheduleWallBlackfrac114()
         // (75) 工具条首启定向兜底（同主页墙）。
         applySeamBandOrientation(portrait: view.bounds.width < view.bounds.height)
         Breadcrumbs.log("wall.appear kind=playlist")
@@ -4186,7 +4302,7 @@ final class WallPrototypeViewController: UIViewController,
                     self.backdrop?.dismiss()
                     // (113) §1.5：歌单加载完成点 deck 重断言
                     // ——加载态台按缝锚几何落位的收口点。
-                    self.deckNavSettle113(trigger: "load")
+                    self.deckNavAssert114(trigger: "load")
                     // (83) 黑屏定案③：入墙预热——种子落地即
                     // 把在场实例环封面按已解码档批量喂缓存
                     // （pf83 src=warm）。

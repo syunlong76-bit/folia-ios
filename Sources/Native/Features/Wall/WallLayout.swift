@@ -656,7 +656,20 @@ final class WallLayout: UICollectionViewLayout {
         let driftY = abs(worldOrigin.y - anchorOrigin.y)
         let limit = CGFloat(cacheOverscan - 120)
         logRenderAudit(driftX: driftX, driftY: driftY, limit: limit)
-        if driftX > limit || driftY > limit {
+        // (114) 第 9 条根修：覆盖优先于漂移代理量。旧制只有
+        // 漂移超限才进下方分支查覆盖——窗口形状变化（旋转
+        // 宽高互换、尺寸类别不变、scale 滞留）时漂移可以为
+        // 零而覆盖已经穿底，实例集形状与当前窗口脱节的状
+        // 态因此能在静态页永久滞留（(113) 真机竖屏截图：
+        // 卡片只占顶部约 45%、下半屏纯黑，探针却报
+        // covered=1——覆盖判定读的也是同一套旧窗口）。改
+        // 为同键路径每次先实测覆盖（并集矩形判定，≤400
+        // 个矩形、代价可忽略），未覆盖即进重算分支，与漂
+        // 移超限同路。有限模式场本身可小于窗口、并集判定
+        // 不适用，维持旧口径。
+        let coveredNow114 = finiteQueueMode
+            || visibleRectCoveredByInstances()
+        if driftX > limit || driftY > limit || !coveredNow114 {
             // (72) 滚动期禁 rebase：(71) 日志实证滚动大帧
             // （max 125.8ms）与 rebase+reload 同秒相撞。滚动
             // 中只记待办、纯平移呈现，停滚后 flush 结清（覆

@@ -437,14 +437,20 @@ struct SearchWorkspaceView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
-                if checked {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .bold))
-                }
+                // (114) 第 6 条：勾位恒占位——未勾选只隐
+                // 勾、不删位，三条胶囊尺寸恒等（旧制 if
+                // checked 才加勾＋横 padding 自适应，宽随
+                // 文案/勾选态变，(113) 定源）。
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .opacity(checked ? 1 : 0)
             }
             .foregroundColor(ink)
-            .padding(.horizontal, 12)
-            .frame(height: 36)
+            // (114) 第 6 条：固定等宽等高定版——宽 88 由
+            // 最长文案「QQ音乐」（13pt semibold ≈44pt）
+            // ＋勾位 10＋间距 5＋两侧留白实测取整；高 36
+            // 沿 (112) 定版。选中态只变底色/勾显隐。
+            .frame(width: 88, height: 36)
             .background(
                 ZStack {
                     Capsule().fill(.ultraThinMaterial)
