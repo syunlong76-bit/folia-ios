@@ -2344,20 +2344,17 @@ final class WallPrototypeViewController: UIViewController,
             miniBarTrail101?.isActive = true
             miniBarHeightConstraint?.constant =
                 PlaylistLayout101.capsuleTwoRowHeight
-            bar.layer.cornerRadius = PlaylistLayout101.capsuleTwoRowCorner
-            miniBlurView?.layer.cornerRadius =
-                PlaylistLayout101.capsuleTwoRowCorner
             // (102) 第 5 项：两行形态四层同值（玻璃罩/主题
             // 层此前未随写、与台身 30 不共心）。
-            miniGlassTint?.layer.cornerRadius =
-                PlaylistLayout101.capsuleTwoRowCorner
-            // (110) A：主题层改走同源 mask（半径同为两行角）；
-            // 追加：轮廓 rect 以壳 bounds 换算（同 DeckShell110 口径）。
-            if let theme = miniThemeLayer {
-                theme.applyShellMask110(
-                    PlaylistLayout101.capsuleTwoRowCorner,
-                    rect: theme.convert(bar.bounds, from: bar))
-            }
+            // (110) A 改版：四层改走 DeckShell110 参数单源
+            // 收口（spec=.twoRow，半径同为两行角）——主题层
+            // 在收口内按 spec 生成自己的 mask（轮廓 rect 以
+            // 壳 bounds 换算，同 DeckShell110 口径），本处
+            // 不再逐层手写半径、不再直调 applyShellMask110。
+            DeckShell110.apply(spec: DeckThemeLayoutSpec.twoRow(),
+                               bar: bar, blur: miniBlurView,
+                               glass: miniGlassTint,
+                               theme: miniThemeLayer)
             for (index, c) in miniMainCenterY.enumerated() {
                 c.constant = index == 0
                     ? PlaylistLayout101.capsuleRowTopOffset
@@ -2401,6 +2398,13 @@ final class WallPrototypeViewController: UIViewController,
     /// 单源整组重断言一遍，前后 frame 对照落痕。ok 判据：
     /// 帧高与单源期望全等（±1）、transform 恒等、播放钮
     /// 宽高比 ∈ (0.9, 1.1)（竖椭圆即不过）。
+    /// (110) A 改版（DS 裁决第 1 条③）：本函数三个调用点
+    /// （poster-in/poster-out/layout-<mode>）全在转场
+    /// completion 内——重断言只许在此做、不许在动画进行
+    /// 时改；且断言的验收对象改为 presentationLayer：
+    /// 本行 ok 只作辅助，呈现贴合以收口内同窗的
+    /// p110 deck pres（presentationLayer 逐角/顶边/mask
+    /// bbox/crop）为准。
     private func reassertDeckAfterViewSwitch110(_ tag: String) {
         guard let bar = miniBar else { return }
         let before = bar.frame

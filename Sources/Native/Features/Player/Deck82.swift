@@ -797,47 +797,151 @@ enum DeckLayout82 {
     }
     static let collapsedBarRadius102: CGFloat = 8
 
-    /// (110) A：胶囊轮廓路径单源——主题层 mask 与胶囊外壳
-    /// 的裁剪几何只许出自本函数（逐角同一半径、钳到短边
-    /// 之半）。(107) 的教训：四层各持 cornerRadius、落痕
-    /// 只验帧等式＋clip 布尔，半径打架（wall 42 vs stage 8）
-    /// 无从对账、横屏舞台零覆盖。本版起主题层装与外壳同
-    /// 源的 CAShapeLayer mask，DeckShell110 为唯一写入口。
-    static func shellPath110(bounds: CGRect, radius: CGFloat) -> CGPath {
-        let r = max(0, min(radius, min(bounds.width, bounds.height) / 2))
-        return CGPath(roundedRect: bounds, cornerWidth: r,
+    /// (110) A 旧口径（shellPath110 路径单源＋DeckShell110
+    /// 「共用同一 mask」）已按 DS 对账裁决（2026-11-29 全量
+    /// 评审第 1 条）废止：CALayer 的 mask 只能挂在一个
+    /// layer 上，多宿主同场共用同一 mask 对象必然抢挂。
+    /// 单源改在参数层——见 DeckThemeLayoutSpec：每宿主在
+    /// 自己 layout 收口时从单源参数生成自己的 mask。
+    /// 另注记 (109) 日志判读修正：旧「radii 42.0 vs 8.0」
+    /// 是展开与细条跨形态误比、同形态四宿主半径一致，
+    /// 不是半径双源实锤；真盲点是旧落痕只验 model 值
+    /// （cornerRadius 读回＋帧等式＋clip 布尔），呈现层
+    /// 实际值从未被验过——本版落痕改验 presentationLayer
+    /// （DeckGeometry102.logPresentation110）。
+}
+
+/// (110) A 改版：播放台主题层几何参数单源（DS 裁决第 1
+/// 条）——集中持有四角半径、顶边偏移、mask path 生成
+/// 参数与内容裁切比例（按宿主形态：展开/细条/两行）。
+/// 本结构只出参数、不持有任何 layer：每宿主从本单源
+/// 生成并持有自己的 CAShapeLayer mask（见
+/// MiniPlayerThemeLayer.applyShellMask110），不存在跨
+/// 宿主共用的 mask 对象。
+struct DeckThemeLayoutSpec {
+    let cornerTopLeft: CGFloat
+    let cornerTopRight: CGFloat
+    let cornerBottomLeft: CGFloat
+    let cornerBottomRight: CGFloat
+    /// 主题层顶边相对胶囊壳顶边的偏移（现行装配恒 0：
+    /// 主题层全幅钉壳四边）。
+    let topOffset: CGFloat
+    let collapsed: Bool
+    let twoRow: Bool
+
+    /// 四角期望值（落痕逐角比对顺序：TL/TR/BL/BR）。
+    var corners: [CGFloat] {
+        [cornerTopLeft, cornerTopRight,
+         cornerBottomLeft, cornerBottomRight]
+    }
+    /// 现行三工厂的四角恒同值（胶囊定义），统一半径即
+    /// 任一角；mask path 按此值生成。
+    var uniformRadius: CGFloat { cornerTopLeft }
+    var formName: String {
+        twoRow ? "tworow" : (collapsed ? "thin" : "full")
+    }
+
+    /// 展开/细条形态工厂：半径走 radius102 单源（展开＝
+    /// 台高之半、收起＝collapsedBarRadius102）。
+    static func make(collapsed: Bool) -> DeckThemeLayoutSpec {
+        let r = DeckLayout82.radius102(
+            collapsed: collapsed,
+            barHeight: MiniBarQuickRowView.expandedBarHeight)
+        return DeckThemeLayoutSpec(
+            cornerTopLeft: r, cornerTopRight: r,
+            cornerBottomLeft: r, cornerBottomRight: r,
+            topOffset: 0, collapsed: collapsed, twoRow: false)
+    }
+
+    /// 歌单两行胶囊形态工厂：半径走 PlaylistLayout101
+    /// 两行角单源（30）。
+    static func twoRow() -> DeckThemeLayoutSpec {
+        let r = PlaylistLayout101.capsuleTwoRowCorner
+        return DeckThemeLayoutSpec(
+            cornerTopLeft: r, cornerTopRight: r,
+            cornerBottomLeft: r, cornerBottomRight: r,
+            topOffset: 0, collapsed: false, twoRow: true)
+    }
+
+    /// mask path 生成（参数单源出口）：半径钳到短边之半
+    /// 后按 rect 生成圆角路径。各宿主以本函数＋自身
+    /// bounds/rect 生成各自的 mask path，不共享对象。
+    func maskPath(in rect: CGRect) -> CGPath {
+        let r = max(0, min(uniformRadius,
+                           min(rect.width, rect.height) / 2))
+        return CGPath(roundedRect: rect, cornerWidth: r,
                       cornerHeight: r, transform: nil)
+    }
+
+    /// 内容裁切比例（细条 contentsRect 口径）：主题图
+    /// scaleAspectFill 在 viewSize 内实际可见的源图归一
+    /// 化 rect——与 UIImageView aspect-fill 的裁切数学
+    /// 同式，供细条落痕验「裁切条而非拉伸」（宽高任一
+    /// <1 即该轴有裁切；=1/1 为整图缩放、无裁切）。
+    func aspectFillCropRect(imageSize: CGSize,
+                            viewSize: CGSize) -> CGRect? {
+        guard imageSize.width > 0, imageSize.height > 0,
+              viewSize.width > 0, viewSize.height > 0 else { return nil }
+        let scale = max(viewSize.width / imageSize.width,
+                        viewSize.height / imageSize.height)
+        let visibleW = viewSize.width / scale
+        let visibleH = viewSize.height / scale
+        return CGRect(x: (imageSize.width - visibleW) / 2 / imageSize.width,
+                      y: (imageSize.height - visibleH) / 2 / imageSize.height,
+                      width: visibleW / imageSize.width,
+                      height: visibleH / imageSize.height)
     }
 }
 
-/// (110) A：播放台四层几何收口唯一入口——四层圆角同写
-/// radius102 单源值，主题层另装 DeckLayout82.shellPath110
-/// 同源 mask（mask 半径登记在案，DeckGeometry102 的 p110
-/// 行读回对账：四层半径逐值＋mask 半径＋mask 路径 bbox 与
-/// 台面 bounds 等式＋当刻台宽，横屏 852 宽同样落痕）。
+/// (110) A 改版：播放台四层几何收口唯一入口——按
+/// DeckThemeLayoutSpec 参数单源写值：四层圆角同写 spec
+/// 半径；主题层从 spec 生成自己的 mask（不与任何宿主
+/// 共用 mask 对象）；全部写值包 CATransaction 禁隐式
+/// 动画（防动画中间态被当成贴合结论或继续翻车）。
+/// 阴影层与裁剪层分离：带阴影的台身（bar.layer
+/// shadowOpacity>0 的三宿主）恒不裁（clipsToBounds=
+/// false，阴影才出得来），裁剪只落在内容层（blur/
+/// glass/theme 各自 clipsToBounds=true＋主题层自有
+/// mask）；无阴影的搜索台本体保留其 (107) 兜底裁剪，
+/// 不在此强改。
 enum DeckShell110 {
     static func apply(bar: UIView?, blur: UIView?, glass: UIView?,
                       theme: MiniPlayerThemeLayer?, collapsed: Bool) {
-        let radius = DeckLayout82.radius102(
-            collapsed: collapsed,
-            barHeight: MiniBarQuickRowView.expandedBarHeight)
+        apply(spec: DeckThemeLayoutSpec.make(collapsed: collapsed),
+              bar: bar, blur: blur, glass: glass, theme: theme)
+    }
+
+    static func apply(spec: DeckThemeLayoutSpec,
+                      bar: UIView?, blur: UIView?, glass: UIView?,
+                      theme: MiniPlayerThemeLayer?) {
+        let radius = spec.uniformRadius
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         bar?.layer.cornerRadius = radius
+        if let bar, bar.layer.shadowOpacity > 0 {
+            bar.clipsToBounds = false
+        }
         blur?.layer.cornerRadius = radius
+        blur?.clipsToBounds = true
         glass?.layer.cornerRadius = radius
+        glass?.clipsToBounds = true
         // (110) 追加（14:43 图证）：主题层 mask 轮廓以壳
-        // bounds 为唯一源——把壳 bounds 换算进主题层本地
+        // bounds 为参数源——把壳 bounds 换算进主题层本地
         // 坐标作路径 rect，主题层自身帧错位多少 mask 都
         // 只描壳轮廓（列表宿主竖屏顶边弧带的根治点）。
+        // mask 本体由主题层在 applyShellMask110 内按 spec
+        // 自行生成并持有（逐宿主一份）。
         if let theme {
             var rect: CGRect?
             if let bar, bar !== theme {
                 bar.layoutIfNeeded()
                 rect = theme.convert(bar.bounds, from: bar)
             }
-            theme.applyShellMask110(radius, rect: rect)
+            theme.applyShellMask110(spec, rect: rect)
             // 细条/展开同断言：主题图恒 aspect-fill 裁切。
             theme.assertThemeCrop110()
         }
+        CATransaction.commit()
     }
 }
 
@@ -892,13 +996,14 @@ enum DeckGeometry102 {
                 + " bgeq=\(eqF ? 1 : 0)"
                 + " barclip=\(bar.clipsToBounds ? 1 : 0)"
                 + " themeclip=\(theme.clipsToBounds ? 1 : 0)")
-            // (110) A：半径同源对账——四层 cornerRadius 读
-            // 回值＋主题层 mask 半径（DeckShell110 登记值）
-            // ＋mask 路径 bbox 与台面 bounds 等式＋当刻台宽。
-            // 判读：radii 四值与 maskR 五者全等且 maskbbox=1
-            // 才算同源落地；w 即当刻台宽，横屏须见 852 级
-            // 宽度行（(108) 日志横屏零覆盖的补口）。
-            let maskR = theme.shellRadius110
+            // (110) A 改版：半径参数对账（辅助落痕，验收
+            // 口径以同窗 p110 deck pres 的 presentationLayer
+            // 值为准）——四层 cornerRadius 读回值＋主题层
+            // 登记的 spec 半径/四角＋mask 路径 bbox 与台面
+            // bounds 等式＋当刻台宽。w 即当刻台宽，横屏须
+            // 见 852 级宽度行（(108) 日志横屏零覆盖的补口）。
+            let spec = theme.shellSpec110
+            let maskR = spec?.uniformRadius
             var maskBBoxEq = 0
             if let mask = theme.layer.mask as? CAShapeLayer,
                let path = mask.path {
@@ -907,11 +1012,15 @@ enum DeckGeometry102 {
                     && abs(bb.height - b.height) < 1) ? 1 : 0
             }
             let maskRStr = maskR.map { String(format: "%.1f", $0) } ?? "-"
+            let cornersStr = spec.map {
+                $0.corners.map { String(format: "%.1f", $0) }
+                    .joined(separator: "/")
+            } ?? "-/-/-/-"
             Breadcrumbs.log("p110 deck mask host=\(host)"
                 + " w=\(Int(b.width))"
                 + " radii=\(vals.joined(separator: "/"))"
                 + " maskR=\(maskRStr)"
-                + " corners=\(maskRStr)/\(maskRStr)/\(maskRStr)/\(maskRStr)"
+                + " corners=\(cornersStr)"
                 + " maskbbox=\(maskBBoxEq)")
             // (110) 追加（14:43 图证）：逐边对齐自证——不
             // 只验四角/宽高：主题层轮廓与 mask 路径轮廓逐
@@ -942,7 +1051,101 @@ enum DeckGeometry102 {
                 + " dMask=\(dMask.map(fmt).joined(separator: \",\"))"
                 + " topT=\(fmt(dMask[1])) topMidx=\(fmt(topMid))"
                 + " edgeEq=\(edgeEq)")
+            // (110) A 改版验收落痕：presentationLayer 实测。
+            logPresentation110(host: host, bar: bar, theme: theme)
         }
+    }
+
+    /// (110) A 改版（DS 裁决第 1 条④）：落痕改验
+    /// presentationLayer 实际呈现值——旧 p110 deck mask/
+    /// edge 验的全是 model 值（自报已修的病根）。本行逐
+    /// 宿主在既有收口点（形态切换/旋转 landed/视图切换
+    /// completion 的重断言）打出，覆盖矩阵＝宿主{wall/
+    /// stage/home/search}×朝向{port/land}×形态{full/
+    /// thin/tworow}，由各宿主既有 DeckGeometry102.log
+    /// 调用点天然覆盖，不新建测试页。
+    /// 判据：corners 逐角与 spec 期望差 ≤0.5pt（cornerOk
+    /// =1）；顶边差 topT 与顶边中点差 topMid 均 ≤1pt
+    /// （topOk=1）；mask 路径 bbox 与台面 bounds 等式
+    /// （宽高/原点差均 <1pt，maskbbox=1）；细条形态另
+    /// 验 contentsRect 裁切比例 crop（aspect-fill 归一
+    /// 化可见 rect，w/h∈（0,1] 且至少一轴 <1＝真裁切
+    /// 非拉伸，cropOk=1）。ok=全判据与。src=pres 表示
+    /// presentation() 取得呈现层；src=model 表示当刻无
+    /// 呈现层、回落 model 值（该行只作参考、不作验收）。
+    static func logPresentation110(host: String, bar: UIView,
+                                   theme: MiniPlayerThemeLayer) {
+        let spec = theme.shellSpec110
+        let barPres = bar.layer.presentation()
+        let src = barPres != nil ? "pres" : "model"
+        let barLayer = barPres ?? bar.layer
+        let presRadius = barLayer.cornerRadius
+        let masked = barLayer.maskedCorners
+        let cornerFlags: [CACornerMask] = [
+            .layerMinXMinYCorner, .layerMaxXMinYCorner,
+            .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        let presCorners: [CGFloat] = cornerFlags.map {
+            masked.contains($0) ? presRadius : 0
+        }
+        var cornerOk = 0
+        if let spec {
+            cornerOk = zip(presCorners, spec.corners).allSatisfy { pair in
+                abs(pair.0 - pair.1) <= 0.5
+            } ? 1 : 0
+        }
+        let themePres = theme.layer.presentation()
+        let themeLayer = themePres ?? theme.layer
+        var maskBBoxEq = 0
+        var topT: CGFloat = .nan
+        var topMid: CGFloat = .nan
+        if let mask = themeLayer.mask as? CAShapeLayer,
+           let path = mask.path {
+            let bb = path.boundingBoxOfPath
+            let inBar = bb.offsetBy(dx: themeLayer.frame.minX,
+                                    dy: themeLayer.frame.minY)
+            let b = barLayer.bounds
+            maskBBoxEq = (abs(inBar.width - b.width) < 1
+                && abs(inBar.height - b.height) < 1
+                && abs(inBar.minX - b.minX) < 1
+                && abs(inBar.minY - b.minY) < 1) ? 1 : 0
+            topT = inBar.minY - (b.minY + (spec?.topOffset ?? 0))
+            topMid = inBar.midX - b.midX
+        }
+        let topOk = (!topT.isNaN && !topMid.isNaN
+            && abs(topT) <= 1 && abs(topMid) <= 1) ? 1 : 0
+        var cropStr = "-"
+        var cropOk = 1
+        if spec?.collapsed == true, theme.themeHasImage110 {
+            cropOk = 0
+            if let crop = theme.themeCropRect110() {
+                cropStr = [crop.origin.x, crop.origin.y,
+                           crop.width, crop.height]
+                    .map { String(format: "%.3f", $0) }
+                    .joined(separator: ",")
+                cropOk = (crop.width > 0 && crop.width <= 1
+                    && crop.height > 0 && crop.height <= 1
+                    && (crop.width < 0.999 || crop.height < 0.999)) ? 1 : 0
+            }
+        }
+        let ok = (cornerOk == 1 && topOk == 1
+            && maskBBoxEq == 1 && cropOk == 1) ? 1 : 0
+        func fmt(_ v: CGFloat) -> String {
+            v.isNaN ? "-" : String(format: "%.1f", v)
+        }
+        let orient = (bar.window?.bounds.width ?? 0)
+            > (bar.window?.bounds.height ?? 0) ? "land" : "port"
+        Breadcrumbs.log("p110 deck pres host=\(host)"
+            + " form=\(spec?.formName ?? "-")"
+            + " orient=\(orient)"
+            + " w=\(Int(barLayer.bounds.width))"
+            + " corners=\(presCorners.map(fmt).joined(separator: \"/"))"
+            + " exp=\(spec.map { $0.corners.map(fmt).joined(separator: \"/") } ?? "-/-/-/-")"
+            + " cornerOk=\(cornerOk)"
+            + " topT=\(fmt(topT)) topMid=\(fmt(topMid)) topOk=\(topOk)"
+            + " maskbbox=\(maskBBoxEq)"
+            + " crop=\(cropStr)"
+            + " src=\(src)"
+            + " ok=\(ok)")
     }
 }
 

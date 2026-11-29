@@ -440,8 +440,9 @@ final class SearchDeck104: UIView {
             : MiniBarQuickRowView.expandedBarHeight
         // (107) 第 6 项：台身本体圆角与三层同写单源值（五
         // 层同值共心，本体 clipsToBounds 恒开收口裁剪）。
-        // (110) A：收口改走 DeckShell110（四层半径＋主题层
-        // 同源 mask），与三宿主同一入口。
+        // (110) A 改版：收口改走 DeckShell110（参数单源
+        // DeckThemeLayoutSpec＋主题层自生成 mask），与三
+        // 宿主同一入口。
         DeckShell110.apply(bar: self, blur: blurView,
                            glass: glassTint, theme: themeLayer,
                            collapsed: want)

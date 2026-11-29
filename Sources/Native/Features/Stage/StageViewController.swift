@@ -4551,8 +4551,9 @@ final class StageViewController: UIViewController {
         // 起态不再压平（同两面墙）。
         stageProgressKnob?.transform = .identity
         // (102) 第 5 项：圆角四层同写单源值（同两面墙）。
-        // (110) A：收口改走 DeckShell110——四层半径同源＋
-        // 主题层同源 mask（图一横屏舞台溢出即此路径）。
+        // (110) A 改版：收口改走 DeckShell110——参数单源
+        // DeckThemeLayoutSpec＋主题层自生成 mask（图一横
+        // 屏舞台溢出即此路径）。
         DeckShell110.apply(bar: stageBar, blur: stageBlurView,
                            glass: stageGlassTint, theme: stageThemeLayer,
                            collapsed: collapsed)

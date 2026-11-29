@@ -189,11 +189,16 @@ final class MiniPlayerThemeLayer: UIView {
         positionFin()
     }
 
-    // MARK: (110) A 同源 mask
+    // MARK: (110) A 改版 参数单源 mask（DS 裁决第 1 条）
 
-    private(set) var shellRadius110: CGFloat?
+    /// 本宿主登记的几何参数单源（DeckShell110 收口时
+    /// 写入）；mask 本体由本层按 spec 自行生成并独占
+    /// 持有——CALayer.mask 只能挂一个 layer，任何跨宿
+    /// 主共用同一 mask/同一 CAShapeLayer 对象的口径都
+    /// 已废止（旧「与外壳共用同一 mask」注释作废）。
+    private(set) var shellSpec110: DeckThemeLayoutSpec?
     private var shellMask110: CAShapeLayer?
-    /// (110) 追加（14:43 图证）：mask 轮廓的单源 rect——
+    /// (110) 追加（14:43 图证）：mask 轮廓的参数 rect——
     /// 由 DeckShell110 以「外壳 bounds 换算到本层坐标」
     /// 写入，不再以本层自身 bounds 为准。旧制以主题层
     /// bounds 建路径：主题层帧一旦与壳错位（列表宿主竖
@@ -202,23 +207,24 @@ final class MiniPlayerThemeLayer: UIView {
     /// 口）refresh 自行回落 bounds，宿主形态收口再重写。
     private(set) var shellRect110: CGRect?
 
-    /// 与胶囊外壳共用同一 mask 单源（DeckLayout82
-    /// .shellPath110）：DeckShell110 形态收口时调用；bounds
-    /// 变化（旋转）由 layoutSubviews 以同半径同函数重建
-    /// 路径，半径与路径生成函数全程只有一个出处。
-    func applyShellMask110(_ radius: CGFloat) {
-        applyShellMask110(radius, rect: nil)
-    }
-
-    func applyShellMask110(_ radius: CGFloat, rect: CGRect?) {
-        shellRadius110 = radius
+    /// DeckShell110 形态收口时调用：登记 spec 并按其
+    /// 参数生成本层自己的 mask；bounds 变化（旋转）由
+    /// layoutSubviews 以同一 spec 重生成 path/frame
+    /// （见 refreshShellMask110），全程包 CATransaction
+    /// 禁隐式动画。
+    func applyShellMask110(_ spec: DeckThemeLayoutSpec,
+                           rect: CGRect?) {
+        shellSpec110 = spec
         if let rect { shellRect110 = rect }
-        layer.cornerRadius = radius
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.cornerRadius = spec.uniformRadius
         refreshShellMask110()
+        CATransaction.commit()
     }
 
     private func refreshShellMask110() {
-        guard let radius = shellRadius110,
+        guard let spec = shellSpec110,
               bounds.width > 0, bounds.height > 0 else { return }
         var rect = bounds
         if let stored = shellRect110,
@@ -226,16 +232,30 @@ final class MiniPlayerThemeLayer: UIView {
            abs(stored.height - bounds.height) < 1 {
             rect = stored
         }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         let mask = shellMask110 ?? CAShapeLayer()
         mask.frame = bounds
-        mask.path = DeckLayout82.shellPath110(bounds: rect,
-                                              radius: radius)
+        mask.path = spec.maskPath(in: rect)
         mask.fillColor = UIColor.black.cgColor
         if shellMask110 == nil {
             shellMask110 = mask
             layer.mask = mask
         }
+        CATransaction.commit()
     }
+
+    /// 细条裁切比例出口（p110 deck pres 落痕用）：当前
+    /// 主题图按登记 spec 的 aspect-fill 公式在当前
+    /// bounds 内的归一化可见 rect；无图/无 spec 返回 nil。
+    func themeCropRect110() -> CGRect? {
+        guard let spec = shellSpec110,
+              let size = bgImageView.image?.size else { return nil }
+        return spec.aspectFillCropRect(imageSize: size,
+                                       viewSize: bounds.size)
+    }
+
+    var themeHasImage110: Bool { bgImageView.image != nil }
 
     /// (110) 追加（14:45 图证）：细条形态主题裁切断言——
     /// 背景图恒 aspect-fill 裁切（不许缩放拉伸），由

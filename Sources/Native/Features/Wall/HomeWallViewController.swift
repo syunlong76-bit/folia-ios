@@ -2958,8 +2958,9 @@ final class HomeWallViewController: UIViewController,
         // (102) 第 5 项：圆角四层同写单源值（旧字面量
         // 36 只写台身/毛玻璃、玻璃罩停 42、主题层 35，
         // 不共心露边即此）；展开 = 当前台高之半、收起 8。
-        // (110) A：收口改走 DeckShell110——四层半径同源＋
-        // 主题层同源 mask（逐角同半径路径），本处不再手写。
+        // (110) A 改版：收口改走 DeckShell110——参数单源
+        // DeckThemeLayoutSpec＋主题层自生成 mask，本处不
+        // 再手写。
         DeckShell110.apply(bar: miniBar, blur: miniBlurView,
                            glass: miniGlassTint, theme: miniThemeLayer,
                            collapsed: collapsed)
