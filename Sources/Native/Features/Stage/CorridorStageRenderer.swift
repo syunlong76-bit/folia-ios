@@ -208,6 +208,51 @@ final class CorridorStageRenderer: NSObject, LyricStageRenderer {
         context = nil
     }
 
+    // MARK: (110) 旋转重建（协议 v3）
+
+    private(set) var rotationRebuildToken = 0
+
+    /// 遮面下按新 bounds 重排：帧先落新 bounds 并强制一轮
+    /// 布局——performLayout 的宽度变化分支会按新宽重建活字
+    /// （buildLive 实测折算）、快照按新宽重烘（缓存 key 含
+    /// 宽度、旧图自动失效），透视父层/灭点渐变帧同步新
+    /// bounds，即本样式的旋转重建本体；token 重建后递增。
+    func rebuildForRotation(bounds: CGRect, scale: CGFloat) {
+        rootView.frame = CGRect(origin: rootView.frame.origin, size: bounds.size)
+        rootView.layoutIfNeeded()
+        rotationRebuildToken += 1
+    }
+
+    /// 取证：纹理 = 根视图实际 backing 尺寸；字形误差取活字
+    /// 当前行——自然宽 = 词视图建成时 bounds 宽之和，呈示
+    /// 宽 = 当刻词帧实际跨度（首词 minX 到末词 maxX）；无活
+    /// 字时退快照行：自然 = 快照图原始像素尺寸，呈示 =
+    /// imageView 当刻帧（scaleToFill 的拉伸在此现形）。
+    func rotationProof110() -> LyricStageRotationProof110 {
+        let scale = rootView.contentScaleFactor
+        var proof = LyricStageRotationProof110(texPixelSize: CGSize(
+            width: rootView.bounds.width * scale,
+            height: rootView.bounds.height * scale))
+        if let live = liveIndex, let content = contents[live],
+           let first = content.wordViews.first,
+           let last = content.wordViews.last {
+            let naturalW = content.wordViews.reduce(CGFloat(0)) { $0 + $1.bounds.width }
+            proof.glyphAspectErrorPct = LyricStageRotationProof110
+                .glyphAspectError(
+                    natural: CGSize(width: naturalW, height: first.bounds.height),
+                    presented: CGSize(width: last.frame.maxX - first.frame.minX,
+                                      height: first.frame.height))
+        } else if let content = contents.values.first(where: { $0.imageView.image != nil }),
+                  let image = content.imageView.image {
+            proof.glyphAspectErrorPct = LyricStageRotationProof110
+                .glyphAspectError(
+                    natural: CGSize(width: image.size.width * image.scale,
+                                    height: image.size.height * image.scale),
+                    presented: content.imageView.frame.size)
+        }
+        return proof
+    }
+
     // MARK: 呼吸漂移
 
     /// 焦平面整体漂移：StageBreathingFloat 的 7s 周期口径，

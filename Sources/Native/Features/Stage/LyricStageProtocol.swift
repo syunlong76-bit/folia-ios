@@ -24,10 +24,22 @@ import QuartzCore
 //    有均分口径降级，不得假设整首全行有戳。不增删任何字段、
 //    不改任何结构；全仓无代码读 host 侧该能力位（仅声明处），
 //    Web 桥与网页源码亦无该键消费者（2026-11-20 grep 实查）。
+//  - v3（(110)，DS 全量评审对账第 2 条裁决方案 (c)）：只增不删——
+//    新增旋转重建入口 rebuildForRotation(bounds:scale:)、重建
+//    代次 rotationRebuildToken 与旋转取证 rotationProof110()
+//    三个协议面（均带协议扩展默认实现，未接入的旧渲染方行为
+//    不变）。语义：特效层纳入舞台旋转快照遮面生命周期——宿主
+//    在遮面下以新 bounds 调用本入口，渲染方必须在此完成按新
+//    bounds 的重排（CA 类）/纹理与画布重建（Metal 类），揭盖
+//    后第一帧即新尺寸活画面，不许旋转中途裸奔旧画布。受影响
+//    已迁样式 = 全部 5 个原生样式（tuning/corridor/afterglow/
+//    petconcert/christmas），逐个接入并各自递增 token；网页运
+//    行的 17 式无原生渲染方、不经本协议（走 WebEffectBridge
+//    resize 通路），不在本条射程。
 
 /// 协议版本与全局能力声明。
 enum LyricStageProtocolInfo {
-    static let version = 2
+    static let version = 3
     /// 宿主当前能提供的数据能力：逐行歌词有（lines）；逐字数据
     /// 可提供（v2 起，YRC 逐行可选，无戳行 words=nil）；频谱无
     /// 数据源（spectrum 恒不提供）。
@@ -226,11 +238,61 @@ protocol LyricStageRenderer: AnyObject {
     /// 需要实现（按 bottom inset 内缩焦点），其余走协议扩展的
     /// 默认空实现 = 忽略。insets 坐标系为宿主 view 坐标。
     func applyChromeInsets(_ insets: UIEdgeInsets)
+    /// 旋转重建入口（(110) v3，只增不删）：宿主在旋转遮面下、
+    /// 视图帧已落到新 bounds 后调用。渲染方在此按新 bounds
+    /// 完成重排/重建并递增 rotationRebuildToken；bounds 为渲
+    /// 染方自身坐标系（origin 恒 .zero），scale 为目标 backing
+    /// scale（Metal 类纹理须按 bounds×scale 重建）。默认空实
+    /// 现 = 不接入（宿主落痕 token 不递增、不得称旋转已修）。
+    func rebuildForRotation(bounds: CGRect, scale: CGFloat)
+    /// 旋转重建代次（(110) v3）：每完成一次 rebuildForRotation
+    /// 重建 +1，宿主落痕据此验「真重建」而非自报。默认 0。
+    var rotationRebuildToken: Int { get }
+    /// 旋转后实际输出取证（(110) v3）：宿主在揭盖后读实际呈
+    /// 现值（纹理像素尺寸/字形宽高比误差），不读 model 自报
+    /// 的目标值。默认实现按 view.bounds×contentScaleFactor
+    /// 给纹理尺寸、黑边/字形为 nil（未采样）。
+    func rotationProof110() -> LyricStageRotationProof110
+}
+
+/// (110) 旋转取证值：texPixelSize 为重建后实际输出的像素
+/// 尺寸（CA 类 = backing 尺寸、Metal 类 = drawableSize）；
+/// blackEdgeFraction 为四边黑边占比（0 = 无黑边；采样方在
+/// 宿主，见 StageViewController 的 p110 采样，渲染方恒 nil
+/// 不自报）；glyphAspectErrorPct 为当前行字形实测宽高比相
+/// 对自然宽高比的误差 %（nil = 无字形面或当刻无在场行）。
+struct LyricStageRotationProof110 {
+    var texPixelSize: CGSize
+    var blackEdgeFraction: Double? = nil
+    var glyphAspectErrorPct: Double? = nil
+
+    /// 字形宽高比误差通用算法：自然尺寸（建成时实测的字形
+    /// 包围盒）与呈示尺寸（当刻实际帧）宽高比之差的相对值。
+    /// 均匀缩放不产生误差；任一维为 0 返回 nil。
+    static func glyphAspectError(natural: CGSize, presented: CGSize) -> Double? {
+        guard natural.width > 0, natural.height > 0,
+              presented.width > 0, presented.height > 0 else { return nil }
+        let naturalAR = Double(natural.width / natural.height)
+        let presentedAR = Double(presented.width / presented.height)
+        guard naturalAR > 0 else { return nil }
+        return abs(presentedAR / naturalAR - 1) * 100
+    }
 }
 
 extension LyricStageRenderer {
     /// 默认空实现：不消费 chrome insets（全幅画面任 chrome 浮压）。
     func applyChromeInsets(_ insets: UIEdgeInsets) {}
+    /// 默认空实现：未接入旋转重建（token 恒 0，宿主落痕可辨）。
+    func rebuildForRotation(bounds: CGRect, scale: CGFloat) {}
+    var rotationRebuildToken: Int { 0 }
+    /// 默认取证：纹理尺寸 = view 实际 bounds × 实际
+    /// contentScaleFactor（读呈现侧现值，非目标值）。
+    func rotationProof110() -> LyricStageRotationProof110 {
+        let scale = view.contentScaleFactor
+        return LyricStageRotationProof110(texPixelSize: CGSize(
+            width: view.bounds.width * scale,
+            height: view.bounds.height * scale))
+    }
 }
 
 /// 样式注册条目：17 种样式全量登记（id/显示名/展示序与网页侧

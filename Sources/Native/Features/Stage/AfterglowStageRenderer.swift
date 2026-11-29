@@ -183,6 +183,41 @@ final class AfterglowStageRenderer: NSObject, LyricStageRenderer {
         context = nil
     }
 
+    // MARK: (110) 旋转重建（协议 v3）
+
+    private(set) var rotationRebuildToken = 0
+
+    /// 遮面下按新 bounds 重排：帧先落新 bounds 并强制一轮
+    /// 布局——performLayout 的尺寸变化分支会按新宽重建当前
+    /// 行（字号重算适配、段指针按当前位跳过已唱段），幽灵
+    /// 层/颗粒层帧同步新 bounds，即本样式的旋转重建本体；
+    /// token 在重建完成后递增。
+    func rebuildForRotation(bounds: CGRect, scale: CGFloat) {
+        rootView.frame = CGRect(origin: rootView.frame.origin, size: bounds.size)
+        rootView.layoutIfNeeded()
+        rotationRebuildToken += 1
+    }
+
+    /// 取证：纹理 = 根视图实际 backing 尺寸；字形误差取当
+    /// 前行词视图——自然宽 = 词 bounds 宽之和（建成时实
+    /// 测），呈示宽 = 当刻词帧实际跨度（首词 minX 到末词
+    /// maxX，容器内坐标）。
+    func rotationProof110() -> LyricStageRotationProof110 {
+        let scale = rootView.contentScaleFactor
+        var proof = LyricStageRotationProof110(texPixelSize: CGSize(
+            width: rootView.bounds.width * scale,
+            height: rootView.bounds.height * scale))
+        if let first = wordViews.first, let last = wordViews.last {
+            let naturalW = wordViews.reduce(CGFloat(0)) { $0 + $1.bounds.width }
+            proof.glyphAspectErrorPct = LyricStageRotationProof110
+                .glyphAspectError(
+                    natural: CGSize(width: naturalW, height: first.bounds.height),
+                    presented: CGSize(width: last.frame.maxX - first.frame.minX,
+                                      height: first.frame.height))
+        }
+        return proof
+    }
+
     // MARK: 颗粒纹理（一次性生成，确定性种子）
 
     private static func makeGrainImage() -> UIImage {

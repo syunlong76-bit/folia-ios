@@ -949,6 +949,29 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
+    /// (110) 旋转重建（协议 v3 的 Metal 落点）：宿主在遮面
+    /// 下以新 bounds×scale 调用——显式钉 contentScaleFactor
+    /// （drawableSize 由 MTKView 按 bounds×scale 派生）、帧
+    /// 落新 bounds 并强制布局（layoutSubviews→onResize→
+    /// noteResize 按新 aspect 重置画幅档/rig 目标）、RT 尺
+    /// 寸档清零使 ensureRTs 下一帧按新 drawableSize 重建
+    /// HDR/深度/bloom 整链。返回重建后实际 drawableSize
+    /// 供宿主落痕对账（须 = 新 bounds×scale，±1px）。
+    func rebuildForRotation110(size: CGSize, scale: CGFloat) -> CGSize {
+        view.contentScaleFactor = scale
+        if view.bounds.size != size {
+            view.frame = CGRect(origin: view.frame.origin, size: size)
+        }
+        view.layoutIfNeeded()
+        noteResize()
+        rtSize = .zero
+        return view.drawableSize
+    }
+
+    /// (110) 旋转取证的替代证据源：最近一轮上屏 probe 的
+    /// 非黑像素占比 %（final 管线小图回读实测，非自报）。
+    var lastProbeLitPct110Value: Double { probeLastLitPct110 }
+
     // MARK: 手势（统一分发：同一套手势喂相机＋雪触点，DS 对账）
 
     private func installGestures() {

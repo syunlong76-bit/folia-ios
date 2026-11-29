@@ -813,6 +813,33 @@ final class PetConcertStageRenderer: NSObject, LyricStageRenderer {
         context = nil
     }
 
+    // MARK: (110) 旋转重建（协议 v3）
+
+    private(set) var rotationRebuildToken = 0
+
+    /// 遮面下按新 bounds 重排：帧先落新 bounds 并强制一轮
+    /// 布局——performLayout 按新朝向参考系重排全部子层帧
+    /// （背景/灯光/宠物场/幕布/胶囊/麦），站位由 frameTick
+    /// 的 plan 纯函数按新 bounds 逐帧重算、无运行期累积位
+    /// 置，即本样式的旋转重建本体；token 重建后递增。
+    func rebuildForRotation(bounds: CGRect, scale: CGFloat) {
+        rootView.frame = CGRect(origin: rootView.frame.origin, size: bounds.size)
+        rootView.layoutIfNeeded()
+        rotationRebuildToken += 1
+    }
+
+    /// 取证：纹理 = 根视图实际 backing 尺寸。字形误差不适
+    /// 用：提词胶囊内为 UILabel（字形不随帧拉伸、只裁切/
+    /// 居中），宠物站位为参考系等比映射——无纹理拉伸面，
+    /// 故 glyphAspectErrorPct 恒 nil，替代证据 = 宿主落痕
+    /// 的 tex 等式＋concert.hostframe cover（既有面包屑）。
+    func rotationProof110() -> LyricStageRotationProof110 {
+        let scale = rootView.contentScaleFactor
+        return LyricStageRotationProof110(texPixelSize: CGSize(
+            width: rootView.bounds.width * scale,
+            height: rootView.bounds.height * scale))
+    }
+
     // MARK: 构建
 
     private func buildConcert(snapshot: LyricStageSnapshot) {

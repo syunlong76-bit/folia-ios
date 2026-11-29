@@ -73,4 +73,30 @@ final class ChristmasTreeStageRenderer: LyricStageRenderer {
         engine.teardown()
         context = nil
     }
+
+    // MARK: (110) 旋转重建（协议 v3）
+
+    private(set) var rotationRebuildToken = 0
+
+    /// 遮面下按新 bounds×scale 重建：引擎显式钉 scale、
+    /// 帧落新 bounds、按新 aspect 重置画幅档/rig、RT 整链
+    /// 下一帧按新 drawableSize 重建（见引擎
+    /// rebuildForRotation110）；token 在重建指令完成递增。
+    func rebuildForRotation(bounds: CGRect, scale: CGFloat) {
+        _ = engine.rebuildForRotation110(size: bounds.size, scale: scale)
+        rotationRebuildToken += 1
+    }
+
+    /// 取证：纹理 = MTKView 实际 drawableSize（呈现侧现
+    /// 值）。字形为粒子聚字、无字形纹理面，glyph 恒 nil；
+    /// 黑边由宿主对 Metal 层不做像素采样（layer.render 抓
+    /// 不到 CAMetalLayer），替代证据 = drawableSize 与新
+    /// bounds×scale 的等式（全幅 final pass 无 letterbox
+    /// 路径）＋引擎 probe 非黑占比（宿主落痕 note 字段）。
+    func rotationProof110() -> LyricStageRotationProof110 {
+        LyricStageRotationProof110(texPixelSize: engine.view.drawableSize)
+    }
+
+    /// 宿主落痕 note 用：引擎最近一轮 probe 非黑占比 %。
+    var xmasProbeLitPct110: Double { engine.lastProbeLitPct110Value }
 }

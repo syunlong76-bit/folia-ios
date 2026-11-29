@@ -434,6 +434,39 @@ final class TuningStageRenderer: NSObject, LyricStageRenderer {
         context = nil
     }
 
+    // MARK: (110) 旋转重建（协议 v3）
+
+    private(set) var rotationRebuildToken = 0
+
+    /// 遮面下按新 bounds 重排：帧先落新 bounds 并强制一轮
+    /// 布局——performLayout 的根宽变化分支会以当前位 snap
+    /// 重建在场两行（字号按新宽重算适配），即本样式的旋转
+    /// 重建本体；token 在重建完成后递增。
+    func rebuildForRotation(bounds: CGRect, scale: CGFloat) {
+        rootView.frame = CGRect(origin: rootView.frame.origin, size: bounds.size)
+        rootView.layoutIfNeeded()
+        rotationRebuildToken += 1
+    }
+
+    /// 取证：纹理 = 根视图实际 backing 尺寸；字形误差取在场
+    /// 当前行（次选下一行）——自然尺寸为建成时实测
+    /// contentWidth/Height，呈示尺寸为当刻 bounds（transform
+    /// 不改 bounds，均匀缩放不入误差）。
+    func rotationProof110() -> LyricStageRotationProof110 {
+        let scale = rootView.contentScaleFactor
+        var proof = LyricStageRotationProof110(texPixelSize: CGSize(
+            width: rootView.bounds.width * scale,
+            height: rootView.bounds.height * scale))
+        if let lineView = currentView ?? nextView {
+            proof.glyphAspectErrorPct = LyricStageRotationProof110
+                .glyphAspectError(
+                    natural: CGSize(width: lineView.contentWidth,
+                                    height: lineView.contentHeight),
+                    presented: lineView.bounds.size)
+        }
+        return proof
+    }
+
     // MARK: 行切换
 
     private func clearAll() {

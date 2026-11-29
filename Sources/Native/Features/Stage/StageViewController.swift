@@ -239,6 +239,15 @@ final class StageViewController: UIViewController {
     private var nativeRotCoverGen102 = 0
     private var nativeRotCoverStart102: CFTimeInterval = 0
     private var nativeRotCoverSafety102: DispatchWorkItem?
+    /// (110) 特效旋转重建协调（DS 裁决方案 (c)，协议 v3）：
+    /// 冻结拍记旧尺寸，遮面下（alongside 布局落定后或
+    /// landed 结算点）经 rebuildFxForRotation110 以新
+    /// bounds×scale 调渲染方 rebuildForRotation——每代只
+    /// 执行一次（代际守卫），揭盖后 0.4s 读实际呈现值落
+    /// p110 fx rotate 落痕（见 logFxRotationProof110）。
+    private var fxRotOldSize110: CGSize = .zero
+    private var fxRotRebuiltGen110 = 0
+    private var fxRotProofWork110: DispatchWorkItem?
     /// §0 量测节流（3.7 (67) B 组）：tick.pos 每 30 帧一行、
     /// sync.per5 每 5 秒一行。
     private var syncProbeTickCount = 0
@@ -1076,6 +1085,12 @@ final class StageViewController: UIViewController {
         // 揭盖；另设 900ms 有界兜底防盖滞留（cap102）。
         if webEmbedStyleId == nil {
             installNativeRotCover102(generation: generation, targetSize: size)
+            // (110) 方案 (c)：特效层自此纳入同一遮面生命
+            // 周期——记旧尺寸，重建在盖下完成（alongside
+            // 布局点/p98 landed 结算点二选一先到者执行）。
+            fxRotOldSize110 = view.bounds.size
+            fxRotProofWork110?.cancel()
+            fxRotProofWork110 = nil
         }
         coordinator.animate(alongsideTransition: { [weak self] _ in
             guard let self else { return }
@@ -1093,6 +1108,11 @@ final class StageViewController: UIViewController {
                 self.stageLayoutPending = false
                 self.layoutStage()
                 self.pushSnapshot()
+                // (110) 方案 (c)：帧已落新 bounds——遮面下
+                // 即刻经协议 v3 重建特效层（与 landed 结算
+                // 点的同名调用代际互斥，只执行先到的一次）。
+                self.rebuildFxForRotation110(generation: generation,
+                                             targetSize: size)
                 self.stageRotLaidSize86 = size
                 self.stageRotLaidInsets86 = self.view.safeAreaInsets
                 // (82) 第 6 条：rot82 ready 量测点——新尺寸
@@ -1270,6 +1290,15 @@ final class StageViewController: UIViewController {
             let right = Int(view.safeAreaInsets.right.rounded())
             Breadcrumbs.log("p94 rot lyric x=\(left)"
                 + " w=\(Int(view.bounds.width) - left - right)")
+        }
+        // (110) 方案 (c)：揭盖前最后一道——alongside 未及
+        // 执行时在此补建（代际守卫保证每代只建一次），确
+        // 保特效层重建完成于遮面揭开之前；随后排揭盖后
+        // 取证（读实际呈现值落 p110 fx rotate）。
+        if webEmbedStyleId == nil, renderer != nil {
+            rebuildFxForRotation110(generation: stageRotationGeneration,
+                                    targetSize: p94RotTargetSize)
+            scheduleFxRotationProof110(generation: stageRotationGeneration)
         }
         // (102) 第 6 项：原生盖在 landed 当场揭——盖下布
         // 局已按目标尺寸补齐（上方 p94RotCatchUpLayout）、
@@ -1498,6 +1527,125 @@ final class StageViewController: UIViewController {
         }
         nativeRotCoverSafety102 = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
+    }
+
+    /// (110) 方案 (c)：遮面下经协议 v3 重建特效层。每代
+    /// 只执行一次（alongside 布局点与 landed 结算点先到
+    /// 者执行、后到者空转）；scale 取窗口实际 backing
+    /// scale，bounds 为渲染方自身坐标（origin .zero）。
+    private func rebuildFxForRotation110(generation: Int, targetSize: CGSize) {
+        guard generation != fxRotRebuiltGen110,
+              let renderer, webEmbedStyleId == nil else { return }
+        fxRotRebuiltGen110 = generation
+        let scale = view.window?.screen.scale ?? UIScreen.main.scale
+        renderer.rebuildForRotation(
+            bounds: CGRect(origin: .zero, size: targetSize), scale: scale)
+        Breadcrumbs.log("p110 fx rebuild style=\(activeStyleId)"
+            + " token=\(renderer.rotationRebuildToken)"
+            + " to=\(Int(targetSize.width))x\(Int(targetSize.height))"
+            + " scale=\(String(format: "%.1f", scale))")
+    }
+
+    /// (110) 揭盖后取证排程：0.4s 后（盖 0.25s 淡出已完、
+    /// 新尺寸活帧已上屏）读实际呈现值落痕；代际过期或已
+    /// 切样式/切网页运行则整发作废，不落假证。
+    private func scheduleFxRotationProof110(generation: Int) {
+        fxRotProofWork110?.cancel()
+        let styleAtLand = activeStyleId
+        let work = DispatchWorkItem { [weak self] in
+            guard let self,
+                  generation == self.stageRotationGeneration,
+                  self.webEmbedStyleId == nil,
+                  self.activeStyleId == styleAtLand else { return }
+            self.logFxRotationProof110(style: styleAtLand)
+        }
+        fxRotProofWork110 = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    /// (110) 旋转落痕（读实际输出，不读 model 自报）：
+    /// tex/glyphAR 经渲染方 rotationProof110 读呈现侧现值
+    /// （CA 类 = backing 尺寸与词帧实测跨度，Metal 类 =
+    /// drawableSize）；blackEdge 为宿主整台离屏小图四边
+    /// 纯黑占比实测（Metal 层 layer.render 抓不到、走
+    /// drawable 等式替代证据，blackEdge=-1＋note 注明）。
+    /// 判据（第二轮收紧值）：blackEdge == 0、glyphAR
+    /// ≤1%、tex == 新 bounds×scale（取整容差 ±1px）。
+    private func logFxRotationProof110(style: String) {
+        guard let renderer else { return }
+        let proof = renderer.rotationProof110()
+        let scale = view.window?.screen.scale ?? UIScreen.main.scale
+        let newSize = view.bounds.size
+        let oldSize = fxRotOldSize110
+        let texW = Int(proof.texPixelSize.width.rounded())
+        let texH = Int(proof.texPixelSize.height.rounded())
+        let isMetal = renderer is ChristmasTreeStageRenderer
+        var note = ""
+        let blackEdge: Double
+        if isMetal {
+            blackEdge = -1
+            let lit = (renderer as? ChristmasTreeStageRenderer)?
+                .xmasProbeLitPct110 ?? -1
+            note = " note=metal-drawableEq+probeLit\(lit >= 0 ? String(format: "%.1f", lit) : "-1")"
+        } else {
+            blackEdge = fxBlackEdgeFraction110() ?? -1
+        }
+        let glyphText = proof.glyphAspectErrorPct.map {
+            String(format: "%.2f", $0)
+        } ?? "-1"
+        Breadcrumbs.logSync("p110 fx rotate style=\(style)"
+            + " oldBounds=\(Int(oldSize.width))x\(Int(oldSize.height))"
+            + " newBounds=\(Int(newSize.width))x\(Int(newSize.height))"
+            + " scale=\(String(format: "%.1f", scale))"
+            + " tex=\(texW)x\(texH)"
+            + " token=\(renderer.rotationRebuildToken)"
+            + " blackEdge=\(blackEdge >= 0 ? String(format: "%.4f", blackEdge) : "-1")"
+            + " glyphAR=\(glyphText)" + note)
+    }
+
+    /// (110) 黑边离屏采样：整台视图渲染进 96 宽小图（既
+    /// 有 layer.render 路径、不新造管线），统计四边 3px
+    /// 带内近纯黑（max 通道 ≤8）像素占比。采样失败返回
+    /// nil（落痕记 -1、不冒充 0）。
+    private func fxBlackEdgeFraction110() -> Double? {
+        let w = 96
+        let bounds = view.bounds
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let h = max(Int((CGFloat(w) * bounds.height / bounds.width).rounded()), 8)
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        let ok = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let base = raw.baseAddress,
+                  let ctx = CGContext(
+                    data: base, width: w, height: h,
+                    bitsPerComponent: 8, bytesPerRow: w * 4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            ctx.setFillColor(UIColor.black.cgColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.translateBy(x: 0, y: CGFloat(h))
+            ctx.scaleBy(x: CGFloat(w) / bounds.width,
+                        y: -CGFloat(h) / bounds.height)
+            view.layer.render(in: ctx)
+            return true
+        }
+        guard ok else { return nil }
+        let strip = 3
+        var edgeCount = 0
+        var blackCount = 0
+        for y in 0..<h {
+            for x in 0..<w {
+                guard y < strip || y >= h - strip
+                        || x < strip || x >= w - strip else { continue }
+                edgeCount += 1
+                let i = (y * w + x) * 4
+                if max(pixels[i], max(pixels[i + 1], pixels[i + 2])) <= 8 {
+                    blackCount += 1
+                }
+            }
+        }
+        guard edgeCount > 0 else { return nil }
+        return Double(blackCount) / Double(edgeCount)
     }
 
     /// (102) 第 6 项：原生旋转遮面揭盖——与网页盖同式
