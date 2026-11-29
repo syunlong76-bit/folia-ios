@@ -1756,6 +1756,23 @@ final class StageViewController: UIViewController {
         NotificationCenter.default.addObserver(
             self, selector: #selector(stageMiniBarCommandTapped),
             name: .foliaMiniBarCommand, object: nil)
+        // (110) B：圣诞上屏自检失败 → 自动退回默认样式。
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(xmasPresentFail110(_:)),
+            name: .foliaXmasPresentFail110, object: nil)
+    }
+
+    /// (110) B：圣诞黑屏自检退回——仅当前样式为圣诞时
+    /// 生效，走既有 swapRenderer 换装通路退回注册表默认
+    /// 样式（与启动 style-guard 回退同一落点），不留黑屏。
+    @objc private func xmasPresentFail110(_ note: Notification) {
+        let reason = note.userInfo?["reason"] as? String ?? "?"
+        guard activeStyleId == "christmas" else {
+            Breadcrumbs.log("p110 xmas autofallback skip style=\(activeStyleId) reason=\(reason)")
+            return
+        }
+        Breadcrumbs.log("p110 xmas autofallback to=\(LyricStageRegistry.defaultStyleId) reason=\(reason)")
+        swapRenderer(to: LyricStageRegistry.defaultStyleId)
     }
 
     // MARK: (62) WA 接线

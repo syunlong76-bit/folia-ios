@@ -193,6 +193,36 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
     private var active = false
     private var ready = false
 
+    // MARK: (110) B 上屏自检（DS 评审一轮对账后落码，见
+    // folia-deploy/ds-review-2026-11-29-xmas-present110）
+    // (108) 日志定案：管线全程走通却零上屏证据——断点在
+    // 「产帧→上屏」之间。本组状态只做三路证据＋自动退回：
+    // ①真 presented 证据（MTLDrawable.addPresentedHandler，
+    // 非 scheduled/completed——DS 顶回原方案 scheduled 口
+    // 径：scheduled 只证排期不证上屏）；②层级自证（窗口/
+    // 祖先链 alpha·hidden/帧）；③probe 像素自检（独立命
+    // 令缓冲以 final 管线渲进小纹理回读——DS 判：probe 只
+    // 证 final 着色器输出、不证 drawable 本体像素，故只作
+    // 辅助判据、与 presented 联合判定，不单独定罪）。
+    // 退回判据（DS 重设阈值后采纳）：t0 = ready 时刻；
+    // ready 后 3s 仍 presented=0 → fail(presented-timeout)；
+    // 首 presented 后 ≥0.5s 起跑 probe，连续两轮（间隔
+    // 0.5s）max 分量 ≤12/255 且非黑占比 <0.2% → fail
+    // (probe-black)。fail 经 onPresentFail110 交宿主走
+    // swapRenderer 退回默认样式，不留黑屏。每次激活只结
+    // 算一次（presentSettled110），teardown 复位。
+    var onPresentFail110: ((String) -> Void)?
+    private var presentSettled110 = false
+    private var presentedCount110 = 0
+    private var firstPresentedAt110: CFTimeInterval = 0
+    private var readyAt110: CFTimeInterval = 0
+    private var probeNextAt110: CFTimeInterval = 0
+    private var probeBlackStreak110 = 0
+    private var probeRuns110 = 0
+    private let presentLock110 = NSLock()
+    private var guardSkipReason110 = ""
+    private var guardSkipCount110 = 0
+
     // 时钟（宿主 tick 累计；停 tick 即冻结，与样板 perfNow 口径一致地单调）
     private var time: Float = 0
     private var lastTickWall: TimeInterval? = nil
@@ -773,6 +803,14 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
         }
         ready = true
         lifeState = .ready
+        // (110) B：上屏自检武装——t0=ready 时刻，计数清零。
+        readyAt110 = CACurrentMediaTime()
+        presentSettled110 = false
+        presentedCount110 = 0
+        firstPresentedAt110 = 0
+        probeNextAt110 = 0
+        probeBlackStreak110 = 0
+        probeRuns110 = 0
         Breadcrumbs.log("p107 xmas ready gen=\(gen) cache=\(shared.lastHit ? 1 : 0) fp=\(Breadcrumbs.footprintMB97())")
     }
 
@@ -811,6 +849,14 @@ final class XmasMetalEngine103: NSObject, UIGestureRecognizerDelegate {
         snapAccDirty = false
         sampleFlightDone = true
         snapLock.unlock()
+        // (110) B：上屏自检状态复位（重进重新武装）。
+        presentSettled110 = false
+        presentedCount110 = 0
+        firstPresentedAt110 = 0
+        readyAt110 = 0
+        probeNextAt110 = 0
+        probeBlackStreak110 = 0
+        probeRuns110 = 0
         // 程序贴图保留（小、跨装配复用）；GLB 贴图随 baked 释放
         textures = Array(textures.prefix(7))
         scratch = [nil, nil, nil]
@@ -1083,6 +1129,9 @@ extension XmasMetalEngine103 {
         lastTickWall = now
         dispatchSimStep()
         dispatchSampleIfNeeded()
+        // (110) B：上屏自检驱动（presented 超时/probe 节奏；
+        // 结算前每 tick 查一次，开销仅时间比较）。
+        drivePresentCheck110(now: now)
         view.draw()
     }
 
@@ -1191,6 +1240,130 @@ extension XmasMetalEngine103 {
         }
     }
 
+    // MARK: (110) B 上屏自检实现
+
+    /// 自检驱动（tick 内调用）：presented 超时判定＋probe
+    /// 节奏推进。结算（过/退）只发生一次。
+    private func drivePresentCheck110(now: CFTimeInterval) {
+        guard !presentSettled110, readyAt110 > 0 else { return }
+        presentLock110.lock()
+        let pc = presentedCount110
+        let firstAt = firstPresentedAt110
+        presentLock110.unlock()
+        if pc == 0 {
+            // DS 阈值口径：t0=ready（非进场），3s 无 presented
+            // 才判死——转场淡入/首帧烘焙不误杀。
+            if now - readyAt110 > 3.0 {
+                settlePresentFail110(reason: "presented-timeout")
+            }
+            return
+        }
+        if probeNextAt110 == 0 { probeNextAt110 = firstAt + 0.5 }
+        guard now >= probeNextAt110, probeRuns110 < 4 else { return }
+        probeNextAt110 = now + 0.5
+        probeRuns110 += 1
+        runProbe110(run: probeRuns110)
+    }
+
+    /// probe：独立命令缓冲以 final 管线把当前 HDR/bloom
+    /// 渲进 48 宽小纹理（保持 drawable 画幅）回读统计。
+    /// 只证 final 着色器输出（DS 判别口径），与 presented
+    /// 证据联合判定：连续两轮全黑才判 fail；任一轮有光
+    /// 即结算通过。资源不齐时以 presented 单证结算通过
+    /// （presented 本身已是上屏硬证据，不因 probe 缺席
+    /// 误杀）。
+    private func runProbe110(run: Int) {
+        guard let device, let queue, let hdr = hdrRT,
+              let pipeFinal, let b0 = bloomTex[0][0],
+              let b1 = bloomTex[1][0], let b2 = bloomTex[2][0] else {
+            Breadcrumbs.log("p110 xmas probe run=\(run) skip=nores")
+            presentSettled110 = true
+            Breadcrumbs.log("p110 xmas present ok via=presented-only")
+            return
+        }
+        let ds = view.drawableSize
+        let pw = 48
+        let ph = max(Int(48.0 * ds.height / max(ds.width, 1)), 1)
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: pw, height: ph, mipmapped: false)
+        desc.usage = [.renderTarget, .shaderRead]
+        desc.storageMode = .shared
+        guard let tex = device.makeTexture(descriptor: desc),
+              let cmd = queue.makeCommandBuffer() else { return }
+        let rp = MTLRenderPassDescriptor()
+        rp.colorAttachments[0].texture = tex
+        rp.colorAttachments[0].loadAction = .clear
+        rp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        rp.colorAttachments[0].storeAction = .store
+        guard let enc = cmd.makeRenderCommandEncoder(descriptor: rp) else { return }
+        enc.setRenderPipelineState(pipeFinal)
+        enc.setFragmentTexture(hdr, index: 0)
+        enc.setFragmentTexture(b0, index: 1)
+        enc.setFragmentTexture(b1, index: 2)
+        enc.setFragmentTexture(b2, index: 3)
+        if let sampler { enc.setFragmentSamplerState(sampler, index: 0) }
+        var fu = XmasFinalU103()
+        enc.setFragmentBytes(&fu, length: MemoryLayout<XmasFinalU103>.stride, index: 0)
+        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        enc.endEncoding()
+        cmd.addCompletedHandler { [weak self] _ in
+            var bytes = [UInt8](repeating: 0, count: pw * ph * 4)
+            bytes.withUnsafeMutableBytes { raw in
+                tex.getBytes(raw.baseAddress!, bytesPerRow: pw * 4,
+                             from: MTLRegionMake2D(0, 0, pw, ph), mipmapLevel: 0)
+            }
+            var maxC: UInt8 = 0
+            var lit = 0
+            for i in stride(from: 0, to: bytes.count, by: 4) {
+                let m = max(bytes[i], max(bytes[i + 1], bytes[i + 2]))
+                if m > maxC { maxC = m }
+                if m > 12 { lit += 1 }
+            }
+            let ratio = Double(lit) / Double(pw * ph)
+            let black = maxC <= 12 && ratio < 0.002
+            Breadcrumbs.log("p110 xmas probe run=\(run) max=\(maxC) lit=\(String(format: "%.2f", ratio * 100))% verdict=\(black ? "black" : "lit")")
+            guard let self, !self.presentSettled110 else { return }
+            if black {
+                self.probeBlackStreak110 += 1
+                if self.probeBlackStreak110 >= 2 {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.settlePresentFail110(reason: "probe-black")
+                    }
+                }
+            } else {
+                self.presentSettled110 = true
+                Breadcrumbs.log("p110 xmas present ok presented=\(self.presentedCount110) probeMax=\(maxC)")
+            }
+        }
+        cmd.commit()
+    }
+
+    /// 层级自证：窗口在否＋祖先链（hidden/alpha/帧）＋
+    /// drawable 尺寸。DS 清单采纳项——遮挡/alpha 断点靠
+    /// 本行判别（presentationLayer/兄弟 z 序未采纳：宿主
+    /// 转场为既有定版路径、(108) 两次进场均经同一路径，
+    /// 报告中注明此判别缺口）。
+    private func logLayerProof110() {
+        var chain: [String] = []
+        var v: UIView? = view
+        var depth = 0
+        while let cur = v, depth < 6 {
+            chain.append("\(type(of: cur)):h=\(cur.isHidden ? 1 : 0),a=\(String(format: "%.2f", cur.alpha)),f=\(Int(cur.frame.width))x\(Int(cur.frame.height))")
+            v = cur.superview
+            depth += 1
+        }
+        Breadcrumbs.log("p110 xmas layer window=\(view.window != nil ? 1 : 0) dsize=\(Int(view.drawableSize.width))x\(Int(view.drawableSize.height)) chain=\(chain.joined(separator: " < "))")
+    }
+
+    /// 退回结算：落痕＋层级自证＋回调宿主换回默认样式。
+    private func settlePresentFail110(reason: String) {
+        guard !presentSettled110 else { return }
+        presentSettled110 = true
+        Breadcrumbs.log("p110 xmas present FAIL reason=\(reason) presented=\(presentedCount110) fp=\(Breadcrumbs.footprintMB97())")
+        logLayerProof110()
+        onPresentFail110?(reason)
+    }
+
     // RT 管理（尺寸变化：本帧重建——旧 RT 拉伸一帧的等价近似为
     // 直接换新；drawable 尺寸变化只发生在旋转/布局帧，宿主另有
     // (102) 旋转快照盖兜底，见交付报告偏差注）
@@ -1200,15 +1373,24 @@ extension XmasMetalEngine103 {
         guard ds.width > 0, ds.height > 0 else { return false }
         if ds == rtSize && hdrRT != nil { return true }
         rtSize = ds
-        let w = Int(ds.width), h = Int(ds.height)
-        func rt(_ w: Int, _ h: Int, _ fmt: MTLPixelFormat, _ usage: MTLTextureUsage) -> MTLTexture? {
+        // (110) B 内存：(108) 日志驻留 425–453MB 越 450 硬
+        // 线。两刀（DS 评审采纳项）：①HDR RT 长边封顶
+        // 2200px（2556→2200，面积 −26%，省约 13MB；终程升
+        // 采样回 drawable 全尺寸，bloom 本低频、3D 边缘轻
+        // 微变软，DS 判可接受）；②深度改 memoryless（tile
+        // 内存、不占系统内存，省约 12MB 且零画质代价——
+        // DS 列为最大刀）。bloom 链随 RT 尺寸同缩。
+        let capScale = min(1.0, 2200.0 / max(ds.width, ds.height))
+        let w = max(Int(ds.width * capScale), 1), h = max(Int(ds.height * capScale), 1)
+        func rt(_ w: Int, _ h: Int, _ fmt: MTLPixelFormat, _ usage: MTLTextureUsage,
+                _ storage: MTLStorageMode = .private) -> MTLTexture? {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: fmt, width: max(w, 1), height: max(h, 1), mipmapped: false)
             d.usage = usage
-            d.storageMode = .private
+            d.storageMode = storage
             return device.makeTexture(descriptor: d)
         }
         hdrRT = rt(w, h, .rgba16Float, [.renderTarget, .shaderRead])
-        depthRT = rt(w, h, .depth32Float, [.renderTarget])
+        depthRT = rt(w, h, .depth32Float, [.renderTarget], .memoryless)
         var bytes = w * h * 8 + w * h * 4
         for lvl in 0..<3 {
             let div = [2, 4, 8][lvl]
@@ -1219,12 +1401,31 @@ extension XmasMetalEngine103 {
         }
         rtBytes = bytes
         Breadcrumbs.log("p107 xmas rt \(w)x\(h) bytes=\(bytes) MB=\(String(format: "%.1f", Double(bytes) / 1_000_000))")
+        // (110) B：RT 封顶＋深度 memoryless 自证（drawable
+        // 原尺寸 vs RT 尺寸；fp 为建链后驻留）。
+        Breadcrumbs.log("p110 xmas rt drawable=\(Int(ds.width))x\(Int(ds.height)) rt=\(w)x\(h) depth=memoryless fp=\(Breadcrumbs.footprintMB97())")
         return hdrRT != nil && depthRT != nil
     }
 
     func render() {
+        // (110) B：守卫失败不再静默——原因码落痕（同因连续
+        // 跳过只在切换/每 120 次落一条，防刷屏）。(108) 的
+        // 「管线全走通」结论无法排除守卫在某些帧静默跳过，
+        // 本行补上这一环证据。
         guard active, ready, let queue, let baked,
-              let pipeEntOpaque, let pipeEntBlend, let pipeFinal else { return }
+              let pipeEntOpaque, let pipeEntBlend, let pipeFinal else {
+            let reason = !active ? "inactive"
+                : !ready ? "notready"
+                : queue == nil ? "noqueue"
+                : baked == nil ? "nobaked" : "nopipes"
+            if reason != guardSkipReason110 || guardSkipCount110 % 120 == 0 {
+                Breadcrumbs.log("p110 xmas guard skip reason=\(reason) n=\(guardSkipCount110)")
+            }
+            if reason != guardSkipReason110 { guardSkipReason110 = reason; guardSkipCount110 = 0 }
+            guardSkipCount110 += 1
+            return
+        }
+        guardSkipReason110 = ""
         let encT0 = CACurrentMediaTime()
         if inflight.wait(timeout: .now()) == .timedOut { return }   // in-flight 闸：忙时跳过
         guard ensureRTs(), let hdr = hdrRT, let depth = depthRT else {
@@ -1237,9 +1438,33 @@ extension XmasMetalEngine103 {
         let drwT0 = CACurrentMediaTime()
         guard let drawable = view.currentDrawable else {
             inflight.signal()
+            Breadcrumbs.log("p110 xmas guard skip reason=nodrawable")
             return
         }
         perfDrwMax = max(perfDrwMax, (CACurrentMediaTime() - drwT0) * 1000)
+        // (110) B：真 presented 证据——present 前登记
+        // addPresentedHandler（回调在呈现后触发、带
+        // presentedTime）；首个 presented 落痕＋层级自证。
+        if !presentSettled110 {
+            drawable.addPresentedHandler { [weak self] d in
+                guard let self else { return }
+                self.presentLock110.lock()
+                self.presentedCount110 += 1
+                let n = self.presentedCount110
+                if self.firstPresentedAt110 == 0 {
+                    self.firstPresentedAt110 = CACurrentMediaTime()
+                }
+                let firstAt = self.firstPresentedAt110
+                self.presentLock110.unlock()
+                if n == 1 {
+                    let dtms = Int((CACurrentMediaTime() - self.readyAt110) * 1000)
+                    Breadcrumbs.log("p110 xmas presented n=1 dtms=\(dtms) id=\(d.drawableID) ptime=\(String(format: "%.3f", d.presentedTime)) firstAt=\(Int(firstAt * 1000))")
+                    DispatchQueue.main.async { [weak self] in
+                        self?.logLayerProof110()
+                    }
+                }
+            }
+        }
         // (107) 实例 scratch 环轮转（与 in-flight=3 对齐）：本帧
         // 的 sprite/disc 实例数据只写本环槽，杜绝逐帧 makeBuffer。
         scratchIdx = (scratchIdx + 1) % 3

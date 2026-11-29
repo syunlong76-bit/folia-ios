@@ -15,6 +15,13 @@ import QuartzCore
 //    被引用，文件保留备查（任务书口径：可停用、不删）。
 // 时钟纪律不变：只消费宿主 frameTick，不自建 CADisplayLink。
 
+extension Notification.Name {
+    /// (110) B：圣诞上屏自检失败（引擎判定黑屏/无 presented，
+    /// 宿主舞台据此换回默认样式，不留黑屏）。
+    static let foliaXmasPresentFail110 =
+        Notification.Name("folia.xmas.presentFail110")
+}
+
 final class ChristmasTreeStageRenderer: LyricStageRenderer {
 
     let view: UIView
@@ -28,6 +35,12 @@ final class ChristmasTreeStageRenderer: LyricStageRenderer {
 
     init() {
         view = engine.view
+        // (110) B：引擎上屏自检失败 → 转通知交舞台宿主退回。
+        engine.onPresentFail110 = { reason in
+            NotificationCenter.default.post(
+                name: .foliaXmasPresentFail110, object: nil,
+                userInfo: ["reason": reason])
+        }
     }
 
     func mount(context: LyricStageContext) {
