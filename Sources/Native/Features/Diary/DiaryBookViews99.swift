@@ -3609,17 +3609,29 @@ enum DiaryPrintBaseProbe116 {
         }
         let zoneH = CGFloat(max(1, lineCount)) * 32 + 32
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-          Task { @MainActor in
+            Task { await scan(entry: entry, spec: spec,
+                              bodyW: bodyW, zoneH: zoneH) }
+        }
+    }
+
+    /// 渲染＋像素扫描（ImageRenderer 为 MainActor 隔离，
+    /// 故整段挂 @MainActor；渲染两遍内联不用嵌套函数——
+    /// 嵌套函数不继承隔离、CI 实证报错）。
+    @MainActor
+    private static func scan(entry: DiaryEntry99,
+                             spec: DiaryFontSpec110,
+                             bodyW: CGFloat, zoneH: CGFloat) {
             let scale: CGFloat = 2
-            func render(_ withText: Bool) -> CGImage? {
-                let r = ImageRenderer(content: DiaryPrintBaseZone116(
-                    text: entry.text, spec: spec, width: bodyW,
-                    height: zoneH, withText: withText))
-                r.scale = scale
-                return r.uiImage?.cgImage
-            }
-            guard let linesImg = render(false),
-                  let textImg = render(true),
+            let linesRenderer = ImageRenderer(content: DiaryPrintBaseZone116(
+                text: entry.text, spec: spec, width: bodyW,
+                height: zoneH, withText: false))
+            linesRenderer.scale = scale
+            let textRenderer = ImageRenderer(content: DiaryPrintBaseZone116(
+                text: entry.text, spec: spec, width: bodyW,
+                height: zoneH, withText: true))
+            textRenderer.scale = scale
+            guard let linesImg = linesRenderer.uiImage?.cgImage,
+                  let textImg = textRenderer.uiImage?.cgImage,
                   let lraw = linesImg.dataProvider?.data,
                   let lp = CFDataGetBytePtr(lraw),
                   let traw = textImg.dataProvider?.data,
@@ -3695,8 +3707,6 @@ enum DiaryPrintBaseProbe116 {
                 + " d=\(deltas.map(String.init).joined(separator: ","))"
                 + " desc=\(String(format: "%.1f", -ui.descender))"
                 + " asc=\(String(format: "%.1f", ui.ascender))")
-          }
-        }
     }
 }
 
