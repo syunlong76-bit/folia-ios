@@ -1231,10 +1231,33 @@ final class EntryIntroViewController: UIViewController {
     /// entry poster handoff backing=kept 与 entry fadein
     /// done dur=1.0。被退场打断（finished=false 或
     /// isDismissing）不落 done，收尾归 teardown。
+    /// (109) 入场帧框自证（Miller 11:28 切换器截图左缘黑
+    /// 带点名后的审计处置）：淡入起跑点（landed＋首帧就绪
+    /// 双凭据齐备）落一行三框对账——view/poster/player 帧
+    /// 与 window bounds、playerLayer.videoRect 逐值。判读：
+    /// videoRect.x>0 ＝播放器层自身几何问题；三框与
+    /// window 不等＝呈现帧问题；全等且 videoRect 满幅＝
+    /// 本体无缝、黑带为切换器快照伪影。代码层审计未找到
+    /// 内缩来源（两层恒 = view.bounds、每轮布局重钉、
+    /// aspectFill、无安全区内缩），本落痕只取证、不改
+    /// 任何帧框行为，不许据此宣称已修。
+    private func logEntryFrameProbe109() {
+        let win = view.window?.bounds ?? .zero
+        func fmt(_ r: CGRect) -> String {
+            "\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))x\(Int(r.height))"
+        }
+        Breadcrumbs.log("p109 entry frame view=\(fmt(view.bounds))"
+            + " poster=\(fmt(posterView.frame))"
+            + " player=\(fmt(playerView.frame))"
+            + " videoRect=\(fmt(playerView.playerLayer.videoRect))"
+            + " window=\(Int(win.width))x\(Int(win.height))")
+    }
+
     private func beginOpeningFadeIfReady() {
         guard let gate = fadeGateSource, videoReady,
               !openingFadeBegan, !isDismissing else { return }
         openingFadeBegan = true
+        logEntryFrameProbe109()
         // (65) 工作流 D 对账两点：veil 撤除与淡入起跑在同
         // 一同步段，时刻同记。
         seqVeilDownMs = Self.seqNowMs()
