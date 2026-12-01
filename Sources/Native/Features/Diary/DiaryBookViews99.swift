@@ -1791,6 +1791,55 @@ struct DiaryEntryPage104: View {
                             }
                         }
                     },
+                    // (117) 手势跟手重做②：合并提交——捏
+                    // 合的 scale＋rotation、拖动的落位＋
+                    // 回锚各并作一次 mutate110（＝一次
+                    // save＋一次 uplink gate），终态逐值
+                    // 与旧两回调连发不变。
+                    onTransform117: { kind, id, scale, rotation in
+                        mutate110 { e in
+                            if kind == "sticker",
+                               let i = e.placements.firstIndex(
+                                   where: { $0.name == id }) {
+                                if let scale {
+                                    e.placements[i].scale = min(3, max(0.35, scale))
+                                }
+                                if let rotation {
+                                    e.placements[i].rotation = rotation
+                                }
+                            } else if kind == "photo",
+                                      let i = e.photos.firstIndex(
+                                          where: { $0.id == id }) {
+                                if let scale {
+                                    e.photos[i].scale = min(3, max(0.35, scale))
+                                }
+                                if let rotation {
+                                    e.photos[i].rotation = rotation
+                                }
+                            }
+                        }
+                    },
+                    onMoveReanchor117: { kind, id, fx, fy, anchor, dx, dy in
+                        mutate110 { e in
+                            if kind == "sticker",
+                               let i = e.placements.firstIndex(
+                                   where: { $0.name == id }) {
+                                e.placements[i].fx = fx
+                                e.placements[i].fy = fy
+                                e.placements[i].anchor114 = anchor
+                                e.placements[i].adx114 = dx
+                                e.placements[i].ady114 = dy
+                            } else if kind == "photo",
+                                      let i = e.photos.firstIndex(
+                                          where: { $0.id == id }) {
+                                e.photos[i].fx = fx
+                                e.photos[i].fy = fy
+                                e.photos[i].anchor114 = anchor
+                                e.photos[i].adx114 = dx
+                                e.photos[i].ady114 = dy
+                            }
+                        }
+                    },
                     touchTrace114: editing,
                     surface113: "page")
             }
@@ -4739,6 +4788,18 @@ struct DiaryPlacementCanvas99: View {
     /// anchor, dx, dy）——宿主据此写 anchor114/adx114/
     /// ady114 落盘；未接线的面（打印/卡面）不回锚。
     var onReanchor114: ((String, String, String, Double, Double) -> Void)? = nil
+    /// (117) 手势跟手重做②：合并提交回调（可选，宿主
+    /// 接线时优先）——捏合结束 scale＋rotation 一次提
+    /// 交、拖动结束落位＋回锚一次提交，各只走一遍宿主
+    /// 落盘（旧制两回调连发＝2×save＋2×uplink gate，
+    /// log-117 判读 §2 的 commit 保存风暴）。参数：
+    /// onTransform117＝(kind, id, scale?, rotation?)，
+    /// 分量为 nil 表示该分量未变、不提交；onMoveRe-
+    /// anchor117＝(kind, id, fx, fy, anchor, dx, dy)。
+    /// 未接线的面走旧分开回调，行为逐值不变。
+    var onTransform117: ((String, String, Double?, Double?) -> Void)? = nil
+    var onMoveReanchor117: ((String, String, Double, Double,
+                             String, Double, Double) -> Void)? = nil
     /// (114) 第 2 条：edit/page 编辑面全局落点落痕开关
     /// （宿主 editable 时传 true）：任何落在画布上的触
     /// 摸先记一行 p114 diary touch（落点＋命中物），与
@@ -4746,36 +4807,18 @@ struct DiaryPlacementCanvas99: View {
     /// 何收不到手势（落空/命中未触发/触发未提交）。
     var touchTrace114: Bool = false
     @State private var touchTraceLatch114 = false
-    @State private var dragStart101: (name: String, fx: Double, fy: Double)?
-    @State private var photoDragStart109: (id: String, fx: Double, fy: Double)?
-    @State private var scaleStart110: (key: String, scale: Double)?
-    /// (112) 双指旋转起手捕获（起始绝对角）。
-    @State private var rotateStart112: (key: String, rotation: Double)?
+    // (117) 手势跟手重做①：旧 dragStart101/photoDrag-
+    // Start109/scaleStart110/rotateStart112 起手捕获已随
+    // live 状态下沉到叶子视图（DiaryStickerItem117/
+    // DiaryPhotoItem117）自持，画布不再持有手势期状态。
     /// (113) §四面名（渲染帧对账用）：edit/page/print/card，
     /// 由调用点传入；默认 unknown。
     var surface113: String = "unknown"
-    /// (113) §4.3/§4.4 手势活变换：捏合/旋转手势期只改
-    /// 本地 transform（factor/angle），不写宿主数据——松
-    /// 手才提交一次 scale/rotation。frames 记手势期帧数
-    /// （落痕自证手势期宿主写＝0）。
-    private struct LivePinch113 {
-        var factor: CGFloat = 1
-        var angle: Double = 0
-        var frames: Int = 0
-    }
-    @State private var livePinch113: [String: LivePinch113] = [:]
-    /// (113) 旋转把手拖动起手捕获。
-    @State private var rotateHandleStart113: (key: String, rotation: Double)?
-    /// (116) A③：拖动活值——本体拖动/缩放把手/旋转把手
-    /// 在手势期只写这三张本地表（渲染读活值），松手才经
-    /// onMove/onScale/onRotate 向宿主提交一次。(114) 旧
-    /// 制 onChanged 每事件 mutate110＋全店落盘（25 秒
-    /// 423 次 save＋每次 updateEntry 附带访客上行检查），
-    /// 步进感与卡顿同源（log-114 判读 §2③已证实）。键与
-    /// 捏合活变换同式："s:<name>" / "p:<id>"。
-    @State private var liveDrag116: [String: CGPoint] = [:]
-    @State private var liveScale116: [String: Double] = [:]
-    @State private var liveRot116: [String: Double] = [:]
+    // (117) 手势跟手重做①：旧 LivePinch113/livePinch113/
+    // liveDrag116/liveScale116/liveRot116 页级 live 表已
+    // 删除——live 状态下沉叶子视图自持（DiaryLivePinch117
+    // 等），手势逐帧写入不再失效画布整页（log-117 判读
+    // §2：页级 @State 字典每帧写＝整页 body 重算）。
 
     /// (110) G #9＋终口径复核①：场坐标契约——fx/fy 的
     /// 分母恒为样板基准场 354×576（STICKER_FIELD_W/H），
@@ -4850,12 +4893,23 @@ struct DiaryPlacementCanvas99: View {
     func resolvedPoint114(fx: Double, fy: Double,
                           anchor: String?, adx: Double?,
                           ady: Double?) -> CGPoint {
+        Self.resolvedPoint114(fx: fx, fy: fy, anchor: anchor,
+                              adx: adx, ady: ady,
+                              frames: anchorFrames114)
+    }
+
+    /// (117) 叶子视图共用：锚点解析静态版（实例版转调
+    /// 于此，口径单源不变）。
+    static func resolvedPoint114(fx: Double, fy: Double,
+                                 anchor: String?, adx: Double?,
+                                 ady: Double?,
+                                 frames: [String: CGRect]) -> CGPoint {
         if let anchor, let dx = adx, let dy = ady,
-           let f = anchorFrames114[anchor] {
+           let f = frames[anchor] {
             return CGPoint(x: f.minX + CGFloat(dx),
                            y: f.minY + CGFloat(dy))
         }
-        return Self.point(fx: fx, fy: fy)
+        return point(fx: fx, fy: fy)
     }
 
     /// (114) 第 1 条：落点就近吸附——点落在歌卡帧（含
@@ -4977,226 +5031,57 @@ struct DiaryPlacementCanvas99: View {
             ZStack {
                 ForEach(placements) { placement in
                     if let sticker = DiarySticker99.named(placement.name) {
-                        // (110) G #11：贴纸尺寸改样板绝对值
-                        // 84×scale，不随面宽缩放（旧 54×面宽
-                        // /354 与样板基准不等比、打印面缩水）。
-                        // (116) A③：手势期渲染读活值（把手缩
-                        // 放/旋转的未提交值），落盘值仍为底。
-                        let effScaleS116 = liveScale116["s:" + placement.name]
-                            ?? placement.scale
-                        let effRotS116 = liveRot116["s:" + placement.name]
-                            ?? placement.rotation
-                        let side110 = CGFloat(84 * effScaleS116)
-                        Group {
-                            if sticker.isAnimatedDog102 && animatedDog {
-                                DiaryAPNGStickerView102(name: "dog-11")
-                            } else if let image = sticker.image {
-                                Image(uiImage: image)
-                                    .resizable().scaledToFit()
-                            } else {
-                                Color.clear
-                            }
-                        }
-                        .frame(width: side110, height: side110)
-                        // (113) §4.3 热区保底：命中帧不随
-                        // scale 缩小——外层帧下限 44pt（iOS
-                        // 最小舒适热区），视觉内容仍居中按
-                        // side110 成形，落点/尺寸逐值不变。
-                        .frame(width: max(side110, 44),
-                               height: max(side110, 44))
-                            .rotationEffect(.radians(effRotS116))
-                            .overlay {
-                                if editable && selectedName == placement.name {
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .strokeBorder(DiaryPaper99.accent.opacity(0.7),
-                                                      style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                                        .rotationEffect(.radians(effRotS116))
-                                }
-                            }
-                            .overlay(alignment: .topLeading) {
-                                if editable && selectedName == placement.name {
-                                    handle110(system: "xmark", accent: true) {
-                                        onDelete?(placement.name)
-                                    }
-                                    .offset(x: -22, y: -22)
-                                }
-                            }
-                            .overlay(alignment: .top) {
-                                if editable && selectedName == placement.name {
-                                    // (113) §4.3：旋转把手改可
-                                    // 拖（拖动连续转角、轻点仍
-                                    // 步进 +15° 微调），免先进
-                                    // 点选流程的直操口径与本体
-                                    // 双指旋转同路。
-                                    rotateHandle113(
-                                        key: "s:" + placement.name,
-                                        current: placement.rotation,
-                                        live: { liveRot116["s:" + placement.name] = $0 },
-                                        commit: {
-                                            liveRot116["s:" + placement.name] = nil
-                                            onRotate?(placement.name, $0)
-                                        })
-                                    .offset(y: -22)
-                                }
-                            }
-                            .overlay(alignment: .bottomTrailing) {
-                                if editable && selectedName == placement.name {
-                                    scaleHandle110(
-                                        key: "s:" + placement.name,
-                                        current: placement.scale,
-                                        live: { liveScale116["s:" + placement.name] = $0 },
-                                        commit: {
-                                            liveScale116["s:" + placement.name] = nil
-                                            onScale?(placement.name, $0)
-                                        })
-                                    .offset(x: 22, y: 22)
-                                }
-                            }
-                            // (114) 第 1 条：渲染点改锚点
-                            // 解析（未迁移回落场坐标）。
-                            // (116) A③：拖动中改读活值场点直
-                            // 接落位（绕锚点解析——拖动数学本
-                            // 在场坐标内，锚解析会把活值吞掉
-                            // 回到旧偏移，(114) 锚定物拖动实
-                            // 际呈「不动→松手跳」；松手提交＋
-                            // 回锚后解析点与活值点恒等、无跳）。
-                            .position(liveDrag116["s:" + placement.name]
-                                .map { Self.point(fx: Double($0.x),
-                                                  fy: Double($0.y)) }
-                                ?? resolvedPoint114(
-                                    fx: placement.fx, fy: placement.fy,
-                                    anchor: placement.anchor114,
-                                    adx: placement.adx114,
-                                    ady: placement.ady114))
-                            // (113) §4.3/§4.4 活变换：捏合/
-                            // 旋转手势期只叠 transform、不写
-                            // 数据（松手提交，见 pinch 活手势）。
-                            .scaleEffect(livePinch113["s:" + placement.name]?.factor ?? 1)
-                            .rotationEffect(.radians(
-                                livePinch113["s:" + placement.name]?.angle ?? 0))
-                            .onTapGesture {
-                                if editable { onSelect?(placement.name) }
-                            }
-                            .gesture(editable ? dragGesture(for: placement,
-                                                            in: geo.size) : nil)
-                            // (116) A③：捏合＋旋转合一手势
-                            // （高优先）——(113) 两条独立
-                            // simultaneousGesture 在真机上
-                            // onChanged 一帧不达（log-114 判
-                            // 读 §2③：5 行 zoom 落痕 frames
-                            // 恒 0、只有 onEnded 提交），双
-                            // 识别器互相取消＋画布层观察拖
-                            // 动竞争为头号嫌疑；合一后同一
-                            // 识别链同帧给 factor 与 angle，
-                            // 活变换通路接通，松手各提交一次。
-                            .highPriorityGesture(editable ? pinchRotateLive116(
-                                key: "s:" + placement.name,
-                                kind: "sticker", id: placement.name,
-                                selected: selectedName == placement.name,
-                                currentScale: placement.scale,
-                                currentRotation: placement.rotation,
-                                commitScale: { onScale?(placement.name, $0) },
-                                commitRotation: { onRotate?(placement.name, $0) }
-                                ) : nil)
-                            // (109) 读态贴纸不吃点按（点按透
-                            // 传页身/卡面，与照片 badgeOnly 的
-                            // 本体透传同口径）；编辑态照旧。
-                            .allowsHitTesting(editable)
+                        // (117) 手势跟手重做①：单枚贴纸抽为
+                        // 叶子视图自持 live 状态——手势逐帧
+                        // 写入只失效本叶，画布整页不再逐帧
+                        // 重算（旧制四张 live 字典挂画布
+                        // @State，log-117 判读 §2 的 PPT 感
+                        // 结构性根因）。
+                        DiaryStickerItem117(
+                            placement: placement,
+                            sticker: sticker,
+                            editable: editable,
+                            selected: selectedName == placement.name,
+                            animatedDog: animatedDog,
+                            anchorFrames114: anchorFrames114,
+                            contentOffset: contentOffset,
+                            canvasSize: geo.size,
+                            onMove: onMove,
+                            onSelect: onSelect,
+                            onScale: onScale,
+                            onRotate: onRotate,
+                            onDelete: onDelete,
+                            onReanchor114: onReanchor114,
+                            onTransform117: onTransform117,
+                            onMoveReanchor117: onMoveReanchor117)
                     }
                 }
                 // (109) 照片贴图：样板 z 序在贴纸之上（22 >
                 // 20），故在本场后绘。(110) G #11：宽改样
                 // 板绝对值 168×scale，不随面宽缩放。
                 ForEach(photos) { photo in
-                    // (116) A③：手势期读活值（同贴纸口径）。
-                    let effScaleP116 = liveScale116["p:" + photo.id]
-                        ?? photo.scale
-                    let effRotP116 = liveRot116["p:" + photo.id]
-                        ?? photo.rotation
-                    let width110 = CGFloat(168 * effScaleP116)
-                    DiaryPolaroid109(
-                        photo: photo, width: width110,
+                    // (117) 手势跟手重做①：照片同贴纸抽为
+                    // 叶子视图自持 live 状态（同上）。
+                    DiaryPhotoItem117(
+                        photo: photo,
                         editable: photoHitMode == .editable,
-                        selected: selectedPhotoId == photo.id,
                         badgeOnlyHit: photoHitMode == .badgeOnly,
-                        staticRender: photoStatic,
+                        hitEnabled: photoHitMode != .none,
+                        selected: selectedPhotoId == photo.id,
+                        photoStatic: photoStatic,
                         fontName: fontName,
-                        onCaptionChange: { onPhotoCaption?(photo.id, $0) })
-                        .rotationEffect(.radians(effRotP116))
-                        .overlay(alignment: .topLeading) {
-                            if photoHitMode == .editable && selectedPhotoId == photo.id {
-                                handle110(system: "xmark", accent: true) {
-                                    onPhotoDelete?(photo.id)
-                                }
-                                .offset(x: -22, y: -22)
-                            }
-                        }
-                        .overlay(alignment: .top) {
-                            if photoHitMode == .editable && selectedPhotoId == photo.id {
-                                // (113) §4.3：旋转把手改可拖
-                                // （同贴纸口径）。
-                                rotateHandle113(
-                                    key: "p:" + photo.id,
-                                    current: photo.rotation,
-                                    live: { liveRot116["p:" + photo.id] = $0 },
-                                    commit: {
-                                        liveRot116["p:" + photo.id] = nil
-                                        onPhotoRotate?(photo.id, $0)
-                                    })
-                                .offset(y: -22)
-                            }
-                        }
-                        .overlay(alignment: .bottomTrailing) {
-                            if photoHitMode == .editable && selectedPhotoId == photo.id {
-                                scaleHandle110(
-                                    key: "p:" + photo.id,
-                                    current: photo.scale,
-                                    live: { liveScale116["p:" + photo.id] = $0 },
-                                    commit: {
-                                        liveScale116["p:" + photo.id] = nil
-                                        onPhotoScale?(photo.id, $0)
-                                    })
-                                .offset(x: 22, y: 22)
-                            }
-                        }
-                        // (114) 第 1 条：渲染点改锚点解析。
-                        // (116) A③：拖动中读活值场点（同贴纸）。
-                        .position(liveDrag116["p:" + photo.id]
-                            .map { Self.point(fx: Double($0.x),
-                                              fy: Double($0.y)) }
-                            ?? resolvedPoint114(
-                                fx: photo.fx, fy: photo.fy,
-                                anchor: photo.anchor114,
-                                adx: photo.adx114, ady: photo.ady114))
-                        // (113) §4.4 活变换：照片捏合期只叠
-                        // transform（已解码图随 transform 缩
-                        // 放、不重渲染/不重解码），松手才提
-                        // 交 scale——治捏合闪屏（旧制每帧写
-                        // scale 触发整页重渲染＋posterImage
-                        // 同步磁盘解码）。
-                        .scaleEffect(livePinch113["p:" + photo.id]?.factor ?? 1)
-                        .rotationEffect(.radians(
-                            livePinch113["p:" + photo.id]?.angle ?? 0))
-                        .onTapGesture {
-                            if photoHitMode == .editable {
-                                onPhotoSelect?(photo.id)
-                            }
-                        }
-                        .gesture(photoHitMode == .editable
-                            ? photoDragGesture109(for: photo, in: geo.size)
-                            : nil)
-                        // (116) A③：捏合＋旋转合一（同贴纸）。
-                        .highPriorityGesture(photoHitMode == .editable
-                            ? pinchRotateLive116(
-                                key: "p:" + photo.id,
-                                kind: "photo", id: photo.id,
-                                selected: selectedPhotoId == photo.id,
-                                currentScale: photo.scale,
-                                currentRotation: photo.rotation,
-                                commitScale: { onPhotoScale?(photo.id, $0) },
-                                commitRotation: { onPhotoRotate?(photo.id, $0) })
-                            : nil)
-                        .allowsHitTesting(photoHitMode != .none)
+                        anchorFrames114: anchorFrames114,
+                        contentOffset: contentOffset,
+                        canvasSize: geo.size,
+                        onMove: onPhotoMove,
+                        onSelect: onPhotoSelect,
+                        onCaption: onPhotoCaption,
+                        onScale: onPhotoScale,
+                        onRotate: onPhotoRotate,
+                        onDelete: onPhotoDelete,
+                        onReanchor114: onReanchor114,
+                        onTransform117: onTransform117,
+                        onMoveReanchor117: onMoveReanchor117)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -5226,14 +5111,26 @@ struct DiaryPlacementCanvas99: View {
         }
     }
 
-    /// (110) G #13：选中物手柄（✕ accent 实心/↻ 深灰，
-    /// 32pt 圆、白字 12pt）——样板 StickerLayer 同构。
-    /// (112) 热区放大（Miller (111) 验收第 5 条⑤：手势
-    /// 不灵敏）：视觉 32 不变、命中区经 padding 扩到
-    /// 44pt（iOS 最小舒适热区），调用点偏移已按 +6 补偿、
-    /// 视觉落点逐值不变。
-    private func handle110(system: String, accent: Bool,
-                           action: @escaping () -> Void) -> some View {
+}
+
+/// (117) 手势跟手重做①：捏合/旋转活变换（单元素自持
+/// 版，代旧画布 LivePinch113＋页级字典）：factor/angle
+/// 手势期只叠 transform，frames 记帧数（落痕自证）。
+private struct DiaryLivePinch117 {
+    var factor: CGFloat = 1
+    var angle: Double = 0
+    var frames: Int = 0
+}
+
+/// (117) 选中物手柄（✕）：旧画布 handle110 抽为独立视
+/// 图，视觉逐值不变（32pt 圆、白字 12pt、padding 扩
+/// 44 热区）。
+private struct DiaryHandleButton117: View {
+    let system: String
+    let accent: Bool
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             Image(systemName: system)
                 .font(.system(size: 12, weight: .bold))
@@ -5248,20 +5145,20 @@ struct DiaryPlacementCanvas99: View {
         }
         .buttonStyle(.plain)
     }
+}
 
-    /// ⤢ 缩放手柄：起拖捕获该物起始 scale，拖动输出绝
-    /// 对 scale（起始＋位移换算，每 120pt ≈ +1.0），宿
-    /// 主钳 [0.35, 3] 后落盘。
-    /// (112) 同手势节：热区经 padding 扩到 44pt（视觉 26
-    /// 不变、调用点偏移已按 +9 补偿）；minimumDistance
-    /// 2→0（按下即响应、无起步死区）。
-    /// (116) A③：把手改 live/commit 双通道——拖动期
-    /// live 只写画布活值表（渲染跟手），松手 commit 才
-    /// 向宿主落盘一次（旧制每事件 apply→落盘，同 §2③
-    /// 写放大病灶）。
-    private func scaleHandle110(key: String, current: Double,
-                                live: @escaping (Double) -> Void,
-                                commit: @escaping (Double) -> Void) -> some View {
+/// (117) ⤢ 缩放手柄：旧画布 scaleHandle110 抽为独立视
+/// 图、自持起手捕获，逻辑逐值不变——起拖捕获起始
+/// scale，拖动输出绝对 scale（起始＋位移换算，每
+/// 120pt ≈ +1.0）；热区 padding 扩 44pt（视觉 26 不
+/// 变）；live/commit 双通道（(116) A③口径不变）。
+private struct DiaryScaleHandle117: View {
+    let current: Double
+    let live: (Double) -> Void
+    let commit: (Double) -> Void
+    @State private var start: Double?
+
+    var body: some View {
         Image(systemName: "arrow.up.left.and.arrow.down.right")
             .font(.system(size: 11, weight: .bold))
             .foregroundStyle(.white)
@@ -5273,98 +5170,36 @@ struct DiaryPlacementCanvas99: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
-                        if scaleStart110?.key != key {
-                            scaleStart110 = (key, current)
-                        }
-                        guard let start = scaleStart110 else { return }
+                        if start == nil { start = current }
+                        guard let start else { return }
                         let delta = Double(v.translation.width
                             + v.translation.height) / 120
-                        live(start.scale + delta)
+                        live(start + delta)
                     }
                     .onEnded { v in
-                        if let start = scaleStart110, start.key == key {
+                        if let start {
                             let delta = Double(v.translation.width
                                 + v.translation.height) / 120
-                            commit(start.scale + delta)
+                            commit(start + delta)
                         }
-                        scaleStart110 = nil
+                        start = nil
                     }
             )
     }
+}
 
-    /// (116) A③：双指捏合＋旋转合一手势（活变换版，取
-    /// 代 (113) 两条独立 simultaneousGesture）。(114)
-    /// 真机落痕：5 行 p113 diary photo zoom 全部
-    /// frames=0、applies=0、commit=1——onEnded 带着正
-    /// 确终值提交、onChanged 一帧未达，视觉即「捏时不
-    /// 动、松手跳一下」（log-114 判读 §2③已证实）。机
-    /// 制嫌疑（代码层）：Magnification 与 Rotation 两
-    /// 条独立 simultaneous 识别器互相取消，且画布层还
-    /// 挂着 minimumDistance=0 的观察拖动，识别链竞争
-    /// 下双指更新被吞、只剩终值。合一为单个
-    /// SimultaneousGesture(Magnification, Rotation) 并
-    /// 以 highPriorityGesture 挂载：同一识别链同帧给出
-    /// factor 与 angle，手势期只写 livePinch113（视图
-    /// transform 跟手、不写宿主数据——(113) §4.4 口径
-    /// 不变），松手 scale/rotation 各提交一次。起手落
-    /// p113 diary gesture via=body-pinch（selected 态自
-    /// 证免点选）；照片另落 p113 diary photo zoom——修
-    /// 后 frames 应 >0，此行即验收判据。
-    private func pinchRotateLive116(key: String, kind: String,
-                                    id: String, selected: Bool,
-                                    currentScale: Double,
-                                    currentRotation: Double,
-                                    commitScale: @escaping (Double) -> Void,
-                                    commitRotation: @escaping (Double) -> Void)
-        -> some Gesture {
-        SimultaneousGesture(MagnificationGesture(), RotationGesture())
-            .onChanged { value in
-                if scaleStart110?.key != key {
-                    scaleStart110 = (key, currentScale)
-                    rotateStart112 = (key, currentRotation)
-                    Breadcrumbs.log("p113 diary gesture via=body-pinch"
-                        + " kind=\(kind) id=\(id)"
-                        + " selected=\(selected ? 1 : 0)")
-                }
-                var live = livePinch113[key] ?? LivePinch113()
-                if let factor = value.first { live.factor = factor }
-                if let angle = value.second { live.angle = angle.radians }
-                live.frames += 1
-                livePinch113[key] = live
-            }
-            .onEnded { value in
-                let startScale = scaleStart110?.key == key
-                    ? scaleStart110!.scale : currentScale
-                let startRot = rotateStart112?.key == key
-                    ? rotateStart112!.rotation : currentRotation
-                if kind == "photo" {
-                    Breadcrumbs.log("p113 diary photo zoom id=\(id)"
-                        + " frames=\(livePinch113[key]?.frames ?? 0)"
-                        + " applies=0 commit=1 mode=transform116")
-                }
-                if let factor = value.first {
-                    commitScale(startScale * Double(factor))
-                }
-                if let angle = value.second {
-                    commitRotation(startRot + angle.radians)
-                }
-                livePinch113[key] = nil
-                if scaleStart110?.key == key { scaleStart110 = nil }
-                if rotateStart112?.key == key { rotateStart112 = nil }
-            }
-    }
+/// (117) ↻ 旋转手柄：旧画布 rotateHandle113 抽为独立
+/// 视图、自持起手捕获，逻辑逐值不变——拖动连续转角
+/// （横拖右/纵拖上为顺时针，140pt ≈ 90°），轻点（位
+/// 移 <4pt）步进 +15°；live/commit 双通道。
+private struct DiaryRotateHandle117: View {
+    let logKey: String
+    let current: Double
+    let live: (Double) -> Void
+    let commit: (Double) -> Void
+    @State private var start: Double?
 
-    /// (113) §4.3 旋转把手（可拖版）：视觉与 handle110
-    /// 同（32pt 圆＋padding 扩 44 热区）；拖动连续转角
-    /// （横拖右/纵拖上为顺时针，140pt ≈ 90°），轻点
-    /// （位移 <4pt）仍步进 +15° 微调（(112) 旧行为保
-    /// 留）。起手落痕 via=handle-rotate。
-    /// (116) A③：同 scaleHandle110——live/commit 双通道，
-    /// 轻点步进 +15° 走 commit（落盘一次）。
-    private func rotateHandle113(key: String, current: Double,
-                                 live: @escaping (Double) -> Void,
-                                 commit: @escaping (Double) -> Void)
-        -> some View {
+    var body: some View {
         Image(systemName: "arrow.clockwise")
             .font(.system(size: 12, weight: .bold))
             .foregroundStyle(.white)
@@ -5376,150 +5211,474 @@ struct DiaryPlacementCanvas99: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
-                        if rotateHandleStart113?.key != key {
-                            rotateHandleStart113 = (key, current)
+                        if start == nil {
+                            start = current
                             Breadcrumbs.log("p113 diary gesture"
-                                + " via=handle-rotate key=\(key)")
+                                + " via=handle-rotate key=\(logKey)")
                         }
-                        guard let start = rotateHandleStart113
-                        else { return }
+                        guard let start else { return }
                         let delta = Double(v.translation.width
                             - v.translation.height) / 140
                             * (Double.pi / 2)
-                        live(start.rotation + delta)
+                        live(start + delta)
                     }
                     .onEnded { v in
                         if abs(v.translation.width) < 4,
                            abs(v.translation.height) < 4 {
                             commit(current + Double.pi / 12)
-                        } else if let start = rotateHandleStart113,
-                                  start.key == key {
+                        } else if let start {
                             let delta = Double(v.translation.width
                                 - v.translation.height) / 140
                                 * (Double.pi / 2)
-                            commit(start.rotation + delta)
+                            commit(start + delta)
                         }
-                        rotateHandleStart113 = nil
+                        start = nil
                     }
             )
     }
+}
 
-    /// (109) 照片拖动：与贴纸 dragGesture 同式（起拖记原
-    /// 点、分数增量、边界夹取同值），落点只由手势改。
-    /// (110) G #14：fy 分母改场高契约、钳制改样板 [4,96]%。
-    private func photoDragGesture109(for photo: DiaryPhotoPlacement109,
-                                     in size: CGSize) -> some Gesture {
-        // (110) 终口径复核①：拖动换算与渲染同一契约——
-        // 分母恒基准场 354×576，不随宿主面宽变。
-        return DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                if photoDragStart109?.id != photo.id {
-                    // (114) 第 1 条：起手捕获改解析点等值
-                    // 场坐标——已锚定照片的渲染点≠场点，
-                    // 按场点起拖会首帧跳位（增量同值、只
-                    // 换基准）。
-                    let rp = resolvedPoint114(
-                        fx: photo.fx, fy: photo.fy,
-                        anchor: photo.anchor114,
-                        adx: photo.adx114, ady: photo.ady114)
-                    photoDragStart109 = (photo.id,
-                        Double(rp.x / Self.fieldRefWidth),
-                        Double(rp.y / Self.fieldRefHeight))
-                    Breadcrumbs.log("p113 diary gesture via=body-drag"
-                        + " kind=photo id=\(photo.id)"
-                        + " selected=\(selectedPhotoId == photo.id ? 1 : 0)")
-                    onPhotoSelect?(photo.id)
+/// (117) 手势跟手重做①：单枚贴纸叶子视图。live 变换
+/// （拖动场点/把手缩放/把手旋转/捏合旋转）全部自持
+/// @State——手势逐帧写入只失效本叶 body，画布整页不
+/// 再逐帧重算；落盘值仍以宿主数据为底、live 只叠加
+/// 显示，松手经回调向宿主提交一次。渲染链与手势数
+/// 学与旧画布内联版逐值一致（尺寸 84×scale、热区下
+/// 限 44、场坐标契约、钳制 [0.04, 0.96]/maxFy）。
+private struct DiaryStickerItem117: View {
+    let placement: DiaryStickerPlacement99
+    let sticker: DiarySticker99
+    let editable: Bool
+    let selected: Bool
+    let animatedDog: Bool
+    let anchorFrames114: [String: CGRect]
+    let contentOffset: CGFloat
+    let canvasSize: CGSize
+    var onMove: ((String, Double, Double) -> Void)? = nil
+    var onSelect: ((String) -> Void)? = nil
+    var onScale: ((String, Double) -> Void)? = nil
+    var onRotate: ((String, Double) -> Void)? = nil
+    var onDelete: ((String) -> Void)? = nil
+    var onReanchor114: ((String, String, String, Double, Double) -> Void)? = nil
+    var onTransform117: ((String, String, Double?, Double?) -> Void)? = nil
+    var onMoveReanchor117: ((String, String, Double, Double,
+                             String, Double, Double) -> Void)? = nil
+
+    @State private var liveDrag: CGPoint? = nil
+    @State private var liveScale: Double? = nil
+    @State private var liveRot: Double? = nil
+    @State private var livePinch = DiaryLivePinch117()
+    @State private var dragStart: (fx: Double, fy: Double)? = nil
+    @State private var pinchStart: (scale: Double, rotation: Double)? = nil
+
+    var body: some View {
+        // (110) G #11：贴纸尺寸样板绝对值 84×scale。
+        // (116) A③：手势期渲染读活值，落盘值仍为底。
+        let effScale = liveScale ?? placement.scale
+        let effRot = liveRot ?? placement.rotation
+        let side110 = CGFloat(84 * effScale)
+        Group {
+            if sticker.isAnimatedDog102 && animatedDog {
+                DiaryAPNGStickerView102(name: "dog-11")
+            } else if let image = sticker.image {
+                Image(uiImage: image)
+                    .resizable().scaledToFit()
+            } else {
+                Color.clear
+            }
+        }
+        .frame(width: side110, height: side110)
+        // (113) §4.3 热区保底：命中帧不随 scale 缩小——
+        // 外层帧下限 44pt，视觉内容仍居中按 side110 成
+        // 形，落点/尺寸逐值不变。
+        .frame(width: max(side110, 44),
+               height: max(side110, 44))
+        .rotationEffect(.radians(effRot))
+        .overlay {
+            if editable && selected {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(DiaryPaper99.accent.opacity(0.7),
+                                  style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                    .rotationEffect(.radians(effRot))
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if editable && selected {
+                DiaryHandleButton117(system: "xmark", accent: true) {
+                    onDelete?(placement.name)
                 }
-                guard let start = photoDragStart109 else { return }
+                .offset(x: -22, y: -22)
+            }
+        }
+        .overlay(alignment: .top) {
+            if editable && selected {
+                // (113) §4.3：旋转把手可拖（同旧口径）。
+                DiaryRotateHandle117(
+                    logKey: "s:" + placement.name,
+                    current: placement.rotation,
+                    live: { liveRot = $0 },
+                    commit: {
+                        liveRot = nil
+                        onRotate?(placement.name, $0)
+                    })
+                .offset(y: -22)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if editable && selected {
+                DiaryScaleHandle117(
+                    current: placement.scale,
+                    live: { liveScale = $0 },
+                    commit: {
+                        liveScale = nil
+                        onScale?(placement.name, $0)
+                    })
+                .offset(x: 22, y: 22)
+            }
+        }
+        // (114) 第 1 条：渲染点锚点解析。(116) A③：拖
+        // 动中读活值场点直接落位（同旧口径）。
+        .position(liveDrag
+            .map { DiaryPlacementCanvas99.point(
+                fx: Double($0.x), fy: Double($0.y)) }
+            ?? DiaryPlacementCanvas99.resolvedPoint114(
+                fx: placement.fx, fy: placement.fy,
+                anchor: placement.anchor114,
+                adx: placement.adx114, ady: placement.ady114,
+                frames: anchorFrames114))
+        // (113) §4.3/§4.4 活变换：捏合/旋转手势期只叠
+        // transform、不写数据（松手提交，见捏合手势）。
+        .scaleEffect(livePinch.factor)
+        .rotationEffect(.radians(livePinch.angle))
+        .onTapGesture {
+            if editable { onSelect?(placement.name) }
+        }
+        .gesture(editable ? makeDragGesture() : nil)
+        // (116) A③：捏合＋旋转合一手势（高优先，同旧）。
+        .highPriorityGesture(editable ? makePinchGesture() : nil)
+        // (109) 读态贴纸不吃点按（同旧口径）。
+        .allowsHitTesting(editable)
+    }
+
+    /// 本体拖动（数学与旧画布 dragGesture 逐值一致，
+    /// 仅状态改自持）：起拖捕获解析点等值场坐标（(114)
+    /// 第 1 条，防锚定贴纸首帧跳位）、分数增量、边界
+    /// 夹取同旧；手势期只写本叶 liveDrag、不落盘。
+    /// (117) ②：宿主接 onMoveReanchor117 时落位＋回锚
+    /// 合并为一次提交；未接线走旧两回调（顺序不变）。
+    private func makeDragGesture() -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                if dragStart == nil {
+                    let rp = DiaryPlacementCanvas99.resolvedPoint114(
+                        fx: placement.fx, fy: placement.fy,
+                        anchor: placement.anchor114,
+                        adx: placement.adx114, ady: placement.ady114,
+                        frames: anchorFrames114)
+                    dragStart = (
+                        fx: Double(rp.x / DiaryPlacementCanvas99.fieldRefWidth),
+                        fy: Double(rp.y / DiaryPlacementCanvas99.fieldRefHeight))
+                    Breadcrumbs.log("p113 diary gesture via=body-drag"
+                        + " kind=sticker id=\(placement.name)"
+                        + " selected=\(selected ? 1 : 0)")
+                    onSelect?(placement.name)
+                }
+                guard let start = dragStart else { return }
                 let fx = min(0.96, max(0.04,
-                    start.fx + Double(value.translation.width / Self.fieldRefWidth)))
-                // (110) DS 二轮 A2：fy 钳制按内容高（长纸
-                // 中/底段可落），分母恒 576 内容坐标。
-                let fy = min(Self.maxFy(forContentHeight: size.height),
+                    start.fx + Double(value.translation.width
+                        / DiaryPlacementCanvas99.fieldRefWidth)))
+                // (110) DS 二轮 A2：fy 钳制按内容高。
+                let fy = min(DiaryPlacementCanvas99.maxFy(
+                        forContentHeight: canvasSize.height),
                              max(0.04,
-                    start.fy + Double(value.translation.height / Self.fieldRefHeight)))
-                // (116) A③：手势期只写活值（渲染跟手），
-                // 不再每事件调 onPhotoMove 落盘。
-                liveDrag116["p:" + photo.id] = CGPoint(x: fx, y: fy)
+                    start.fy + Double(value.translation.height
+                        / DiaryPlacementCanvas99.fieldRefHeight)))
+                liveDrag = CGPoint(x: fx, y: fy)
             }
             .onEnded { value in
-                if let start = photoDragStart109 {
+                if let start = dragStart {
                     let fx = min(0.96, max(0.04,
-                        start.fx + Double(value.translation.width / Self.fieldRefWidth)))
-                    let fy = min(Self.maxFy(forContentHeight: size.height),
+                        start.fx + Double(value.translation.width
+                            / DiaryPlacementCanvas99.fieldRefWidth)))
+                    let fy = min(DiaryPlacementCanvas99.maxFy(
+                            forContentHeight: canvasSize.height),
                                  max(0.04,
-                        start.fy + Double(value.translation.height / Self.fieldRefHeight)))
-                    // (116) A③：松手提交一次（fx/fy 落盘
-                    // 一次＋下方回锚一次），活值随之清除。
-                    onPhotoMove?(photo.id, fx, fy)
-                    liveDrag116["p:" + photo.id] = nil
-                    let pt = Self.point(fx: fx, fy: fy)
-                    Breadcrumbs.log("p110 diary coord drag photo=\(photo.id) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
-                    // (114) 第 1 条：落点回锚（宿主落盘
-                    // anchor/adx/ady；fx/fy 已由 onChanged
-                    // 写成解析点等值场坐标、双轨一致）。
-                    if let sug = Self.anchorSuggestion114(
-                        point: pt, frames: anchorFrames114) {
-                        onReanchor114?("photo", photo.id,
-                                       sug.anchor, sug.dx, sug.dy)
+                        start.fy + Double(value.translation.height
+                            / DiaryPlacementCanvas99.fieldRefHeight)))
+                    let pt = DiaryPlacementCanvas99.point(fx: fx, fy: fy)
+                    // (114) 第 1 条：落点回锚判定（同旧）。
+                    let sug = DiaryPlacementCanvas99.anchorSuggestion114(
+                        point: pt, frames: anchorFrames114)
+                    if let sug, let onMoveReanchor117 {
+                        // (117) ②：落位＋回锚一次提交。
+                        onMoveReanchor117("sticker", placement.name,
+                                          fx, fy, sug.anchor,
+                                          sug.dx, sug.dy)
+                        liveDrag = nil
+                        Breadcrumbs.log("p110 diary coord drag name=\(placement.name) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
+                    } else {
+                        // (116) A③：松手提交一次＋回锚。
+                        onMove?(placement.name, fx, fy)
+                        liveDrag = nil
+                        Breadcrumbs.log("p110 diary coord drag name=\(placement.name) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
+                        if let sug {
+                            onReanchor114?("sticker", placement.name,
+                                            sug.anchor, sug.dx, sug.dy)
+                        }
                     }
                 }
-                photoDragStart109 = nil
+                dragStart = nil
             }
     }
 
-    private func dragGesture(for placement: DiaryStickerPlacement99,
-                             in size: CGSize) -> some Gesture {
-        // (110) 终口径复核①：同 photoDragGesture109——
-        // 基准场分母，与渲染/打印同一换算。
-        return DragGesture(minimumDistance: 0)
+    /// (116) A③ 捏合＋旋转合一手势（逻辑与旧画布
+    /// pinchRotateLive116 逐值一致，仅状态改自持）：
+    /// 同一识别链同帧给 factor 与 angle，手势期只写
+    /// 本叶 livePinch，松手提交。(117) ②：宿主接
+    /// onTransform117 时 scale/rotation 合并一次提交，
+    /// 未接线走旧两回调。
+    private func makePinchGesture() -> some Gesture {
+        SimultaneousGesture(MagnificationGesture(), RotationGesture())
             .onChanged { value in
-                if dragStart101?.name != placement.name {
-                    // (114) 第 1 条：起手捕获改解析点等值
-                    // 场坐标（同照片口径，防锚定贴纸首帧
-                    // 跳位）。
-                    let rp = resolvedPoint114(
-                        fx: placement.fx, fy: placement.fy,
-                        anchor: placement.anchor114,
-                        adx: placement.adx114, ady: placement.ady114)
-                    dragStart101 = (placement.name,
-                        Double(rp.x / Self.fieldRefWidth),
-                        Double(rp.y / Self.fieldRefHeight))
-                    Breadcrumbs.log("p113 diary gesture via=body-drag"
+                if pinchStart == nil {
+                    pinchStart = (scale: placement.scale,
+                                  rotation: placement.rotation)
+                    Breadcrumbs.log("p113 diary gesture via=body-pinch"
                         + " kind=sticker id=\(placement.name)"
-                        + " selected=\(selectedName == placement.name ? 1 : 0)")
-                    onSelect?(placement.name)
+                        + " selected=\(selected ? 1 : 0)")
                 }
-                guard let start = dragStart101 else { return }
-                let fx = min(0.96, max(0.04,
-                    start.fx + Double(value.translation.width / Self.fieldRefWidth)))
-                // (110) DS 二轮 A2：同照片——fy 按内容高钳制。
-                let fy = min(Self.maxFy(forContentHeight: size.height),
-                             max(0.04,
-                    start.fy + Double(value.translation.height / Self.fieldRefHeight)))
-                // (116) A③：手势期只写活值、不落盘（同照片）。
-                liveDrag116["s:" + placement.name] = CGPoint(x: fx, y: fy)
+                if let factor = value.first { livePinch.factor = factor }
+                if let angle = value.second { livePinch.angle = angle.radians }
+                livePinch.frames += 1
             }
             .onEnded { value in
-                if let start = dragStart101 {
+                let startScale = pinchStart?.scale ?? placement.scale
+                let startRot = pinchStart?.rotation ?? placement.rotation
+                let newScale = value.first.map { startScale * Double($0) }
+                let newRot = value.second.map { startRot + $0.radians }
+                if let onTransform117, newScale != nil || newRot != nil {
+                    // (117) ②：变换一次提交。
+                    onTransform117("sticker", placement.name,
+                                   newScale, newRot)
+                } else {
+                    if let newScale { onScale?(placement.name, newScale) }
+                    if let newRot { onRotate?(placement.name, newRot) }
+                }
+                livePinch = DiaryLivePinch117()
+                pinchStart = nil
+            }
+    }
+}
+
+/// (117) 手势跟手重做①：单张照片叶子视图（贴纸同
+/// 构）。live 状态自持口径同 DiaryStickerItem117；渲
+/// 染宽 168×scale、场坐标契约、钳制与旧画布逐值一
+/// 致。
+private struct DiaryPhotoItem117: View {
+    let photo: DiaryPhotoPlacement109
+    let editable: Bool
+    let badgeOnlyHit: Bool
+    let hitEnabled: Bool
+    let selected: Bool
+    let photoStatic: Bool
+    let fontName: String?
+    let anchorFrames114: [String: CGRect]
+    let contentOffset: CGFloat
+    let canvasSize: CGSize
+    var onMove: ((String, Double, Double) -> Void)? = nil
+    var onSelect: ((String) -> Void)? = nil
+    var onCaption: ((String, String) -> Void)? = nil
+    var onScale: ((String, Double) -> Void)? = nil
+    var onRotate: ((String, Double) -> Void)? = nil
+    var onDelete: ((String) -> Void)? = nil
+    var onReanchor114: ((String, String, String, Double, Double) -> Void)? = nil
+    var onTransform117: ((String, String, Double?, Double?) -> Void)? = nil
+    var onMoveReanchor117: ((String, String, Double, Double,
+                             String, Double, Double) -> Void)? = nil
+
+    @State private var liveDrag: CGPoint? = nil
+    @State private var liveScale: Double? = nil
+    @State private var liveRot: Double? = nil
+    @State private var livePinch = DiaryLivePinch117()
+    @State private var dragStart: (fx: Double, fy: Double)? = nil
+    @State private var pinchStart: (scale: Double, rotation: Double)? = nil
+
+    var body: some View {
+        // (116) A③：手势期读活值（同贴纸口径）。
+        let effScale = liveScale ?? photo.scale
+        let effRot = liveRot ?? photo.rotation
+        let width110 = CGFloat(168 * effScale)
+        DiaryPolaroid109(
+            photo: photo, width: width110,
+            editable: editable,
+            selected: selected,
+            badgeOnlyHit: badgeOnlyHit,
+            staticRender: photoStatic,
+            fontName: fontName,
+            onCaptionChange: { onCaption?(photo.id, $0) })
+            .rotationEffect(.radians(effRot))
+            .overlay(alignment: .topLeading) {
+                if editable && selected {
+                    DiaryHandleButton117(system: "xmark", accent: true) {
+                        onDelete?(photo.id)
+                    }
+                    .offset(x: -22, y: -22)
+                }
+            }
+            .overlay(alignment: .top) {
+                if editable && selected {
+                    // (113) §4.3：旋转把手可拖（同贴纸）。
+                    DiaryRotateHandle117(
+                        logKey: "p:" + photo.id,
+                        current: photo.rotation,
+                        live: { liveRot = $0 },
+                        commit: {
+                            liveRot = nil
+                            onRotate?(photo.id, $0)
+                        })
+                    .offset(y: -22)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if editable && selected {
+                    DiaryScaleHandle117(
+                        current: photo.scale,
+                        live: { liveScale = $0 },
+                        commit: {
+                            liveScale = nil
+                            onScale?(photo.id, $0)
+                        })
+                    .offset(x: 22, y: 22)
+                }
+            }
+            // (114) 第 1 条：渲染点锚点解析。(116) A③：
+            // 拖动中读活值场点（同贴纸）。
+            .position(liveDrag
+                .map { DiaryPlacementCanvas99.point(
+                    fx: Double($0.x), fy: Double($0.y)) }
+                ?? DiaryPlacementCanvas99.resolvedPoint114(
+                    fx: photo.fx, fy: photo.fy,
+                    anchor: photo.anchor114,
+                    adx: photo.adx114, ady: photo.ady114,
+                    frames: anchorFrames114))
+            // (113) §4.4 活变换：照片捏合期只叠 transform
+            // （已解码图随 transform 缩放、不重渲染/不重
+            // 解码），松手才提交 scale（同旧口径）。
+            .scaleEffect(livePinch.factor)
+            .rotationEffect(.radians(livePinch.angle))
+            .onTapGesture {
+                if editable { onSelect?(photo.id) }
+            }
+            .gesture(editable ? makeDragGesture() : nil)
+            // (116) A③：捏合＋旋转合一（同贴纸）。
+            .highPriorityGesture(editable ? makePinchGesture() : nil)
+            .allowsHitTesting(hitEnabled)
+    }
+
+    /// 照片拖动（数学与旧画布 photoDragGesture109 逐
+    /// 值一致，仅状态改自持）。(117) ②合并提交口径同
+    /// 贴纸。
+    private func makeDragGesture() -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                if dragStart == nil {
+                    // (114) 第 1 条：起手捕获改解析点等
+                    // 值场坐标（同贴纸口径）。
+                    let rp = DiaryPlacementCanvas99.resolvedPoint114(
+                        fx: photo.fx, fy: photo.fy,
+                        anchor: photo.anchor114,
+                        adx: photo.adx114, ady: photo.ady114,
+                        frames: anchorFrames114)
+                    dragStart = (
+                        fx: Double(rp.x / DiaryPlacementCanvas99.fieldRefWidth),
+                        fy: Double(rp.y / DiaryPlacementCanvas99.fieldRefHeight))
+                    Breadcrumbs.log("p113 diary gesture via=body-drag"
+                        + " kind=photo id=\(photo.id)"
+                        + " selected=\(selected ? 1 : 0)")
+                    onSelect?(photo.id)
+                }
+                guard let start = dragStart else { return }
+                let fx = min(0.96, max(0.04,
+                    start.fx + Double(value.translation.width
+                        / DiaryPlacementCanvas99.fieldRefWidth)))
+                // (110) DS 二轮 A2：fy 钳制按内容高。
+                let fy = min(DiaryPlacementCanvas99.maxFy(
+                        forContentHeight: canvasSize.height),
+                             max(0.04,
+                    start.fy + Double(value.translation.height
+                        / DiaryPlacementCanvas99.fieldRefHeight)))
+                liveDrag = CGPoint(x: fx, y: fy)
+            }
+            .onEnded { value in
+                if let start = dragStart {
                     let fx = min(0.96, max(0.04,
-                        start.fx + Double(value.translation.width / Self.fieldRefWidth)))
-                    let fy = min(Self.maxFy(forContentHeight: size.height),
+                        start.fx + Double(value.translation.width
+                            / DiaryPlacementCanvas99.fieldRefWidth)))
+                    let fy = min(DiaryPlacementCanvas99.maxFy(
+                            forContentHeight: canvasSize.height),
                                  max(0.04,
-                        start.fy + Double(value.translation.height / Self.fieldRefHeight)))
-                    // (116) A③：松手提交一次＋回锚（同照片）。
-                    onMove?(placement.name, fx, fy)
-                    liveDrag116["s:" + placement.name] = nil
-                    let pt = Self.point(fx: fx, fy: fy)
-                    Breadcrumbs.log("p110 diary coord drag name=\(placement.name) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
-                    // (114) 第 1 条：落点回锚（同照片口径）。
-                    if let sug = Self.anchorSuggestion114(
-                        point: pt, frames: anchorFrames114) {
-                        onReanchor114?("sticker", placement.name,
-                                       sug.anchor, sug.dx, sug.dy)
+                        start.fy + Double(value.translation.height
+                            / DiaryPlacementCanvas99.fieldRefHeight)))
+                    let pt = DiaryPlacementCanvas99.point(fx: fx, fy: fy)
+                    let sug = DiaryPlacementCanvas99.anchorSuggestion114(
+                        point: pt, frames: anchorFrames114)
+                    if let sug, let onMoveReanchor117 {
+                        // (117) ②：落位＋回锚一次提交。
+                        onMoveReanchor117("photo", photo.id,
+                                          fx, fy, sug.anchor,
+                                          sug.dx, sug.dy)
+                        liveDrag = nil
+                        Breadcrumbs.log("p110 diary coord drag photo=\(photo.id) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
+                    } else {
+                        // (116) A③：松手提交一次＋回锚。
+                        onMove?(photo.id, fx, fy)
+                        liveDrag = nil
+                        Breadcrumbs.log("p110 diary coord drag photo=\(photo.id) cx=\(Int(pt.x)) cy=\(Int(pt.y)) offset=\(Int(contentOffset))")
+                        if let sug {
+                            onReanchor114?("photo", photo.id,
+                                            sug.anchor, sug.dx, sug.dy)
+                        }
                     }
                 }
-                dragStart101 = nil
+                dragStart = nil
+            }
+    }
+
+    /// (116) A③ 捏合＋旋转合一（照片版，逻辑与旧画布
+    /// 逐值一致，仅状态改自持）；结束落 p113 diary
+    /// photo zoom 落痕（frames 为本叶计数）。(117) ②
+    /// 合并提交口径同贴纸。
+    private func makePinchGesture() -> some Gesture {
+        SimultaneousGesture(MagnificationGesture(), RotationGesture())
+            .onChanged { value in
+                if pinchStart == nil {
+                    pinchStart = (scale: photo.scale,
+                                  rotation: photo.rotation)
+                    Breadcrumbs.log("p113 diary gesture via=body-pinch"
+                        + " kind=photo id=\(photo.id)"
+                        + " selected=\(selected ? 1 : 0)")
+                }
+                if let factor = value.first { livePinch.factor = factor }
+                if let angle = value.second { livePinch.angle = angle.radians }
+                livePinch.frames += 1
+            }
+            .onEnded { value in
+                Breadcrumbs.log("p113 diary photo zoom id=\(photo.id)"
+                    + " frames=\(livePinch.frames)"
+                    + " applies=0 commit=1 mode=transform116")
+                let startScale = pinchStart?.scale ?? photo.scale
+                let startRot = pinchStart?.rotation ?? photo.rotation
+                let newScale = value.first.map { startScale * Double($0) }
+                let newRot = value.second.map { startRot + $0.radians }
+                if let onTransform117, newScale != nil || newRot != nil {
+                    // (117) ②：变换一次提交。
+                    onTransform117("photo", photo.id, newScale, newRot)
+                } else {
+                    if let newScale { onScale?(photo.id, newScale) }
+                    if let newRot { onRotate?(photo.id, newRot) }
+                }
+                livePinch = DiaryLivePinch117()
+                pinchStart = nil
             }
     }
 }
