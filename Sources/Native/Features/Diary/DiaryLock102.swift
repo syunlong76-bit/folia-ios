@@ -623,6 +623,9 @@ final class DiaryFontSignature102: ObservableObject {
 
 enum DiaryQRCode102 {
     private static var cache: [String: UIImage] = [:]
+    /// (117) 4-3：CIContext 静态共享——旧制每次生成新建
+    /// 上下文（首次约 10–50ms），生成改走后台后仍复用。
+    private static let ciContext = CIContext()
 
     /// 由短链生成单色二维码图（最近邻放大、不糊码眼）。
     static func image(for string: String, ink: UIColor, size: CGFloat = 220) -> UIImage? {
@@ -631,6 +634,12 @@ enum DiaryQRCode102 {
         let made = makeImage(for: string, ink: ink, size: size)
         if let made { cache[cacheKey] = made }
         return made
+    }
+
+    /// (117) 4-3：只读缓存（不触发生成）——打印卡 init
+    /// 播种用；未命中返回 nil，生成由卡 .task 后台补。
+    static func cachedImage(for string: String, ink: UIColor) -> UIImage? {
+        cache[string + "|" + String(describing: ink)]
     }
 
     private static func makeImage(for string: String, ink: UIColor, size: CGFloat) -> UIImage? {
@@ -647,8 +656,7 @@ enum DiaryQRCode102 {
         colorFilter?.setValue(CIColor(red: 0, green: 0, blue: 0, alpha: 0),
                                forKey: "inputColor1")
         guard let colored = colorFilter?.outputImage else { return nil }
-        let context = CIContext()
-        guard let cg = context.createCGImage(colored, from: colored.extent)
+        guard let cg = ciContext.createCGImage(colored, from: colored.extent)
         else { return nil }
         return UIImage(cgImage: cg)
     }

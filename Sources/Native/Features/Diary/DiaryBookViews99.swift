@@ -309,6 +309,9 @@ struct DiaryBookRootView99: View {
                 footer(spreads: spreads, units: units)
                 toolRow109(spreads: spreads, units: units)
                     .sheet(item: $shareEntry) { entry in
+                        // (117) 探针②：呈出事务已开始构建内容
+                        // （tap 有而本行无 ⇒ 卡在书根重算/呈出事务）。
+                        let _ = Breadcrumbs.logSync("p117 diary print sheetbuild id=\(entry.id)")
                         DiaryShareView99(entry: entry)
                     }
                     .sheet(item: $panel104) { panel in
@@ -672,7 +675,12 @@ struct DiaryBookRootView99: View {
                 }
             }
             toolButton109(name: "打印", enabled: enabled) {
-                if let entry { shareEntry = entry }
+                if let entry {
+                    // (117) 探针①：置位前同步落盘，钉死「点
+                    // 打印」时刻（旧制此处零埋点，卡死无从判读）。
+                    Breadcrumbs.logSync("p117 diary print tap id=\(entry.id) src=toolbar")
+                    shareEntry = entry
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -748,7 +756,11 @@ struct DiaryBookRootView99: View {
                                   }
                               },
                               onUpdate: { store.updateEntry($0) },
-                              onPrint: { shareEntry = entry },
+                              onPrint: {
+                                  // (117) 探针①：同工具行入口，src=page。
+                                  Breadcrumbs.logSync("p117 diary print tap id=\(entry.id) src=page")
+                                  shareEntry = entry
+                              },
                               onTrash: { store.trashEntry(id: entry.id) },
                               onSignature: { showSignaturePad101 = true })
         case .blank:
@@ -1789,8 +1801,12 @@ struct DiaryEntryPage104: View {
         // (114) 第 1 条：锚点坐标系＋实帧回传（含存量迁移）。
         .coordinateSpace(name: "diaryAnchor114")
         .onPreferenceChange(DiaryAnchorFrameKey114.self) { frames in
-            anchorFramesPage114 = frames
-            migrateAnchors114IfNeeded(frames: frames)
+            // (117) 等值守卫：与打印卡同型隐患——无守卫回传
+            // 会在帧值亚像素漂移时反复失效 body；等值直接返回。
+            if frames != anchorFramesPage114 {
+                anchorFramesPage114 = frames
+                migrateAnchors114IfNeeded(frames: frames)
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture {
@@ -3073,6 +3089,10 @@ struct DiaryShareCard99: View {
     /// 由 onAppear 从跨实例缓存播种——保存图/PDF 的
     /// ImageRenderer 新实例靠缓存拿到预览面实测帧）。
     @State private var anchorFramesPrint114: [String: CGRect] = [:]
+    /// (117) 4-3：页脚 QR 移出 body——init 只读缓存播种
+    /// （不触发生成），未命中由卡 .task 后台生成后回填；
+    /// body 只读本状态，不再在求值路径上同步跑 CI 渲染。
+    @State private var qrImage117: UIImage?
 
     /// (116) A①：锚点帧改 init 播种——(114) 落痕全会话
     /// aframe 恒「-」的另一半成因：播种在 onAppear，而
@@ -3081,6 +3101,8 @@ struct DiaryShareCard99: View {
     /// 随锚移、打印图回落，相对构图即散）。init 时即从
     /// 跨实例缓存取帧作 @State 初值，首帧起解析同路；
     /// onAppear 的播种保留作兜底（冷缓存仍回落旧行为）。
+    /// (117) 注：A① 播种保留，但卡高已摘除锚帧反馈项、
+    /// 回传加等值守卫，首帧武装的回路不复存在。
     init(entry: DiaryEntry99, signatureFraction: Double = 1,
          cardWidth: CGFloat = 330) {
         self.entry = entry
@@ -3088,6 +3110,14 @@ struct DiaryShareCard99: View {
         self.cardWidth = cardWidth
         _anchorFramesPrint114 = State(initialValue:
             DiaryAnchorCache114.shared.frames(for: entry.id))
+        // (117) 4-3：QR 缓存播种（命中即首帧带码——出图实
+        // 例靠它拿到码；未命中留空，互动实例由 .task 补生成
+        // 并暖缓存，后开的出图实例随之命中）。
+        _qrImage117 = State(initialValue: entry.scanAllowed
+            ? DiaryQRCode102.cachedImage(
+                for: DiaryQRCode102.shortURL(for: entry.id),
+                ink: diaryInkUIColor102)
+            : nil)
     }
 
     /// (108) 打印纸日期（样板 PrintSheet 日期行同式）。
@@ -3112,7 +3142,10 @@ struct DiaryShareCard99: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        // (117) 探针③：卡 body 已达（body 有而 appear 无
+        // ⇒ 卡在卡内布局/呈出，见诊断报告 4-4 判读表）。
+        let _ = Breadcrumbs.logSync("p117 diary print body card anchors=\(anchorFramesPrint114.count)")
+        return ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 0) {
                     // (110) G #39：打印卡版式＝书页版式逐值
                     // （页边距 24/32/20、日期 15/13/12、歌
@@ -3303,9 +3336,7 @@ struct DiaryShareCard99: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Divider().overlay(DiaryPaper99.dim.opacity(0.35))
                         if entry.scanAllowed,
-                           let qr = DiaryQRCode102.image(
-                               for: DiaryQRCode102.shortURL(for: entry.id),
-                               ink: diaryInkUIColor102) {
+                           let qr = qrImage117 {
                             VStack(alignment: .trailing, spacing: 0) {
                                 Image(uiImage: qr)
                                     .resizable().interpolation(.none)
@@ -3380,30 +3411,48 @@ struct DiaryShareCard99: View {
                 }
             }
             .frame(width: cardWidth)
-            .frame(minHeight: printMinHeight110, alignment: .topLeading)
+            .frame(minHeight: Self.paperHeight110(for: entry),
+                   alignment: .topLeading)
             .background(DiaryPaper99.paper)
             // (114) 第 1 条：锚点坐标系＋实帧回传（兼写跨
             // 实例缓存供 ImageRenderer 新实例播种）。
             .coordinateSpace(name: "diaryAnchor114")
             .onPreferenceChange(DiaryAnchorFrameKey114.self) { frames in
-                anchorFramesPrint114 = frames
-                DiaryAnchorCache114.shared.set(frames, for: entry.id)
+                // (117) 4-1：等值守卫断反馈环——旧制无条件回
+                // 写 @State＋缓存，帧值亚像素漂移即令布局不
+                // 收敛、首帧永不提交（(116) 打印冻死头号嫌疑）。
+                if frames != anchorFramesPrint114 {
+                    anchorFramesPrint114 = frames
+                    DiaryAnchorCache114.shared.set(frames, for: entry.id)
+                }
             }
             // (110) 终口径复核①＋DS 二轮 A4 落痕：首枚贴
             // 纸的打印落点＋所属页片/片内偏移（与书页
             // side=book 对照——同一 point() 内容坐标、
             // 打印不另设坐标，x/y/slice/inY 必须全同）。
+            .task {
+                // (117) 4-3：QR 缓存未命中时后台生成后回填
+                // （生成走 DiaryQRCode102 自带缓存，出图实例
+                // 随后 init 播种即命中）；版式尺寸恒定不跳。
+                if qrImage117 == nil, entry.scanAllowed {
+                    let url = DiaryQRCode102.shortURL(for: entry.id)
+                    let ink = diaryInkUIColor102
+                    qrImage117 = await Task.detached(priority: .utility) {
+                        DiaryQRCode102.image(for: url, ink: ink)
+                    }.value
+                }
+            }
             .onAppear {
+                // (117) 探针④：appearance 已达（与探针/打印
+                // 分开定责）；B② 探针已改打印落定后触发，
+                // 不再自 onAppear 调用（见 DiaryShareView99）。
+                Breadcrumbs.logSync("p117 diary print appear pre-probe")
                 // (114) 第 1 条：锚点帧冷播种（ImageRenderer
                 // 新实例先读跨实例缓存，实测回传随后覆盖）。
                 if anchorFramesPrint114.isEmpty {
                     anchorFramesPrint114 =
                         DiaryAnchorCache114.shared.frames(for: entry.id)
                 }
-                // (116) B②：打印基线像素探针（每条目＋字体
-                // 一次，内部自守卫）。
-                DiaryPrintBaseProbe116.run(entry: entry,
-                                           cardWidth: cardWidth)
                 if let p = entry.placements.first {
                     let pt = DiaryPlacementCanvas99.point(fx: p.fx, fy: p.fy)
                     Breadcrumbs.log("p110 diary printcoord side=print name=\(p.name) x=\(Int(pt.x)) y=\(Int(pt.y)) slice=\(DiaryPlacementCanvas99.sliceIndex(forContentY: pt.y)) inY=\(Int(DiaryPlacementCanvas99.sliceOffsetY(forContentY: pt.y)))")
@@ -3424,7 +3473,7 @@ struct DiaryShareCard99: View {
                     + " spacing=\(String(format: "%.2f", 32 - lh))"
                     + " dy=\(Int(bodySpec110.dy))"
                     + " chars=\(entry.text.count)"
-                    + " cardh=\(Int(printMinHeight110))")
+                    + " cardh=\(Int(Self.paperHeight110(for: entry)))")
                 // (112) 贴纸三面对账（打印面）：全量逐枚，
                 // 与书页 surface=page 逐值对照。
                 DiaryPlacementCanvas99.logPlacements112(
@@ -3439,6 +3488,9 @@ struct DiaryShareCard99: View {
                 Breadcrumbs.log("p114 diary footer"
                     + " left=date,rule,no rulew=\(Int(footerDateWidth114))"
                     + " rows=6 zone=136")
+                // (117) 探针④：onAppear 全段跑完（appear 有
+                // 而 task 无 ⇒ .task 调度问题）。
+                Breadcrumbs.logSync("p117 diary print appear post-probe")
             }
     }
 
@@ -3490,8 +3542,9 @@ struct DiaryShareCard99: View {
     /// 高（cardHeight110：场高＋176＋行数×32＋…）驱动
     /// 行数/时序——三套口径并存，纸面几何随实例漂移、
     /// 贴纸相对纸面跳。本静态函数收为唯一口径：卡本
-    /// 体 minHeight 与宿主行数机共用；实例侧再叠锚点
-    /// 解析后的实落点（见 printMinHeight110）。
+    /// 体 minHeight 与宿主行数机共用。（117) 旧「实例
+    /// 侧再叠锚点解析实落点」已随 printMinHeight110 反
+    /// 馈项摘除，本函数即卡高终值。
     static func paperHeight110(for entry: DiaryEntry99) -> CGFloat {
         let fieldH = DiaryPlacementCanvas99.fieldHeight(forWidth: 330)
         var maxY: CGFloat = 0
@@ -3504,31 +3557,12 @@ struct DiaryShareCard99: View {
         return max(fieldH + 144, maxY + 405)
     }
 
-    private var printMinHeight110: CGFloat {
-        // (116) C⑤：底值走单源；再按本面锚点帧的解析落
-        // 点校正——已迁移贴纸的实落点可深于场点（锚帧在
-        // 卡内更低处），纸面高须容下实落点而非场点，否
-        // 则深位贴纸被卡底截断/相对跳位。锚帧未到时与
-        // 单源逐值相同（旧行为）。
-        var h = Self.paperHeight110(for: entry)
-        var maxResolvedY: CGFloat = 0
-        for p in entry.placements {
-            if let a = p.anchor114, let dy = p.ady114,
-               let f = anchorFramesPrint114[a] {
-                maxResolvedY = max(maxResolvedY, f.minY + CGFloat(dy))
-            }
-        }
-        for ph in entry.photos {
-            if let a = ph.anchor114, let dy = ph.ady114,
-               let f = anchorFramesPrint114[a] {
-                maxResolvedY = max(maxResolvedY, f.minY + CGFloat(dy))
-            }
-        }
-        if maxResolvedY > 0 {
-            h = max(h, maxResolvedY + 405)
-        }
-        return h
-    }
+    // (117) 4-1：旧 printMinHeight110 的「锚帧实测回写卡
+    // 高」反馈项整项摘除——它与 onPreferenceChange 无守
+    // 卫回传构成布局反馈回路（布局→回传→@State→卡高→再
+    // 布局），是 (116) 打印 sheet 首帧不收敛的头号嫌疑。
+    // 卡高回归 paperHeight110 单源口径；深位贴纸截断问题
+    // 回到 (116) 前行为，不在本 P0 扩围。
 
     /// 签名落款（双通道，显形进度由打印状态机驱动）：
     /// 字体通道 46pt、倾 −4°、横扫遮罩；手写通道笔划
@@ -3595,6 +3629,9 @@ private struct DiaryPrintBaseZone116: View {
 enum DiaryPrintBaseProbe116 {
     private static var doneKeys = Set<String>()
 
+    /// (117) 4-2：触发时机改由宿主在打印落定后调用（旧
+    /// 制卡 onAppear＋0.6s，与呈出抢主线程）；本函数只
+    /// 守卫＋起任务，渲染/扫描分工见 scan。
     static func run(entry: DiaryEntry99, cardWidth: CGFloat) {
         guard !entry.text.isEmpty else { return }
         let spec = DiaryBodyFont102.spec(for: entry.fontName)
@@ -3608,105 +3645,130 @@ enum DiaryPrintBaseProbe116 {
             lineCount += max(1, Int(ceil(Double(para.count) / 16.0)))
         }
         let zoneH = CGFloat(max(1, lineCount)) * 32 + 32
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            Task { await scan(entry: entry, spec: spec,
-                              bodyW: bodyW, zoneH: zoneH) }
-        }
+        Task { await scan(entry: entry, spec: spec,
+                          bodyW: bodyW, zoneH: zoneH) }
     }
 
-    /// 渲染＋像素扫描（ImageRenderer 为 MainActor 隔离，
-    /// 故整段挂 @MainActor；渲染两遍内联不用嵌套函数——
-    /// 嵌套函数不继承隔离、CI 实证报错）。
+    /// (117) 4-2：拆两段——ImageRenderer 两次渲染保留
+    /// @MainActor（隔离要求），渲染后把两图像素拷成
+    /// [UInt8] 值数据，三遍逐像素扫描移入 detached 后台
+    /// 任务（扫的是拷贝、无 UIKit 对象跨线程；行列隔行
+    /// 采样 ×2，d 值口径不变），结果回主线程只打一行。
+    /// 旧制整段 @MainActor 百万级逐点扫描是下一個必炸的
+    /// 主线程长阻塞，本批拆掉。
     @MainActor
     private static func scan(entry: DiaryEntry99,
                              spec: DiaryFontSpec110,
-                             bodyW: CGFloat, zoneH: CGFloat) {
-            let scale: CGFloat = 2
-            let linesRenderer = ImageRenderer(content: DiaryPrintBaseZone116(
-                text: entry.text, spec: spec, width: bodyW,
-                height: zoneH, withText: false))
-            linesRenderer.scale = scale
-            let textRenderer = ImageRenderer(content: DiaryPrintBaseZone116(
-                text: entry.text, spec: spec, width: bodyW,
-                height: zoneH, withText: true))
-            textRenderer.scale = scale
-            guard let linesImg = linesRenderer.uiImage?.cgImage,
-                  let textImg = textRenderer.uiImage?.cgImage,
-                  let lraw = linesImg.dataProvider?.data,
-                  let lp = CFDataGetBytePtr(lraw),
-                  let traw = textImg.dataProvider?.data,
-                  let tp = CFDataGetBytePtr(traw) else {
-                Breadcrumbs.log("p116 diary printbase skip=nodata"
-                    + " font=\(spec.id)")
-                return
+                             bodyW: CGFloat, zoneH: CGFloat) async {
+        let scale: CGFloat = 2
+        let linesRenderer = ImageRenderer(content: DiaryPrintBaseZone116(
+            text: entry.text, spec: spec, width: bodyW,
+            height: zoneH, withText: false))
+        linesRenderer.scale = scale
+        let textRenderer = ImageRenderer(content: DiaryPrintBaseZone116(
+            text: entry.text, spec: spec, width: bodyW,
+            height: zoneH, withText: true))
+        textRenderer.scale = scale
+        guard let linesImg = linesRenderer.uiImage?.cgImage,
+              let textImg = textRenderer.uiImage?.cgImage,
+              let lraw = linesImg.dataProvider?.data,
+              let traw = textImg.dataProvider?.data else {
+            Breadcrumbs.log("p116 diary printbase skip=nodata"
+                + " font=\(spec.id)")
+            return
+        }
+        let w = textImg.width, h = textImg.height
+        let lbpr = linesImg.bytesPerRow, tbpr = textImg.bytesPerRow
+        // 像素拷贝（CFData → 值数组，脱离 CGImage 生命周期）。
+        let lbytes = [UInt8](lraw as Data)
+        let tbytes = [UInt8](traw as Data)
+        let ui = UIFont(name: spec.psName, size: spec.size)
+            ?? UIFont.systemFont(ofSize: spec.size)
+        let desc = -ui.descender, asc = ui.ascender
+        let out = await Task.detached(priority: .utility) {
+            Self.scanPixels(lbytes: lbytes, tbytes: tbytes,
+                            w: w, h: h, lbpr: lbpr, tbpr: tbpr,
+                            scale: scale)
+        }.value
+        Breadcrumbs.log("p116 diary printbase font=\(spec.id)"
+            + " bodyw=\(Int(bodyW)) ruled=\(out.ruled)"
+            + " textlines=\(out.textlines)"
+            + " d=\(out.deltas.map(String.init).joined(separator: ","))"
+            + " desc=\(String(format: "%.1f", desc))"
+            + " asc=\(String(format: "%.1f", asc))")
+    }
+
+    /// 纯像素扫描（无 UIKit 依赖，可在任意线程跑）：格线
+    /// 行（只格线图整行 >80% 非纸色）聚类＋文本行墨色聚
+    /// 类（剔格线 ±1.5pt 邻域）＋逐行 d。(117) 行列隔行
+    /// 采样：y/x 均步 2px（scale 2 下＝1pt 步进），阈值按
+    /// 采样数等比，聚类容差与 d 口径同旧制。
+    nonisolated private static func scanPixels(
+        lbytes: [UInt8], tbytes: [UInt8],
+        w: Int, h: Int, lbpr: Int, tbpr: Int, scale: CGFloat
+    ) -> (ruled: Int, textlines: Int, deltas: [Int]) {
+        func lum(_ bytes: [UInt8], _ bpr: Int,
+                 _ x: Int, _ y: Int) -> Double {
+            let o = y * bpr + x * 4
+            return (0.299 * Double(bytes[o]) + 0.587 * Double(bytes[o + 1])
+                + 0.114 * Double(bytes[o + 2])) / 255.0
+        }
+        let step = 2
+        let sampledW = w / step
+        // 格线行：只格线图中整行 >80% 非纸色（纸 lum≈0.95）。
+        var ruledPt: [Double] = []
+        for y in stride(from: 0, to: h, by: step) {
+            var nonPaper = 0
+            for x in stride(from: 0, to: w, by: step)
+            where lum(lbytes, lbpr, x, y) < 0.90 {
+                nonPaper += 1
             }
-            let w = textImg.width, h = textImg.height
-            let lbpr = linesImg.bytesPerRow, tbpr = textImg.bytesPerRow
-            func lum(_ ptr: UnsafePointer<UInt8>, _ bpr: Int,
-                     _ x: Int, _ y: Int) -> Double {
-                let o = y * bpr + x * 4
-                return (0.299 * Double(ptr[o]) + 0.587 * Double(ptr[o + 1])
-                    + 0.114 * Double(ptr[o + 2])) / 255.0
+            if nonPaper > Int(Double(sampledW) * 0.8) {
+                ruledPt.append(Double(y) / Double(scale))
             }
-            // 格线行：只格线图中整行 >80% 非纸色（纸 lum≈0.95）。
-            var ruledPt: [Double] = []
-            for y in 0..<h {
-                var nonPaper = 0
-                for x in 0..<w where lum(lp, lbpr, x, y) < 0.90 {
-                    nonPaper += 1
-                }
-                if nonPaper > Int(Double(w) * 0.8) {
-                    ruledPt.append(Double(y) / Double(scale))
-                }
-            }
-            // 格线聚类（1pt 线在 scale2 下约 2px，连通取首行）。
-            var ruled: [Double] = []
-            for y in ruledPt {
-                if let last = ruled.last, y - last <= 1.5 { continue }
-                ruled.append(y)
-            }
-            // 文本行：墨色（ink lum≈0.17，阈值 0.5）行聚类，
-            // 剔除格线 ±1.5pt 邻域（线本身不算墨行）。
-            var bottoms: [Double] = []
-            var inCluster = false
-            var clusterBottom = 0.0
-            for y in 0..<h {
-                let yPt = Double(y) / Double(scale)
-                if ruled.contains(where: { abs($0 - yPt) < 1.5 }) {
-                    if inCluster {
-                        bottoms.append(clusterBottom)
-                        inCluster = false
-                    }
-                    continue
-                }
-                var inkCount = 0
-                for x in 0..<w where lum(tp, tbpr, x, y) < 0.5 {
-                    inkCount += 1
-                }
-                if inkCount >= 2 {
-                    inCluster = true
-                    clusterBottom = yPt
-                } else if inCluster {
+        }
+        // 格线聚类（1pt 线连通取首行）。
+        var ruled: [Double] = []
+        for y in ruledPt {
+            if let last = ruled.last, y - last <= 1.5 { continue }
+            ruled.append(y)
+        }
+        // 文本行：墨色（ink lum≈0.17，阈值 0.5）行聚类，
+        // 剔除格线 ±1.5pt 邻域（线本身不算墨行）。
+        var bottoms: [Double] = []
+        var inCluster = false
+        var clusterBottom = 0.0
+        for y in stride(from: 0, to: h, by: step) {
+            let yPt = Double(y) / Double(scale)
+            if ruled.contains(where: { abs($0 - yPt) < 1.5 }) {
+                if inCluster {
                     bottoms.append(clusterBottom)
                     inCluster = false
                 }
+                continue
             }
-            if inCluster { bottoms.append(clusterBottom) }
-            // 逐行 d＝行底缘下方最近格线 − 行底缘。
-            var deltas: [Int] = []
-            for b in bottoms {
-                if let line = ruled.first(where: { $0 >= b - 0.5 }) {
-                    deltas.append(Int((line - b).rounded()))
-                }
+            var inkCount = 0
+            for x in stride(from: 0, to: w, by: step)
+            where lum(tbytes, tbpr, x, y) < 0.5 {
+                inkCount += 1
             }
-            let ui = UIFont(name: spec.psName, size: spec.size)
-                ?? UIFont.systemFont(ofSize: spec.size)
-            Breadcrumbs.log("p116 diary printbase font=\(spec.id)"
-                + " bodyw=\(Int(bodyW)) ruled=\(ruled.count)"
-                + " textlines=\(bottoms.count)"
-                + " d=\(deltas.map(String.init).joined(separator: ","))"
-                + " desc=\(String(format: "%.1f", -ui.descender))"
-                + " asc=\(String(format: "%.1f", ui.ascender))")
+            if inkCount >= 2 {
+                inCluster = true
+                clusterBottom = yPt
+            } else if inCluster {
+                bottoms.append(clusterBottom)
+                inCluster = false
+            }
+        }
+        if inCluster { bottoms.append(clusterBottom) }
+        // 逐行 d＝行底缘下方最近格线 − 行底缘。
+        var deltas: [Int] = []
+        for b in bottoms {
+            if let line = ruled.first(where: { $0 >= b - 0.5 }) {
+                deltas.append(Int((line - b).rounded()))
+            }
+        }
+        return (ruled.count, bottoms.count, deltas)
     }
 }
 
@@ -3732,6 +3794,10 @@ struct DiaryShareView99: View {
     @State private var signatureFraction: Double = 0
     @State private var printDone = false
     @State private var printRun = 0
+    /// (117) 4-3：卡片延迟一帧挂载——sheet 首帧只呈底色
+    /// ＋机身＋同尺寸空白纸占位，.task 让出一帧后置真，
+    /// 卡 body 成本挪到第二帧，appearance/打印 crumb 先落地。
+    @State private var cardMounted117 = false
     /// (110) 追加（全 App 弹出菜单统一毛玻璃）：完成栏
     /// 「状态·心情」菜单开合——原走系统 SwiftUI Menu 实
     /// 心卡，改自绘毛玻璃下拉（moodDropdown110）。
@@ -3794,7 +3860,10 @@ struct DiaryShareView99: View {
     }
 
     var body: some View {
-        ZStack {
+        // (117) 探针③：宿主 body 已达（sheetbuild 有而本
+        // 行无 ⇒ 卡在宿主 body 之前的呈出事务）。
+        let _ = Breadcrumbs.logSync("p117 diary print body host")
+        return ZStack {
             // (108) 打印覆层底 #17140f。
             Color(red: 0.090, green: 0.078, blue: 0.059)
                 .ignoresSafeArea()
@@ -3815,31 +3884,46 @@ struct DiaryShareView99: View {
                                     .frame(width: 200, height: 6)
                                     .offset(y: 22))
                             .zIndex(2)
-                        DiaryShareCard99(entry: entry,
-                                         signatureFraction: signatureFraction,
-                                         cardWidth: Self.cardWidth110)
-                            .frame(width: Self.cardWidth110)
-                            .overlay(DiaryDotMatrixOverlay102(
-                                fade: 1 - Double(revealFraction110)))
-                            .mask(needleMask110)
-                            .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
-                            .offset(x: paperOffset.width + jitter110,
-                                    y: paperOffset.height + paperKick110)
-                            .rotationEffect(.degrees(paperTilt))
-                            .scaleEffect(paperZoomed110 ? 1.14 : 1)
-                            .animation(.spring(response: 0.42, dampingFraction: 0.82),
-                                       value: paperZoomed110)
-                            .gesture(printDone ? paperDrag110 : nil)
-                            .onTapGesture {
-                                if printDone {
-                                    paperZoomed110.toggle()
-                                    // (116) B④：纸张点按放大同属
-                                    // 完成态纸面手势面，一并落痕。
-                                    Breadcrumbs.log("p116 diary paperzoom"
-                                        + " on=\(paperZoomed110 ? 1 : 0)")
+                        if cardMounted117 {
+                            DiaryShareCard99(entry: entry,
+                                             signatureFraction: signatureFraction,
+                                             cardWidth: Self.cardWidth110)
+                                .frame(width: Self.cardWidth110)
+                                .overlay(DiaryDotMatrixOverlay102(
+                                    fade: 1 - Double(revealFraction110)))
+                                .mask(needleMask110)
+                                .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+                                .offset(x: paperOffset.width + jitter110,
+                                        y: paperOffset.height + paperKick110)
+                                .rotationEffect(.degrees(paperTilt))
+                                .scaleEffect(paperZoomed110 ? 1.14 : 1)
+                                .animation(.spring(response: 0.42, dampingFraction: 0.82),
+                                           value: paperZoomed110)
+                                .gesture(printDone ? paperDrag110 : nil)
+                                .onTapGesture {
+                                    if printDone {
+                                        paperZoomed110.toggle()
+                                        // (116) B④：纸张点按放大同属
+                                        // 完成态纸面手势面，一并落痕。
+                                        Breadcrumbs.log("p116 diary paperzoom"
+                                            + " on=\(paperZoomed110 ? 1 : 0)")
+                                    }
                                 }
-                            }
-                            .padding(.top, -6)
+                                .padding(.top, -6)
+                        } else {
+                            // (117) 4-3：首帧占位纸——与真卡同
+                            // 尺寸同位姿（纸先进、内容随打印行
+                            // 扫出现，与打印机仿真语义合拍）。
+                            DiaryPaper99.paper
+                                .frame(width: Self.cardWidth110,
+                                       height: cardHeight110)
+                                .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+                                .offset(x: paperOffset.width + jitter110,
+                                        y: paperOffset.height + paperKick110)
+                                .rotationEffect(.degrees(paperTilt))
+                                .scaleEffect(paperZoomed110 ? 1.14 : 1)
+                                .padding(.top, -6)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, 18)
@@ -3875,6 +3959,14 @@ struct DiaryShareView99: View {
         }
         .colorScheme(.dark)
         .task(id: printRun) {
+            // (117) 探针⑤：.task 已启动（appear 有而本行无
+            // ⇒ .task 调度问题；本行有而 rows 无 ⇒ 起手段）。
+            Breadcrumbs.logSync("p117 diary print task start run=\(printRun)")
+            // (117) 4-3：让出一帧再挂真卡（首帧占位纸先行）。
+            if !cardMounted117 {
+                await Task.yield()
+                cardMounted117 = true
+            }
             Breadcrumbs.log("p110 diary print run=\(printRun) rows=\(rows110)")
             await runPrint110()
         }
@@ -4237,6 +4329,8 @@ struct DiaryShareView99: View {
         // (116) C⑥：打印期路由抑制门置位（落定/离页清，
         // 见 DiaryPrintGate116 与 onDisappear）。
         DiaryPrintGate116.shared.printActive = true
+        // (117) 探针：打印门进入（同步落盘）。
+        Breadcrumbs.logSync("p117 diary print gate on")
         startEntrySong110()
         let rows = rows110
         let rowMs = min(1100, max(700, 15000 / max(rows, 1)))
@@ -4257,13 +4351,22 @@ struct DiaryShareView99: View {
                 printProgress110 = (Double(row) + Double(step) / Double(steps))
                     / Double(rows)
                 try? await Task.sleep(nanoseconds: UInt64(rowMs) * 1_000_000 / UInt64(steps))
-                if Task.isCancelled { jitterTask.cancel(); return }
+                if Task.isCancelled {
+                    jitterTask.cancel()
+                    // (117) 探针：打印中途取消（同步落盘）。
+                    Breadcrumbs.logSync("p117 diary print cancelled phase=rows")
+                    return
+                }
             }
             // 字车回程：纸顿 −3.5pt 后落回。
             withAnimation(.easeOut(duration: 0.09)) { paperKick110 = -3.5 }
             try? await Task.sleep(nanoseconds: 90_000_000)
             withAnimation(.easeIn(duration: 0.09)) { paperKick110 = 0 }
-            if Task.isCancelled { jitterTask.cancel(); return }
+            if Task.isCancelled {
+                jitterTask.cancel()
+                Breadcrumbs.logSync("p117 diary print cancelled phase=kick")
+                return
+            }
         }
         printProgress110 = 1
         jitterTask.cancel()
@@ -4273,7 +4376,10 @@ struct DiaryShareView99: View {
         for step in 1...sigSteps {
             signatureFraction = Double(step) / Double(sigSteps)
             try? await Task.sleep(nanoseconds: 100_000_000)
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                Breadcrumbs.logSync("p117 diary print cancelled phase=signature")
+                return
+            }
         }
         signatureFraction = 1
         // (112) 打印页歌曲循环（Miller (111) 验收第 5 条
@@ -4287,6 +4393,13 @@ struct DiaryShareView99: View {
         // 出按 (31) 既有规则，不再受本门影响）。
         DiaryPrintGate116.shared.printActive = false
         Breadcrumbs.log("p110 diary print done")
+        // (117) 探针：打印落定（同步落盘）。
+        Breadcrumbs.logSync("p117 diary print settled")
+        // (117) 4-2：B② 基线探针改打印落定后触发——诊断
+        // 件永不与呈出/打印抢主线程（扫描已移后台，见
+        // DiaryPrintBaseProbe116）。
+        DiaryPrintBaseProbe116.run(entry: entry,
+                                   cardWidth: Self.cardWidth110)
     }
 
     /// (110) G #34：打印起播该篇的歌——已是当前曲则续
