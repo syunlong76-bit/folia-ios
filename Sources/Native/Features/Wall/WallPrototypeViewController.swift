@@ -4227,6 +4227,13 @@ final class WallPrototypeViewController: UIViewController,
         stickerLoadStarted()
         Task { [weak self] in
             guard let self else { return }
+            // (117) 种子分段计时：begin→detail 两行夹住首趟往
+            // 返，与既有 p97 seed asm（装配段）拼出种子全程构
+            // 成。(116) 实测 appear→seed ok 6.97s 而 asm 仅
+            // 52ms，时间全在往返里；往返内部再由数据层
+            // p117 seed seg detail 拆 cookie/http 两段。
+            Breadcrumbs.logSync("p117 seed begin id=\(playlistId) attempt=\(loadAttempts)")
+            let seedT0 = Date()
             do {
                 // 3.7 (7) 单趟立墙（实测推翻分页必要性）：/playlist/
                 // detail 的响应直接内嵌全部曲目对象（338/338 首全在，
@@ -4239,6 +4246,10 @@ final class WallPrototypeViewController: UIViewController,
                 // View 在位），种子等待者仍由 seedReady/flush-
                 // SeedWaiters 原路收口，不受影响。
                 let detail = try await NativeDataClient.shared.fetchPlaylistDetail(id: playlistId)
+                Breadcrumbs.logSync("p117 seed detail"
+                    + " ms=\(Int(Date().timeIntervalSince(seedT0) * 1000))"
+                    + " tracks=\(detail.tracks.count) ids=\(detail.trackIds.count)"
+                    + " total=\(detail.trackCount)")
                 let total = detail.trackCount
                 let seed = detail.tracks.map {
                     Entry(id: $0.id, title: $0.name, picUrl: $0.picUrl, subtitle: $0.artists)

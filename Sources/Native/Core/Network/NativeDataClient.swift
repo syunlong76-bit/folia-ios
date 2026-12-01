@@ -285,7 +285,18 @@ final class NativeDataClient {
 
     /// 歌单详情：元数据 + 全量 trackIds（分页队列的骨架）。
     func fetchPlaylistDetail(id: String) async throws -> NativePlaylistDetail {
+        // (117) 种子往返拆段：先量会话段（webCookie 预取一
+        // 次——getJSON 内部还会再取、命中缓存，行为不变），
+        // 余下即 LocalServer→EdgeOne→网易云的往返＋解析前
+        // 处理。(116) 实测此单趟 6.9s，客户端无串行等待可
+        // 摘，拆段是为下一包判「慢在会话还是慢在上游」。
+        let segT0 = Date()
+        _ = await webCookie()
+        let cookieMs = Int(Date().timeIntervalSince(segT0) * 1000)
         let root = try await getJSON("/api/netease/playlist/detail", query: ["id": id])
+        let totalMs = Int(Date().timeIntervalSince(segT0) * 1000)
+        Breadcrumbs.logSync("p117 seed seg detail"
+            + " ms=\(totalMs) cookieMs=\(cookieMs) httpMs=\(totalMs - cookieMs)")
         guard let detail = NativeParse.playlistDetail(root) else { throw DataError.decoding }
         return detail
     }

@@ -164,7 +164,21 @@ final class EdgeOneAPIClient {
         // 才判 timeout，hedge 失败路径要等慢腿跑满、整次取流被
         // 拖到 13.4s。本版加总时长硬顶 7s：哨兵任务到点即收官，
         // 两腿一并取消，未归腿记 pending，hedge.fail 带 cap=1。
+        // (117) 首败早收：(116) 真机日志实证（2026-12-01）——
+        // n1 腿 243ms 拿到 http401 明确失败、n0 腿全程零响应
+        // 挂死，竞速被拖满 7s 硬顶才判败（hedge.fail n0=pending
+        // n1=243ms/http401 cap=1），随后上层 400ms 后重发新一
+        // 次竞速 1.3s 即成。修法：一腿已明确失败后给未归腿
+        // 3s 宽限（grace 哨兵），仍无成功即提前判败交上层重
+        // 试，不再陪挂死腿睡满 7s。两腿都无任何回音的纯冷启
+        // 场景不触发 grace、仍走 7s 硬顶（冷极值 ~5.6s 的成
+        // 功腿不被误杀）。
         let deadlineIndex = 99
+        let graceIndex = 98
+        let hedgeT0 = Date()
+        var segGrace117 = false
+        var segCap117 = false
+        var segWinner117 = -1
         let winner: (Int, Data)? = await withTaskGroup(
             of: (Int, LegOutcome).self
         ) { group in
@@ -183,6 +197,7 @@ final class EdgeOneAPIClient {
             var firstSuccess: (Int, Data)?
             var legs: [Int: LegOutcome] = [:]
             var capped = false
+            var graceArmed = false
             for await (index, outcome) in group {
                 if index == deadlineIndex {
                     if firstSuccess == nil { capped = true }
@@ -191,9 +206,17 @@ final class EdgeOneAPIClient {
                     group.cancelAll()
                     break
                 }
+                if index == graceIndex {
+                    // (117) 宽限到期仍无成功：提前判败（未归腿
+                    // 随组取消），hedge.fail 带 grace=1。
+                    if firstSuccess == nil { segGrace117 = true }
+                    group.cancelAll()
+                    break
+                }
                 legs[index] = outcome
                 if let data = outcome.data {
                     firstSuccess = (index, data)
+                    segWinner117 = index
                     // 先成先用：取消另一路（URLSession 任务响应取消，
                     // 组排空很快），不再等慢节点跑满超时。
                     group.cancelAll()
@@ -204,16 +227,32 @@ final class EdgeOneAPIClient {
                     group.cancelAll()
                     break
                 }
+                if !graceArmed {
+                    // (117) 首腿明确失败：武装 3s 宽限哨兵。
+                    graceArmed = true
+                    group.addTask {
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        return (graceIndex, LegOutcome(
+                            data: nil, kind: "grace", elapsedMs: 3000))
+                    }
+                }
             }
+            segCap117 = capped
             if firstSuccess == nil {
                 let legText = bases.indices.map { i in
                     let leg = legs[i]
                     return "n\(i)=\(leg?.elapsedMs ?? -1)ms/\(leg?.kind ?? "pending")"
                 }.joined(separator: " ")
-                Breadcrumbs.log("hedge.fail \(legText)\(capped ? " cap=1" : "")")
+                Breadcrumbs.log("hedge.fail \(legText)\(capped ? " cap=1" : "")\(segGrace117 ? " grace=1" : "")")
             }
             return firstSuccess
         }
+        // (117) 竞速整段计时：与 hedge.fail 对读（ok=0 时看
+        // grace/cap 判早收路径是否命中）。
+        Breadcrumbs.logSync("p117 hedge seg"
+            + " ms=\(Int(Date().timeIntervalSince(hedgeT0) * 1000))"
+            + " ok=\(winner != nil ? 1 : 0) winner=\(segWinner117)"
+            + " grace=\(segGrace117 ? 1 : 0) cap=\(segCap117 ? 1 : 0)")
         guard let (index, data) = winner else {
             throw EdgeOneError.allNodesFailed
         }
@@ -337,6 +376,11 @@ final class EdgeOneAPIClient {
         // 延迟实测双峰、慢峰 2.2–4.7s，3s 正切慢峰腰部造成免费
         // 歌批量误杀，取证 forensics-2026-11-21-stream-fail §2/§5）。
         // 竞速两节点共用同一份 queryItems，同带同一 cookie。
+        // (117) 取流计时（自竞速发起到解码收口；会话串的
+        // 获取在此之前、走 webCookie 自有落痕）：(116) 实测
+        // resolve 8.4s 里竞速首败占 7s（见 requestDataHedged
+        // 的 (117) 注），下一包按 p117 hedge seg 对读。
+        let streamT0 = Date()
         let resp: NeteaseSongURLResponse
         do {
             let data = try await requestDataHedged(
@@ -346,6 +390,9 @@ final class EdgeOneAPIClient {
             )
             resp = try JSONDecoder().decode(NeteaseSongURLResponse.self, from: data)
         } catch {
+            Breadcrumbs.logSync("p117 stream seg"
+                + " ms=\(Int(Date().timeIntervalSince(streamT0) * 1000))"
+                + " songId=\(rawId) ok=0")
             Breadcrumbs.log("stream.fetch songId=\(rawId) sess=\(sessFlag) result=failed")
             // (78) 第 5 条：整次取流终败收口行——与紧邻的
             // hedge.fail 分腿行成对，下轮日志一眼判「哪腿先死、
@@ -355,9 +402,15 @@ final class EdgeOneAPIClient {
         }
         guard let urlStr = resp.data?.first?.url,
               let url = URL(string: urlStr.replacingOccurrences(of: "http://", with: "https://")) else {
+            Breadcrumbs.logSync("p117 stream seg"
+                + " ms=\(Int(Date().timeIntervalSince(streamT0) * 1000))"
+                + " songId=\(rawId) ok=missing")
             Breadcrumbs.log("stream.fetch songId=\(rawId) sess=\(sessFlag) result=missing")
             throw EdgeOneError.streamURLMissing
         }
+        Breadcrumbs.logSync("p117 stream seg"
+            + " ms=\(Int(Date().timeIntervalSince(streamT0) * 1000))"
+            + " songId=\(rawId) ok=1")
         Breadcrumbs.log("stream.fetch songId=\(rawId) sess=\(sessFlag) result=ok")
         return url
     }

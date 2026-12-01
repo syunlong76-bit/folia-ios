@@ -1092,25 +1092,72 @@ struct SearchWorkspaceView: View {
 
     private func performSearch(generation: Int, offset: Int) async {
         // (108) 落痕：搜索发起（首面）时记聚合开关态。
+        // (117) 耗时埋点：begin/done 与 fetchSongPage 的 req/
+        // detail 段、聚合 qq/kg 段、land 落表行成套，下一包
+        // 真机日志逐段读数（(116) 日志里搜索零耗时落痕）。
+        let searchT0 = Date()
         if offset == 0 {
             Breadcrumbs.log("p108 search agg"
+                + " qq=\(qqEnabled62 ? 1 : 0) kg=\(kugouEnabled62 ? 1 : 0)")
+            Breadcrumbs.logSync("p117 search begin gen=\(generation)"
                 + " qq=\(qqEnabled62 ? 1 : 0) kg=\(kugouEnabled62 ? 1 : 0)")
         }
         do {
             switch kind {
             case .song:
-                let page = try await fetchSongPage(keywords: submittedQuery, offset: offset)
-                guard generation == searchGeneration else { return }
                 if offset == 0 {
+                    // (117) 并行化：QQ/酷狗聚合与网易云页同时
+                    // 在飞（旧口径串行四段 req→detail→qq→kg，
+                    // 总耗时为四段之和、结果三波落表）。网易云
+                    // 先落地（呈现顺序与 total 口径不变），聚
+                    // 合两路随后在合并点一次性并入（一波落表，
+                    // 不再分两波 append 两度重排）。去重口径与
+                    // 旧聚合一致：QQ 按曲 id、酷狗按标题+歌手
+                    // （对网易云＋已并入的 QQ 一并去重）。
+                    async let qqItems = fetchQQItems62()
+                    async let kgItems = fetchKugouItems62()
+                    let page = try await fetchSongPage(keywords: submittedQuery, offset: offset)
+                    guard generation == searchGeneration else { return }
                     songs = page.items
-                    // (62) §3 来源聚合：勾选的 QQ/酷狗在首面
-                    // 追加（客户端聚合，按标题+歌手去重）。
-                    await aggregateExtraProviders62(generation: generation)
+                    totalCount = page.total
+                    Breadcrumbs.logSync("p117 search land wave=ne"
+                        + " n=\(page.items.count) total=\(page.total)"
+                        + " ms=\(Int(Date().timeIntervalSince(searchT0) * 1000))")
+                    let qq = await qqItems
+                    let kgResult = await kgItems
+                    guard generation == searchGeneration else { return }
+                    var merged: [SongItem] = []
+                    let knownIds = Set(songs.map { $0.track.id })
+                    merged.append(contentsOf: qq.filter {
+                        !knownIds.contains($0.track.id)
+                    })
+                    let knownKeys = Set((songs + merged).map {
+                        "\($0.track.title.lowercased())|\($0.track.artist.lowercased())"
+                    })
+                    let kgFresh = kgResult.items.filter {
+                        !knownKeys.contains(
+                            "\($0.track.title.lowercased())|\($0.track.artist.lowercased())")
+                    }
+                    merged.append(contentsOf: kgFresh)
+                    if !merged.isEmpty {
+                        songs.append(contentsOf: merged)
+                    }
+                    // (108) 酷狗落痕口径保留：n = 去重后并入数
+                    // （取数失败时不发本行、只留 kg failed 行）。
+                    if kugouEnabled62 && kgResult.ok {
+                        Breadcrumbs.log("p108 search agg kg n=\(kgFresh.count)")
+                    }
+                    Breadcrumbs.logSync("p117 search land wave=agg"
+                        + " qq=\(qq.count) kg=\(kgFresh.count)"
+                        + " total=\(songs.count)"
+                        + " ms=\(Int(Date().timeIntervalSince(searchT0) * 1000))")
                 } else {
+                    let page = try await fetchSongPage(keywords: submittedQuery, offset: offset)
+                    guard generation == searchGeneration else { return }
                     let known = Set(songs.map(\.id))
                     songs.append(contentsOf: page.items.filter { !known.contains($0.id) })
+                    totalCount = page.total
                 }
-                totalCount = page.total
             case .album, .playlist:
                 // (108) 恢复 (106)：专辑/歌单页签走网易云通路。
                 let page = try await fetchCollectionPage(kind: kind, keywords: submittedQuery, offset: offset)
@@ -1145,55 +1192,68 @@ struct SearchWorkspaceView: View {
         if generation == searchGeneration {
             isSearching = false
             isLoadingMore = false
+            if offset == 0 {
+                Breadcrumbs.logSync("p117 search done gen=\(generation)"
+                    + " ms=\(Int(Date().timeIntervalSince(searchT0) * 1000))"
+                    + " n=\(kind == .song ? songs.count : collections.count)"
+                    + " failed=\(searchFailed ? 1 : 0)")
+            }
         }
     }
 
-    /// (62) §3 来源聚合（首面、单曲页）：QQ 真发请求——
+    /// (62) §3 来源聚合取数（首面、单曲页）：QQ 真发请求——
     /// 失败只记面包屑不塞假结果；酷狗按实测形状宽松解析
     /// （data.lists：FileHash/OriSongName/SingerName/
     /// AlbumName/Duration，2026-11-21 本机实测）。(108)
     /// 与 (106) 的口径差异：原聚合注记（曾含「后端未通」
     /// 类内部文案）不进界面、只进面包屑（(107) 第 4 项
-    /// ④保留）；并入与去重逻辑与 (106) 一致（QQ 按曲
-    /// id、酷狗按标题+歌手）。
-    private func aggregateExtraProviders62(generation: Int) async {
-        if qqEnabled62 {
-            do {
-                let data = try await EdgeOneAPIClient.shared.searchRaw(
-                    provider: .qq, keywords: submittedQuery, limit: pageSize)
-                // QQ 形状未实测核对：宽松解析 data.song.list，
-                // 解不出即不并入（防假结果），只记面包屑。
-                let items = Self.parseQQSearch62(data)
-                guard generation == searchGeneration else { return }
-                if items.isEmpty {
-                    Breadcrumbs.log("p108 search agg qq empty")
-                } else {
-                    let known = Set(songs.map { $0.track.id })
-                    songs.append(contentsOf: items.filter { !known.contains($0.track.id) })
-                    Breadcrumbs.log("p108 search agg qq n=\(items.count)")
-                }
-            } catch {
-                Breadcrumbs.log("p108 search agg qq failed")
+    /// ④保留）。
+    /// (117) 拆分：本组函数只取数＋解析＋分段计时，不碰结
+    /// 果表；并入与去重在 performSearch 的合并点一次性做
+    /// （与旧串行版口径一致：QQ 按曲 id、酷狗按标题+歌手）。
+    /// 未启用/失败一律回空数组。
+    private func fetchQQItems62() async -> [SongItem] {
+        guard qqEnabled62 else { return [] }
+        let segT0 = Date()
+        do {
+            let data = try await EdgeOneAPIClient.shared.searchRaw(
+                provider: .qq, keywords: submittedQuery, limit: pageSize)
+            // QQ 形状未实测核对：宽松解析 data.song.list，
+            // 解不出即不并入（防假结果），只记面包屑。
+            let items = Self.parseQQSearch62(data)
+            Breadcrumbs.logSync("p117 search seg qq"
+                + " ms=\(Int(Date().timeIntervalSince(segT0) * 1000))"
+                + " n=\(items.count) ok=1")
+            if items.isEmpty {
+                Breadcrumbs.log("p108 search agg qq empty")
+            } else {
+                Breadcrumbs.log("p108 search agg qq n=\(items.count)")
             }
+            return items
+        } catch {
+            Breadcrumbs.logSync("p117 search seg qq"
+                + " ms=\(Int(Date().timeIntervalSince(segT0) * 1000)) ok=0")
+            Breadcrumbs.log("p108 search agg qq failed")
+            return []
         }
-        if kugouEnabled62 {
-            do {
-                let data = try await EdgeOneAPIClient.shared.searchRaw(
-                    provider: .kugou, keywords: submittedQuery, limit: pageSize)
-                let items = Self.parseKugouSearch62(data)
-                guard generation == searchGeneration else { return }
-                let known = Set(songs.map {
-                    "\($0.track.title.lowercased())|\($0.track.artist.lowercased())"
-                })
-                let fresh = items.filter {
-                    !known.contains(
-                        "\($0.track.title.lowercased())|\($0.track.artist.lowercased())")
-                }
-                songs.append(contentsOf: fresh)
-                Breadcrumbs.log("p108 search agg kg n=\(fresh.count)")
-            } catch {
-                Breadcrumbs.log("p108 search agg kg failed")
-            }
+    }
+
+    private func fetchKugouItems62() async -> (items: [SongItem], ok: Bool) {
+        guard kugouEnabled62 else { return ([], true) }
+        let segT0 = Date()
+        do {
+            let data = try await EdgeOneAPIClient.shared.searchRaw(
+                provider: .kugou, keywords: submittedQuery, limit: pageSize)
+            let items = Self.parseKugouSearch62(data)
+            Breadcrumbs.logSync("p117 search seg kg"
+                + " ms=\(Int(Date().timeIntervalSince(segT0) * 1000))"
+                + " n=\(items.count) ok=1")
+            return (items, true)
+        } catch {
+            Breadcrumbs.logSync("p117 search seg kg"
+                + " ms=\(Int(Date().timeIntervalSince(segT0) * 1000)) ok=0")
+            Breadcrumbs.log("p108 search agg kg failed")
+            return ([], false)
         }
     }
 
@@ -1248,6 +1308,9 @@ struct SearchWorkspaceView: View {
     /// album 不带 picUrl，只有 picId）。补封面失败则回退无封
     /// 面行，不整页失败。
     private func fetchSongPage(keywords: String, offset: Int) async throws -> (items: [SongItem], total: Int) {
+        // (117) 分段计时：req = /search 往返＋解码，detail =
+        // /song/detail 批量补封面往返（旧串行链的第 1、2 段）。
+        let reqT0 = Date()
         let data = try await EdgeOneAPIClient.shared.requestData(
             provider: .netease,
             path: "/search",
@@ -1260,12 +1323,21 @@ struct SearchWorkspaceView: View {
         )
         let response = try JSONDecoder().decode(SearchSongResponse.self, from: data)
         let rawSongs = response.result?.songs ?? []
+        Breadcrumbs.logSync("p117 search seg req"
+            + " ms=\(Int(Date().timeIntervalSince(reqT0) * 1000))"
+            + " off=\(offset) n=\(rawSongs.count)")
 
         var detailedById: [Int: FoliaTrack] = [:]
-        if !rawSongs.isEmpty,
-           let detailed = try? await EdgeOneAPIClient.shared.fetchSongDetails(ids: rawSongs.map(\.id)) {
-            for track in detailed {
-                detailedById[searchNumericId(of: track)] = track
+        if !rawSongs.isEmpty {
+            let detT0 = Date()
+            let detailed = try? await EdgeOneAPIClient.shared.fetchSongDetails(ids: rawSongs.map(\.id))
+            Breadcrumbs.logSync("p117 search seg detail"
+                + " ms=\(Int(Date().timeIntervalSince(detT0) * 1000))"
+                + " n=\(detailed?.count ?? -1)")
+            if let detailed {
+                for track in detailed {
+                    detailedById[searchNumericId(of: track)] = track
+                }
             }
         }
 
@@ -1281,6 +1353,8 @@ struct SearchWorkspaceView: View {
 
     /// 专辑 / 歌单页：代理 /search 的 type=10 / 1000（2026-11-16 实测支持，形状见 DTO）。
     private func fetchCollectionPage(kind: SearchKind, keywords: String, offset: Int) async throws -> (items: [SearchCollection], total: Int) {
+        // (117) 集合页同样落一段计时，与单曲链对读。
+        let collT0 = Date()
         let data = try await EdgeOneAPIClient.shared.requestData(
             provider: .netease,
             path: "/search",
@@ -1307,6 +1381,9 @@ struct SearchWorkspaceView: View {
                     trackCount: album.size ?? 0
                 )
             }
+            Breadcrumbs.logSync("p117 search seg coll"
+                + " ms=\(Int(Date().timeIntervalSince(collT0) * 1000))"
+                + " kind=album n=\(items.count)")
             return (items, response.result?.albumCount ?? items.count)
         case .playlist:
             let response = try JSONDecoder().decode(SearchPlaylistResponse.self, from: data)
@@ -1322,6 +1399,9 @@ struct SearchWorkspaceView: View {
                     trackCount: playlist.trackCount ?? 0
                 )
             }
+            Breadcrumbs.logSync("p117 search seg coll"
+                + " ms=\(Int(Date().timeIntervalSince(collT0) * 1000))"
+                + " kind=playlist n=\(items.count)")
             return (items, response.result?.playlistCount ?? items.count)
         case .song:
             // 单曲不走集合页（performSearch 已分流），到这里返回空页。
