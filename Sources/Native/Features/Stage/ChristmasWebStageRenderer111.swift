@@ -29,6 +29,15 @@ import WebKit
 // showcase 构建 md5 278632d553de2c8836d5e6dfdbee11f5，另注入
 // (113) 旋转回执 rotack 监听，见 §二.2）。最终锁定以 Miller 对独立网页版的测试结论
 // 为准（report-111 单列）。
+//
+// (117) 常驻化：(116) 真机实证每次切入 christmas 都新建
+// WKWebView 冷启、约 6.9s 才出第一帧实景（hb tris=-1 期），
+// 且无跨次复用。改由 ChristmasWebResident117 在 App 生命周期
+// 内单例保活 WebView：渲染方 mount 时认领、unmount 只驻车
+// （摘视图＋末次暂停 sync），场景已加载状态（2.45M 三角形
+// 资产）不销毁；预热在进墙空闲（当前样式＝christmas）与下
+// 一首预备（记忆/导演样式＝christmas）两点位提前触发。内存
+// 红线守护：驻车态收到内存警告即真销毁，在屏使用中不动。
 
 /// 本地资源服务：app-xmas111://page/<相对路径> → Bundle 的
 /// ChristmasWeb 文件夹。路径穿越直接拒。
@@ -79,6 +88,240 @@ private final class ChristmasWebSchemeHandler111: NSObject,
                  stop urlSchemeTask: WKURLSchemeTask) {}
 }
 
+/// (117) 圣诞 WebView 常驻单元：单例持有 WKWebView 与页面
+/// 状态，页面的导航/消息事件（hb 心跳、rotack 回执、进程
+/// 死亡重载）由本单元常驻接收，再转发给当前认领的渲染方——
+/// 预热期/驻车期无人认领时只更新自身状态（ready、最近一帧
+/// hb），不丢事件。渲染方仍由注册表工厂逐次新建，本单元只
+/// 保活昂贵的那一层（WebContent 进程＋已加载场景）。
+private final class ChristmasWebResident117: NSObject {
+    static let shared = ChristmasWebResident117()
+
+    private(set) var webView: WKWebView?
+    private var schemeHandler: ChristmasWebSchemeHandler111?
+    private(set) var pageReady = false
+    private weak var activeRenderer: ChristmasWebStageRenderer111?
+
+    /// 最近一记页面 rotack（语义同 (113)，存本单元供渲染方
+    /// 透传读取——回执在驻车/换装间隙到达也不丢）。
+    var lastRotack113: (iw: Int, ih: Int, bufW: Int,
+        bufH: Int, rafMs: Int, at: CFTimeInterval)?
+
+    // 首帧探针（(117)）：arm 起点＝认领时刻（用户感知的切入
+    // 时刻）；页面在认领前已出实景（预热/驻车命中）则认领
+    // 当场以 ms=0 ready=1 结算。
+    private var firstFrameArmAt117: CFTimeInterval = 0
+    private var firstFrameArmed117 = false
+    private var firstFrameReuse117 = false
+    private var lastHBTris117 = -1
+    private var lastHBAt117: CFTimeInterval = 0
+    private var parkedAt117: CFTimeInterval = 0
+    private var createCount117 = 0
+
+    private override init() {
+        super.init()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(memoryWarning117),
+            name: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil)
+    }
+
+    /// 场景是否已暖：最近 5s 内有 tris>0 的 hb（驻车期页面
+    /// 被系统挂起、hb 停发时按未暖处理，认领后重新 arm）。
+    private var sceneWarm117: Bool {
+        lastHBTris117 > 0
+            && CACurrentMediaTime() - lastHBAt117 <= 5
+    }
+
+    private func createWebView117() -> WKWebView {
+        let handler = ChristmasWebSchemeHandler111()
+        schemeHandler = handler
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(handler, forURLScheme: "app-xmas111")
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        let content = WKUserContentController()
+        content.add(self, name: "xmas111")
+        config.userContentController = content
+        let wv = WKWebView(frame: UIScreen.main.bounds,
+                           configuration: config)
+        wv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        wv.isOpaque = false
+        wv.backgroundColor = .black
+        wv.scrollView.isScrollEnabled = false
+        wv.scrollView.bounces = false
+        wv.navigationDelegate = self
+        webView = wv
+        createCount117 += 1
+        if let url = URL(string: "app-xmas111://page/index.html") {
+            wv.load(URLRequest(url: url))
+        }
+        Breadcrumbs.log("p117 xmas web create n=\(createCount117)")
+        return wv
+    }
+
+    /// 预热：无 WebView 才建（已建/已认领恒为空操作）。
+    func prewarm117() {
+        guard webView == nil else {
+            Breadcrumbs.log("p117 xmas prewarm skip reason=exists")
+            return
+        }
+        _ = createWebView117()
+        Breadcrumbs.log("p117 xmas prewarm begin")
+    }
+
+    /// 认领：渲染方 mount 时调用。返回应挂进渲染方视图的
+    /// WebView；reused＝本次认领前 WebView 已存在（预热或驻
+    /// 车命中），ready＝页面已加载完成。
+    func attach117(to renderer: ChristmasWebStageRenderer111)
+        -> (wv: WKWebView, reused: Bool, ready: Bool) {
+        let reused = webView != nil
+        let wv = webView ?? createWebView117()
+        let stolen = activeRenderer != nil && activeRenderer !== renderer
+        activeRenderer = renderer
+        let parkMs = parkedAt117 > 0
+            ? Int((CACurrentMediaTime() - parkedAt117) * 1000) : -1
+        parkedAt117 = 0
+        Breadcrumbs.log("p117 xmas attach reused=\(reused ? 1 : 0)"
+            + " ready=\(pageReady ? 1 : 0)"
+            + " stolen=\(stolen ? 1 : 0) parkMs=\(parkMs)"
+            + " footprintMB=\(Breadcrumbs.footprintMB97())")
+        if sceneWarm117 {
+            Breadcrumbs.log("p117 xmas firstframe ms=0"
+                + " reused=\(reused ? 1 : 0) ready=1")
+            firstFrameArmed117 = false
+        } else {
+            firstFrameArmAt117 = CACurrentMediaTime()
+            firstFrameArmed117 = true
+            firstFrameReuse117 = reused
+        }
+        return (wv, reused, pageReady)
+    }
+
+    /// 驻车：渲染方 unmount 时调用。只解除认领，WebView 与
+    /// 已加载场景原样保活；非当前认领方的迟到 detach 忽略
+    /// （交叉淡入旧层收尾不得误拆新一轮认领）。
+    func detach117(from renderer: ChristmasWebStageRenderer111) {
+        guard activeRenderer === renderer else { return }
+        activeRenderer = nil
+        parkedAt117 = CACurrentMediaTime()
+        Breadcrumbs.log("p117 xmas park"
+            + " footprintMB=\(Breadcrumbs.footprintMB97())")
+    }
+
+    /// 桥下发：仅当前认领方且页面就绪时执行（驻车期渲染方
+    /// 的迟到 sync 天然被挡）。
+    func evaluate117(_ js: String,
+                     from renderer: ChristmasWebStageRenderer111) {
+        guard activeRenderer === renderer, pageReady,
+              let wv = webView else { return }
+        wv.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    /// 内存红线守护：驻车态收到内存警告才真销毁（冷启代价
+    /// 只在系统压力下重付）；在屏使用中不动，舞台侧另有
+    /// 450MB 换装门控收口。
+    @objc private func memoryWarning117() {
+        guard let wv = webView else { return }
+        guard activeRenderer == nil else {
+            Breadcrumbs.log("p117 xmas web memwarn keep=attached")
+            return
+        }
+        wv.stopLoading()
+        wv.navigationDelegate = nil
+        wv.configuration.userContentController
+            .removeScriptMessageHandler(forName: "xmas111")
+        wv.removeFromSuperview()
+        webView = nil
+        schemeHandler = nil
+        pageReady = false
+        lastHBTris117 = -1
+        firstFrameArmed117 = false
+        Breadcrumbs.log("p117 xmas web release reason=memwarn")
+    }
+}
+
+extension ChristmasWebResident117: WKNavigationDelegate {
+    func webView(_ webView: WKWebView,
+                 didFinish navigation: WKNavigation!) {
+        pageReady = true
+        Breadcrumbs.log("p111 xmas web ready")
+        activeRenderer?.xmasPageReady117()
+    }
+
+    func webView(_ webView: WKWebView,
+                 didFail navigation: WKNavigation!,
+                 withError error: Error) {
+        Breadcrumbs.log("p111 xmas web navfail \(error.localizedDescription)")
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // WebContent 进程死亡：整页重载（资源全本地、代价低）。
+        Breadcrumbs.log("p111 xmas web proc-term reload")
+        pageReady = false
+        lastHBTris117 = -1
+        if activeRenderer != nil {
+            firstFrameArmAt117 = CACurrentMediaTime()
+            firstFrameArmed117 = true
+            firstFrameReuse117 = true
+        }
+        if let url = URL(string: "app-xmas111://page/index.html") {
+            webView.load(URLRequest(url: url))
+        }
+    }
+}
+
+extension ChristmasWebResident117: WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
+        guard message.name == "xmas111",
+              let body = message.body as? [String: Any] else { return }
+        // (113) §二.2：页面 resize 回执（语义不变，接收方改
+        // 常驻单元）：宿主 landed 有界等待据此判 verify。
+        if body["type"] as? String == "rotack" {
+            let iw = (body["iw"] as? NSNumber)?.intValue ?? -1
+            let ih = (body["ih"] as? NSNumber)?.intValue ?? -1
+            let bw = (body["bufW"] as? NSNumber)?.intValue ?? -1
+            let bh = (body["bufH"] as? NSNumber)?.intValue ?? -1
+            let raf = (body["rafMs"] as? NSNumber)?.intValue ?? -1
+            lastRotack113 = (iw, ih, bw, bh, raf, CACurrentMediaTime())
+            Breadcrumbs.log("p113 xmas rotack"
+                + " gen=\(activeRenderer?.rotationRebuildToken ?? -1)"
+                + " iw=\(iw) ih=\(ih) buf=\(bw)x\(bh)"
+                + " rAFms=\(raf)")
+            activeRenderer?.onRotack113?()
+            return
+        }
+        guard body["type"] as? String == "hb" else { return }
+        let fps = (body["fps"] as? NSNumber)?.doubleValue ?? -1
+        let tris = (body["tris"] as? NSNumber)?.intValue ?? -1
+        lastHBTris117 = tris
+        lastHBAt117 = CACurrentMediaTime()
+        Breadcrumbs.log("p111 xmas web hb"
+            + " fps=\(String(format: "%.1f", fps))"
+            + " tris=\(tris)"
+            + " footprintMB=\(Breadcrumbs.footprintMB97())")
+        // (117) 横屏 fps 判读补件：hb 逐条带方向/WebView 帧/
+        // 屏幕 scale——(116) 实证横竖屏 tris 与 buffer 像素量
+        // 相同而 fps 成档腰斩，下一轮据本行分清页面渲染
+        // regime 与原生合成侧责任，原生本轮不凭猜改。
+        let b = webView?.bounds ?? .zero
+        Breadcrumbs.log("p117 xmas hb"
+            + " orient=\(b.width > b.height ? "land" : "port")"
+            + " bounds=\(Int(b.width))x\(Int(b.height))"
+            + " scale=\(Int(UIScreen.main.scale))"
+            + " fps=\(String(format: "%.1f", fps))"
+            + " tris=\(tris)")
+        // 首帧结算：arm 后首个 tris>0 的 hb 即第一帧实景。
+        if firstFrameArmed117, tris > 0 {
+            firstFrameArmed117 = false
+            let ms = Int((CACurrentMediaTime() - firstFrameArmAt117) * 1000)
+            Breadcrumbs.log("p117 xmas firstframe ms=\(ms)"
+                + " reused=\(firstFrameReuse117 ? 1 : 0) ready=0")
+        }
+    }
+}
+
 final class ChristmasWebStageRenderer111: NSObject, LyricStageRenderer {
     let view: UIView = {
         let v = UIView()
@@ -92,12 +335,15 @@ final class ChristmasWebStageRenderer111: NSObject, LyricStageRenderer {
                                supportsLineSeek: true)
     }
 
-    private var webView: WKWebView?
-    private var schemeHandler: ChristmasWebSchemeHandler111?
+    /// (117) WebView 本体归常驻单元持有，本类只弱引用作
+    /// 视图层级操作（挂入/摘出本渲染方视图）。
+    private weak var webView: WKWebView?
     private weak var edgeShield111: UIView?
     private var context: LyricStageContext?
-    private var pageReady111 = false
-    private var disposed111 = false
+    /// 页面就绪状态归常驻单元（预热期即可能就绪），透传读。
+    private var pageReady111: Bool {
+        ChristmasWebResident117.shared.pageReady
+    }
     /// 已下发桥的曲目签名（trackId＋行数＋首行起始），切歌/
     /// 歌词到货才重发 setTrack，同曲 sync 走轻量通路。
     private var sentTrackKey111: String?
@@ -114,9 +360,12 @@ final class ChristmasWebStageRenderer111: NSObject, LyricStageRenderer {
 
     /// 最近一记页面 rotack（页面 resize 处理完成后回 post：
     /// innerWidth/innerHeight/drawingBuffer 宽高/resize 后
-    /// 首个 rAF 毫秒数＋到达时刻）。
-    private(set) var lastRotack113: (iw: Int, ih: Int, bufW: Int,
-        bufH: Int, rafMs: Int, at: CFTimeInterval)?
+    /// 首个 rAF 毫秒数＋到达时刻）。(117) 存储移常驻单元
+    /// （回执接收方），本处透传读，口径不变。
+    var lastRotack113: (iw: Int, ih: Int, bufW: Int,
+        bufH: Int, rafMs: Int, at: CFTimeInterval)? {
+        ChristmasWebResident117.shared.lastRotack113
+    }
     /// rotack 到达回调（宿主在 landed 有界等待时挂）。
     var onRotack113: (() -> Void)?
 
@@ -132,39 +381,71 @@ final class ChristmasWebStageRenderer111: NSObject, LyricStageRenderer {
 
     func mount(context: LyricStageContext) {
         self.context = context
-        guard webView == nil else { return }
-        let handler = ChristmasWebSchemeHandler111()
-        schemeHandler = handler
-        let config = WKWebViewConfiguration()
-        config.setURLSchemeHandler(handler, forURLScheme: "app-xmas111")
-        config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
-        let content = WKUserContentController()
-        content.add(self, name: "xmas111")
-        config.userContentController = content
-        let wv = WKWebView(frame: view.bounds, configuration: config)
-        wv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        wv.isOpaque = false
-        wv.backgroundColor = .black
-        wv.scrollView.isScrollEnabled = false
-        wv.scrollView.bounces = false
-        wv.navigationDelegate = self
-        view.addSubview(wv)
+        // (117) 认领常驻 WebView：首次为冷建（创建在常驻单
+        // 元内），其后为预热/驻车命中、视图直接过户到本渲
+        // 染方视图下，页面与场景不重载。
+        let attach = ChristmasWebResident117.shared.attach117(to: self)
+        let wv = attach.wv
         webView = wv
+        if wv.superview !== view {
+            wv.removeFromSuperview()
+            if view.bounds.width > 0, view.bounds.height > 0 {
+                wv.frame = view.bounds
+            }
+            wv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(wv)
+        }
         // 左缘 20pt 命中盾：舞台右滑退出是左缘起手（EdgeBack
         // 装在宿主 VC 上）——WKWebView 自身手势可能在边缘抢
         // 触摸，盾为纯 UIView（不带识别器），触摸落盾后宿主
         // 边缘识别器独占，与 17 式网页运行的退出通路同效。
-        let shield = UIView(frame: CGRect(x: 0, y: 0, width: 20,
-                                          height: view.bounds.height))
-        shield.autoresizingMask = [.flexibleHeight]
-        shield.backgroundColor = .clear
-        view.addSubview(shield)
-        edgeShield111 = shield
-        if let url = URL(string: "app-xmas111://page/index.html") {
-            wv.load(URLRequest(url: url))
+        if let shield = edgeShield111, shield.superview === view {
+            view.bringSubviewToFront(shield)
+        } else {
+            let shield = UIView(frame: CGRect(x: 0, y: 0, width: 20,
+                                              height: view.bounds.height))
+            shield.autoresizingMask = [.flexibleHeight]
+            shield.backgroundColor = .clear
+            view.addSubview(shield)
+            edgeShield111 = shield
         }
         Breadcrumbs.log("p111 xmas web mount")
+    }
+
+    /// (117) 常驻单元页面加载完成回调（原 WKNavigationDelegate
+    /// didFinish 本体）：补发挂起的曲目与一次 sync。
+    func xmasPageReady117() {
+        flushTrack111()
+        if let position = context?.positionNow() {
+            syncJS111(position: position)
+        }
+    }
+
+    /// (117) 预热入口（下一首预备线调用，无条件版）：把圣诞
+    /// WebView 的创建＋页面加载提前到切入之前付清。
+    static func prewarm117() {
+        ChristmasWebResident117.shared.prewarm117()
+    }
+
+    private static var prewarmScheduled117 = false
+
+    /// (117) 预热入口（进墙空闲版）：本进程首次进墙且当前
+    /// 样式为 christmas 时，3s 后预热（触发点在墙 appear；
+    /// 样式已变则作罢）。只为「以 christmas 开台」这一实证
+    /// 路径付常驻内存，其余路径由下一首预备线按逐歌样式
+    /// 触发，不无条件预载。
+    static func prewarm117IfCurrentStyle() {
+        guard !prewarmScheduled117 else { return }
+        guard StageStyleStore.currentStyleId == "christmas" else { return }
+        prewarmScheduled117 = true
+        Breadcrumbs.log("p117 xmas prewarm sched src=wall")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            guard StageStyleStore.currentStyleId == "christmas" else {
+                Breadcrumbs.log("p117 xmas prewarm skip reason=style-changed")
+                return
+            }
+            ChristmasWebResident117.shared.prewarm117()
+        }
     }
 
     func applySnapshot(_ snapshot: LyricStageSnapshot) {
@@ -267,89 +548,27 @@ final class ChristmasWebStageRenderer111: NSObject, LyricStageRenderer {
     }
 
     private func evalJS111(_ js: String) {
-        guard pageReady111, let wv = webView, !disposed111 else { return }
-        wv.evaluateJavaScript(js, completionHandler: nil)
+        // (117) 下发经由常驻单元：仅当前认领方且页面就绪
+        // 时执行（认领校验在单元内）。
+        ChristmasWebResident117.shared.evaluate117(js, from: self)
     }
 
-    /// 退出序（DS 口径）：JS dispose→停载→摘除→释放。
+    /// (117) 驻车序（替代 (111) 的销毁序）：先经桥发一记
+    /// 暂停 sync 让页面停在暂停态，再摘 WebView、交常驻单
+    /// 元保活。JS dispose/停载/释放不再于每次离场发生——
+    /// 只在常驻单元真销毁时（驻车态内存警告）执行。
+    /// 本方法仍是 setLifecycle(.destroyed) 与 unmount 的共
+    /// 同出口，宿主契约不变（crumb 名沿用 teardown）。
     private func teardown111() {
-        guard !disposed111 else { return }
-        disposed111 = true
         if pageReady111 {
-            webView?.evaluateJavaScript(
-                "window.FoliaXmas && window.FoliaXmas.dispose()",
-                completionHandler: nil)
+            playing111 = false
+            if let position = context?.positionNow() {
+                syncJS111(position: position)
+            }
         }
-        webView?.stopLoading()
-        webView?.navigationDelegate = nil
-        webView?.configuration.userContentController
-            .removeScriptMessageHandler(forName: "xmas111")
         webView?.removeFromSuperview()
         webView = nil
-        schemeHandler = nil
-        pageReady111 = false
+        ChristmasWebResident117.shared.detach117(from: self)
         Breadcrumbs.log("p111 xmas web teardown")
-    }
-}
-
-extension ChristmasWebStageRenderer111: WKNavigationDelegate {
-    func webView(_ webView: WKWebView,
-                 didFinish navigation: WKNavigation!) {
-        pageReady111 = true
-        Breadcrumbs.log("p111 xmas web ready")
-        flushTrack111()
-        if let position = context?.positionNow() {
-            syncJS111(position: position)
-        }
-    }
-
-    func webView(_ webView: WKWebView,
-                 didFail navigation: WKNavigation!,
-                 withError error: Error) {
-        Breadcrumbs.log("p111 xmas web navfail \(error.localizedDescription)")
-    }
-
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        // WebContent 进程死亡：整页重载（资源全本地、代价低）。
-        Breadcrumbs.log("p111 xmas web proc-term reload")
-        pageReady111 = false
-        if let url = URL(string: "app-xmas111://page/index.html") {
-            webView.load(URLRequest(url: url))
-        }
-    }
-}
-
-extension ChristmasWebStageRenderer111: WKScriptMessageHandler {
-    func userContentController(_ userContentController: WKUserContentController,
-                               didReceive message: WKScriptMessage) {
-        guard message.name == "xmas111",
-              let body = message.body as? [String: Any] else { return }
-        // (113) §二.2：页面 resize 回执——页面侧 resize 处
-        // 理完成后 post（iw/ih＝innerWidth/innerHeight、
-        // buf＝drawingBuffer 宽高、rafMs＝resize 事件→处
-        // 理后首个 rAF 的毫秒数）。宿主落 p113 xmas
-        // rotack 并据此判 landed-verify（有界等 ≤400ms、
-        // 超时照常揭盖），不再 force 重建代偿。
-        if body["type"] as? String == "rotack" {
-            let iw = (body["iw"] as? NSNumber)?.intValue ?? -1
-            let ih = (body["ih"] as? NSNumber)?.intValue ?? -1
-            let bw = (body["bufW"] as? NSNumber)?.intValue ?? -1
-            let bh = (body["bufH"] as? NSNumber)?.intValue ?? -1
-            let raf = (body["rafMs"] as? NSNumber)?.intValue ?? -1
-            lastRotack113 = (iw, ih, bw, bh, raf, CACurrentMediaTime())
-            Breadcrumbs.log("p113 xmas rotack"
-                + " gen=\(rotationRebuildToken)"
-                + " iw=\(iw) ih=\(ih) buf=\(bw)x\(bh)"
-                + " rAFms=\(raf)")
-            onRotack113?()
-            return
-        }
-        guard body["type"] as? String == "hb" else { return }
-        let fps = (body["fps"] as? NSNumber)?.doubleValue ?? -1
-        let tris = (body["tris"] as? NSNumber)?.intValue ?? -1
-        Breadcrumbs.log("p111 xmas web hb"
-            + " fps=\(String(format: "%.1f", fps))"
-            + " tris=\(tris)"
-            + " footprintMB=\(Breadcrumbs.footprintMB97())")
     }
 }

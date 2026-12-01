@@ -737,6 +737,10 @@ final class HomeWallViewController: UIViewController,
         refreshHomeTrackPill62()
         Breadcrumbs.log("wall.appear kind=home")
         Breadcrumbs.log("home appear")
+        // (117) 圣诞 WebView 空闲预热：当前样式为 christmas
+        // 时首次进墙排 3s 后预载常驻 WebView（一次性、样式
+        // 守卫在渲染方静态方法内），切入 christmas 不再冷启。
+        ChristmasWebStageRenderer111.prewarm117IfCurrentStyle()
         // (113) §1.5：布局落定后 deck 再断言一次。
         deckNavAssert114(trigger: "didAppear")
         // (82) 第 4 条：岛中央簇强制重发（页态=home）。

@@ -439,14 +439,13 @@ final class StageViewController: UIViewController {
         // ①双击绑歌名的识别器已整路摘除（原 stageHeader-
         //   DoubleTapped 及其 view 级双击识别器删除）——双击
         //   不再有任何歌名行为；
-        // ②单击显示歌名：singleTap74 的回调走 (76) 显式时
-        //   序门（排 0.35s、三击识别取消＋抑制窗）——三击
-        //   序列中歌名全程不出现（治旧病：三击途中点按被
-        //   先行识别、切特效时歌名跟着闪）；真单击延迟约
-        //   一个多击窗口（≈0.35s，Miller 已认可接受范围）。
-        //   原 (74) 的 require(toFail: 三击) 跨视图接线已
-        //   摘除（(76) ⑦静态审：接线完整但啮合不可证、真
-        //   机失效，见 stageHeaderSingleTapped74 注）；
+        // ②单击显示歌名：(76) 曾走显式时序门（排 0.35s、
+        //   三击识别取消＋抑制窗）；(117) 改以 require
+        //   (toFail: 三击) 为主门（接线在三击装配处，两识
+        //   别器齐备后执行），时序门降为 0.1s 防抖＋兜底
+        //   ——三击序列中歌名全程不出现（治旧病：三击途中
+        //   点按被先行识别、切特效时歌名跟着闪）；真单击
+        //   延迟约一个多击窗口（Miller 已认可接受范围）；
         // ③单击观察器保留：不消费触摸、只在顶栏可见时即时
         //   顺延隐藏计时（不等 ②的延迟，防计时在延迟内到点）。
         let singleTap74 = UITapGestureRecognizer(
@@ -469,7 +468,14 @@ final class StageViewController: UIViewController {
     /// 三击识别即取消排期并开 0.4s 抑制窗——无论两识别
     /// 器同帧回调谁先谁后，三击序列里歌名都不出现（不
     /// 闪）；真单击到点未被取消才 showStageHeader。
+    /// (117) 主门改回 require(toFail: 三击)（见
+    /// installStyleCycleRecognizers）：本回调被调用即代表
+    /// 三击判定已落空（系统多击窗 ≈0.3s 为 Miller 接受的
+    /// 延迟本体），此处排期只作回调合并防抖（连点/双击的
+    /// 重复回调收成一次 show）＋给三击回调同帧取消留窗，
+    /// 由 0.35s 缩为 0.1s；抑制窗与到点复查保留作兜底。
     @objc private func stageHeaderSingleTapped74() {
+        Breadcrumbs.log("p117 tap single")
         let now = CACurrentMediaTime()
         guard now >= headerShowSuppressUntil else {
             Breadcrumbs.log("stage.tap76 skip=triple")
@@ -494,11 +500,12 @@ final class StageViewController: UIViewController {
                 return
             }
             Breadcrumbs.log("stage.tap76 fire")
+            Breadcrumbs.log("p117 tap single fired")
             self.showStageHeader(source: "tap76")
         }
         headerShowWorkItem = work
         Breadcrumbs.log("stage.tap76 sched")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35,
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1,
                                       execute: work)
     }
 
@@ -616,9 +623,31 @@ final class StageViewController: UIViewController {
         // 三击识别时在 styleCycleTripleTapped 内取消单击
         // 排期并开抑制窗。装配顺序仍为顶栏识别器先行。
         Breadcrumbs.log("stage.tap76 gate=timer")
+        // (117) 单击/三击分离定案（Miller 拍板，覆盖 (76)
+        // 纯时序门）：(116) 真机复现三击仍闪歌名——时序门
+        // 的洞是真人三击间隔常大于 0.35s 排期，第二下未落
+        // 第一下的 show 已先行触发。改以 require(toFail:)
+        // 为主门：本处执行时顶栏单击识别器已装配（装配顺
+        // 序顶栏先行、引用 stageHeaderSingleTap74 在位），
+        // 单击回调只在三击识别失败后才被系统放行（等待约
+        // 一个多击窗 ≈0.3s，Miller 已知并接受）；时序门降
+        // 为回调合并防抖＋抑制窗同帧兜底，不再承担主判定。
+        if let single = stageHeaderSingleTap74 {
+            single.require(toFail: tripleTap)
+            Breadcrumbs.log("p117 tap gate wired=1 mode=requireToFail")
+        } else {
+            Breadcrumbs.log("p117 tap gate wired=0 reason=no-single")
+        }
     }
 
     @objc private func styleCycleTripleTapped() {
+        // (117) 判定落痕：pendingShow＝三击成立时单击 show
+        // 是否已有待触发排期——require(toFail:) 主门啮合时
+        // 单击回调根本不会先行到达、恒为 0；若为 1 说明主
+        // 门未啮合、本次靠时序门兜底拦下，下一轮判读据此
+        // 分清两条通路的实际工作状态。
+        Breadcrumbs.log("p117 tap triple"
+            + " pendingShow=\(headerShowWorkItem != nil ? 1 : 0)")
         // (76) 时序门：三击成立 → 单击的待触发 show 作废
         // （歌名不闪），抑制窗盖住同帧回调次序差。
         headerShowSuppressUntil = CACurrentMediaTime() + 0.4

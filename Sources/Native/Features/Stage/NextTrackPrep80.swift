@@ -167,6 +167,11 @@ final class NextTrackPrep80 {
         if let validStyle, StageRuntimeStore.isWeb(validStyle) {
             WebEffectBridge.shared.prewarmEffectPage80()
         }
+        if validStyle == "christmas" {
+            // (117) 下一首记忆样式为圣诞：常驻 WebView 提前
+            // 预热（与网页样式预热同点位），切歌进圣诞不冷启。
+            ChristmasWebStageRenderer111.prewarm117()
+        }
         Breadcrumbs.log("prep.arm80 track=\(track.id) style=\(validStyle ?? "-")")
         let duration = track.duration
         prepTask = Task { [weak self] in
@@ -191,6 +196,10 @@ final class NextTrackPrep80 {
                     slotStyle = pick.styleId
                     if StageRuntimeStore.isWeb(pick.styleId) {
                         WebEffectBridge.shared.prewarmEffectPage80()
+                    }
+                    if pick.styleId == "christmas" {
+                        // (117) 导演选圣诞：同点位预热常驻 WebView。
+                        ChristmasWebStageRenderer111.prewarm117()
                     }
                 }
             }
