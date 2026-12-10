@@ -1405,7 +1405,15 @@ final class DeckShellHider118 {
         pending = nil
         let d = duration ?? UIView.inheritedAnimationDuration
         guard hidden, d > 0 else {
-            for layer in layers { layer?.isHidden = hidden }
+            // (119) ②：即时置位时同步把 alpha 归一到 1——
+            // 进度驱动淡变（applyProgress119）被接管/打断后
+            // 壳层可能停在中间 alpha，非动画语境（边沿复位/
+            // 减动效/旋转重断言）走到这里必须复原不透明，
+            // 不许把半透明残值带进稳态。
+            for layer in layers {
+                layer?.isHidden = hidden
+                layer?.alpha = 1
+            }
             return
         }
         Breadcrumbs.log("p118 deck shellhide host=\(host)"
@@ -1417,6 +1425,91 @@ final class DeckShellHider118 {
         pending = item
         DispatchQueue.main.asyncAfter(deadline: .now() + d,
                                       execute: item)
+    }
+
+    /// (119) ② 进度驱动版（DeckShellHider118 的演进，取代
+    /// morph 语境下的延迟隐藏）：在宿主形态 animator 的
+    /// animations 块内调用——本方法只写 alpha 终值，实际
+    /// 插值由 animator 的弹簧进度连续驱动：展开先置
+    /// isHidden=false 再随进度淡入；收起全程保持可见随
+    /// 进度淡出，isHidden 只在 settleProgress119（animator
+    /// completion 落定 .end）才真隐。毛边病灶（壳层在台帧
+    /// 慢收途中先行消失露亮线）由此从「延迟到落定」升级
+    /// 为「随进度淡变」，稳态与 (118) 一字不差（细条仍无
+    /// 背景）。非 morph 语境仍走 apply（p118 探针保留兼容）。
+    func applyProgress119(hidden: Bool, layers: [UIView?], host: String) {
+        pending?.cancel()
+        pending = nil
+        for layer in layers {
+            guard let layer else { continue }
+            if !hidden { layer.isHidden = false }
+            layer.alpha = hidden ? 0 : 1
+        }
+        Breadcrumbs.log("p119 deck shell host=\(host)"
+            + " progress hidden=\(hidden ? 1 : 0)")
+    }
+
+    /// (119) ② morph 落定收口（宿主 animator completion
+    /// 且 position == .end 时调用）：收起才真隐；alpha 复
+    /// 位 1，使下轮展开的淡入从干净态起步、稳态壳层
+    /// alpha 恒 1（与旧制呈现等价）。接管中断（completion
+    /// 非 .end）不许调用——壳层保持在场随新 animator 续走。
+    func settleProgress119(hidden: Bool, layers: [UIView?], host: String) {
+        for layer in layers {
+            guard let layer else { continue }
+            if hidden { layer.isHidden = true }
+            layer.alpha = 1
+        }
+        Breadcrumbs.log("p119 deck shell host=\(host)"
+            + " settle hidden=\(hidden ? 1 : 0)")
+    }
+}
+
+/// (119) ② 内容分段窗口（对齐样板 renderMorph 的分段
+/// 口径）：封面 0.15–0.8／元信息 0.25–0.85／按钮组
+/// 0.38–0.95（展开方向的 expandedness 进度窗）。落到
+/// UIViewPropertyAnimator 上以 addAnimations(delayFactor:)
+/// 实现：展开 delayFactor＝窗起点（段内淡入＋scale/位移
+/// 随 animator 同一弹簧走完余下行程）；收起方向镜像——
+/// delayFactor＝1−窗终点（按钮先退、封面最后退，与样板
+/// 按 expandedness 反向求值同序）。已知偏差：段动画终点
+/// 落在 morph 终点而非窗终点（0.8/0.85/0.95→1.0），窗
+/// 口的「起始错峰」保真、「结束错峰」近似，报告已注明。
+enum DeckMorph119 {
+    static let coverWindow: (CGFloat, CGFloat) = (0.15, 0.8)
+    static let metaWindow: (CGFloat, CGFloat) = (0.25, 0.85)
+    static let buttonWindow: (CGFloat, CGFloat) = (0.38, 0.95)
+
+    static func segmentDelay(collapsing: Bool,
+                             window: (CGFloat, CGFloat)) -> CGFloat {
+        collapsing ? 1 - window.1 : window.0
+    }
+
+    /// 封面段终态：alpha 随 expandedness、scale 0.55→1。
+    static func applyCover(expandedness e: CGFloat, views: [UIView?]) {
+        for view in views {
+            view?.alpha = e
+            view?.transform = CGAffineTransform(scaleX: 0.55 + 0.45 * e,
+                                                y: 0.55 + 0.45 * e)
+        }
+    }
+
+    /// 元信息段终态：alpha 随 expandedness、上移 6→0。
+    static func applyMeta(expandedness e: CGFloat, views: [UIView?]) {
+        for view in views {
+            view?.alpha = e
+            view?.transform = CGAffineTransform(translationX: 0,
+                                                y: (1 - e) * 6)
+        }
+    }
+
+    /// 按钮组段终态：alpha 随 expandedness、scale 0.7→1。
+    static func applyButtons(expandedness e: CGFloat, views: [UIView?]) {
+        for view in views {
+            view?.alpha = e
+            view?.transform = CGAffineTransform(scaleX: 0.7 + 0.3 * e,
+                                                y: 0.7 + 0.3 * e)
+        }
     }
 }
 
