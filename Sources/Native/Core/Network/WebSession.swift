@@ -32,17 +32,17 @@ enum WebSession {
 
     /// 在 WebView 页面上下文读网易云会话串（主线程 evaluateJavaScript）。
     /// 页面未加载/未登录时返回 nil。
+    /// (119) 改走 evaluateWithTimeout（3s）：旧实现是无超时的裸
+    /// continuation——页面答不了 JS 时永不 resume，调用方
+    /// （NativeDataClient.refreshWebSession）悬挂，主页首屏加载
+    /// 链既不成功也不失败、永不落定（(118) 卡加载页定源之一）。
+    /// 超时按读不到处理（返回 nil），与结构化读取的 readFail/
+    /// timeout 同口径：不判登出，上层照常走登录态探测收口。
     static func readNeteaseCookie() async -> String? {
         let script = "(localStorage.getItem('online_provider:netease:cookie')"
             + " || localStorage.getItem('netease_cookie'))"
-        let raw: Any? = await withCheckedContinuation { continuation in
-            DispatchQueue.main.async {
-                WebEffectBridge.shared.webView.evaluateJavaScript(script) { result, _ in
-                    continuation.resume(returning: result)
-                }
-            }
-        }
-        guard let value = raw as? String else { return nil }
+        guard let box = await evaluateWithTimeout(script, timeout: 3) else { return nil }
+        guard let value = box.value as? String else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
