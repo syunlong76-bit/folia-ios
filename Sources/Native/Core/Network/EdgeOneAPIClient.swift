@@ -5,7 +5,8 @@
 //   EdgeOne 直连默认域名为备用（大陆网络直连 *.edgeone.cool 曾回 401 访问保护）。
 // - (120) 节点换代：EdgeOne 默认域名 2026-12-10 起全线 401（预览鉴权
 //   收紧），三平台函数已迁自有 RackNerd 服务器——主节点改为子域名
-//   直连（根路径形状，与旧备用槽同形状，路径拼装不变），Netlify
+//   直连（根路径形状，与旧备用槽同形状，路径拼装不变；端口 8444
+//   不可省：服务器 443 被 Xray Reality 占用，Caddy HTTPS 在 8444），Netlify
 //   同源代理降为备用（其 /api/* 外链版仍回 401，但函数包部署后即
 //   为真冗余；401 快速失败、多花的往返有限）。类名沿用旧名。
 // - 单节点 6 秒超时故障转移，锁定当前可用节点。
@@ -41,17 +42,17 @@ final class EdgeOneAPIClient {
         switch provider {
         case .netease:
             return NodePair(
-                primary: URL(string: "https://netease.syun76.xyz")!,
+                primary: URL(string: "https://netease.syun76.xyz:8444")!,
                 backup: URL(string: "https://folia-music.netlify.app/api/netease")!
             )
         case .qq:
             return NodePair(
-                primary: URL(string: "https://qq.syun76.xyz")!,
+                primary: URL(string: "https://qq.syun76.xyz:8444")!,
                 backup: URL(string: "https://folia-music.netlify.app/api/qq")!
             )
         case .kugou:
             return NodePair(
-                primary: URL(string: "https://kugou.syun76.xyz")!,
+                primary: URL(string: "https://kugou.syun76.xyz:8444")!,
                 backup: URL(string: "https://folia-music.netlify.app/api/kugou")!
             )
         case .local:

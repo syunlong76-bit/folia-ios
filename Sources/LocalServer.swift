@@ -866,12 +866,14 @@ private enum Proxy {
     /// (120)：主上游由 EdgeOne 预览域名换为自有 RackNerd 子域名——
     /// EdgeOne 默认域名 2026-12-10 起全线 401（预览鉴权收紧、请求到
     /// 不了函数），子域名为根路径形状（base + rest），拼法与旧直连
-    /// 腿逐字一致；标识符 edgeOne* 与 folia.eoDown.* 键沿用旧名，
-    /// 健康记忆/platformBlock 回退逻辑不变，只换目标。
+    /// 腿逐字一致；端口 8444 不可省——服务器 443 被 Xray Reality
+    /// 占用，Caddy HTTPS 监听 8444（服务端任务 A 定版）。标识符
+    /// edgeOne* 与 folia.eoDown.* 键沿用旧名，健康记忆/platformBlock
+    /// 回退逻辑不变，只换目标。
     private static let edgeOneBases: [(prefix: String, base: String)] = [
-        ("/api/netease", "https://netease.syun76.xyz"),
-        ("/api/qq", "https://qq.syun76.xyz"),
-        ("/api/kugou", "https://kugou.syun76.xyz"),
+        ("/api/netease", "https://netease.syun76.xyz:8444"),
+        ("/api/qq", "https://qq.syun76.xyz:8444"),
+        ("/api/kugou", "https://kugou.syun76.xyz:8444"),
     ]
 
     private static func upstreamURLs(for target: String) -> (primary: URL?, fallback: URL?) {
@@ -1402,7 +1404,7 @@ private enum Proxy {
         for id in ids {
             let target = "/api/netease/playlist/detail?id=\(id)"
             guard let ttl = cacheTTL(for: target),
-                  let url = URL(string: "https://netease.syun76.xyz/playlist/detail?id=\(id)")
+                  let url = URL(string: "https://netease.syun76.xyz:8444/playlist/detail?id=\(id)")
             else { continue }
             prefetchQueue.async {
                 // 新鲜度在执行时复查（审查 L6）：排队期间可能已被主链路

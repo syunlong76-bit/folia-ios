@@ -47,7 +47,7 @@ final class NeteaseQRLoginClient {
     // 同形状），Netlify 同源代理降为备用；EdgeOne 默认域名全线
     // 401 已摘除。尝试顺序/逻辑不变，只换目标。
     private static let bases: [URL] = [
-        URL(string: "https://netease.syun76.xyz")!,
+        URL(string: "https://netease.syun76.xyz:8444")!,
         URL(string: "https://folia-music.netlify.app/api/netease")!
     ]
 

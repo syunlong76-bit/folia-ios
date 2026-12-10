@@ -39,17 +39,17 @@ enum ProviderLoginTransport {
         switch provider {
         case .qq:
             return [
-                URL(string: "https://qq.syun76.xyz")!,
+                URL(string: "https://qq.syun76.xyz:8444")!,
                 URL(string: "https://folia-music.netlify.app/api/qq")!
             ]
         case .kugou:
             return [
-                URL(string: "https://kugou.syun76.xyz")!,
+                URL(string: "https://kugou.syun76.xyz:8444")!,
                 URL(string: "https://folia-music.netlify.app/api/kugou")!
             ]
         case .netease:
             return [
-                URL(string: "https://netease.syun76.xyz")!,
+                URL(string: "https://netease.syun76.xyz:8444")!,
                 URL(string: "https://folia-music.netlify.app/api/netease")!
             ]
         }
