@@ -94,6 +94,16 @@
       renderer.setClearColor(0x05070f, 1);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      // (build 1224 follow-perf) the shadow map is refreshed on a
+      // cadence from animate() instead of blindly every frame: the
+      // graded diagnosis (folia-deploy/follow-perf-diagnosis-1224.md)
+      // measured the shadow pass at ~1118 of ~2469 draw calls per
+      // frame (45%) for a town whose casters are ~99% static — a
+      // static caster's shadow is identical every frame, so the
+      // re-render was pure repeated labour on the phone's WebGL
+      // submission path. Content is untouched; only moving casters'
+      // shadows (walkers, the sleigh team) update at half rate.
+      renderer.shadowMap.autoUpdate = false;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.85;
       stage.appendChild(renderer.domElement);
@@ -223,10 +233,39 @@
       }
       function flyTo(to, dur, endMode) {
         var dTh = Math.atan2(Math.sin(to.theta - view.theta), Math.cos(to.theta - view.theta));
+        var destTh = view.theta + dTh;
+        // (tourfix2) never restart an easing that is already flying
+        // to this destination. The lyric tour pre-flies the next
+        // line's anchor during the return phase; assignLine then
+        // fired a second flight to the SAME anchor at the line
+        // start, and smootherstep restarted from zero velocity —
+        // the camera braked at every line boundary (measured on
+        // the 1222 build: speed just after a line start fell to
+        // 8–47% of the speed just before, at 60/30/20 fps and
+        // under jitter alike; 9 of 14 flights in a verse were
+        // replaced mid-flight). Same for a settled camera asked
+        // to fly to where it already sits (chorus lines at the
+        // star anchor): settle into the end mode at once instead
+        // of locking the rig in a zero-distance transition.
+        var ddTh = camTrans
+          ? Math.atan2(Math.sin(camTrans.to.theta - destTh), Math.cos(camTrans.to.theta - destTh))
+          : dTh;
+        var refPhi = camTrans ? camTrans.to.phi : view.phi;
+        var refRadius = camTrans ? camTrans.to.radius : view.radius;
+        var refTarget = camTrans ? camTrans.to.target : view.target;
+        var sameDest = Math.abs(ddTh) < 0.02 && Math.abs(refPhi - to.phi) < 0.02
+          && Math.abs(refRadius - to.radius) < 0.15 && refTarget.distanceTo(to.target) < 0.2;
+        if (camTrans && sameDest) return;   // the running flight lands it — do not restart its easing
+        if (!camTrans && sameDest) {
+          camMode = endMode || camMode;
+          if (camMode === 'user') { rig.tTheta = view.theta; rig.tPhi = view.phi; rig.tRadius = view.radius; }
+          return;
+        }
         camTrans = {
           t: 0, dur: Math.max(0.6, dur), from: snapView(view),
-          to: { theta: view.theta + dTh, phi: to.phi, radius: to.radius, target: to.target.clone() },
-          endMode: endMode || camMode
+          to: { theta: destTh, phi: to.phi, radius: to.radius, target: to.target.clone() },
+          endMode: endMode || camMode,
+          startNow: perfNow   // (tourfix) flights progress on the page clock, not on clamped per-frame dt (see applyCamera)
         };
         camMode = 'trans';
       }
@@ -249,7 +288,16 @@
           rig.tPhi = Math.max(0.55, Math.min(1.58, rig.tPhi));   // (zoom) matches the drag phi floor
         }
         if (camTrans) {
-          camTrans.t += dt;
+          // (tourfix) progress by page-clock elapsed, NOT by the
+          // clamped frame dt (Math.min(0.05, rawDt) in animate):
+          // below ~20 fps the clamped accumulation could never
+          // finish a 2.4 s flight before the next line restarted
+          // it from the unmoved view — smootherstep's near-zero
+          // head made the tour camera mathematically frozen on
+          // slow frames (the headless / weak-webview freeze).
+          // At normal frame rates elapsed == the old accumulation.
+          if (camTrans.startNow == null) camTrans.startNow = perfNow;   // (hotfix 1222) a flight issued before perfNow is first assigned (end of init) captures undefined; stamp it lazily on first use or t goes NaN and the camera dies silently
+          camTrans.t = Math.max(camTrans.t, perfNow - camTrans.startNow);
           var f = smootherstep(Math.min(1, camTrans.t / camTrans.dur));
           view.theta = camTrans.from.theta + (camTrans.to.theta - camTrans.from.theta) * f;
           view.phi = camTrans.from.phi + (camTrans.to.phi - camTrans.from.phi) * f;
@@ -714,6 +762,70 @@
         skirt.position.y = 0.15;
         scene.add(skirt);
       })();
+
+      /* ---- (lookdev R16 promote) orbit dust: the light motes circle
+         the tree on helical bands ON the cone's surface (round 10,
+         item 2, ported verbatim from lookdev __ldOrbitDust): a thin
+         shell hugging the foliage silhouette (branch tips reach about
+         folR + 0.3) in place of the main pool's wide halo band
+         (hprof + 0.9..3.3 m out), whose rings projected across the
+         crown disc from any high camera and read as sparkles inside
+         the tree (Miller 2026-12-04). The main pool's own halo loop
+         is left exactly as lookdev left it — this is an additional
+         460-point system, created once when the town is in. ---- */
+      window.__ixOrbitDust = function () {
+        if (window.__ixDustDone) return; window.__ixDustDone = true;
+        var N = 460, pos = new Float32Array(N * 3), aDat = new Float32Array(N * 4);
+        var rnd = mulberry32(909);
+        for (var i = 0; i < N; i++) {
+          var y = 0.5 + Math.pow(rnd(), 0.8) * 8.1;
+          var folR = TREE_R * Math.pow(Math.max(0.03, 1 - y / TREE_H), 0.82);
+          var r = folR + 0.14 + rnd() * 0.20, ang = rnd() * Math.PI * 2;
+          pos[i * 3] = Math.cos(ang) * r; pos[i * 3 + 1] = y; pos[i * 3 + 2] = Math.sin(ang) * r;
+          aDat[i * 4] = ang; aDat[i * 4 + 1] = r; aDat[i * 4 + 2] = 0.05 + rnd() * 0.075; aDat[i * 4 + 3] = rnd();
+        }
+        var geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('aDat', new THREE.BufferAttribute(aDat, 4));
+        var uni = { uTime: { value: 0 } };
+        var mat = new THREE.ShaderMaterial({
+          uniforms: uni, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+          vertexShader: [
+            'attribute vec4 aDat; uniform float uTime; varying float vPh; varying float vFade;',
+            'void main(){',
+            '  float ang = aDat.x + uTime * aDat.z;',
+            '  vec3 p = vec3(cos(ang) * aDat.y, position.y + sin(uTime * 0.55 + aDat.w * 39.0) * 0.13, sin(ang) * aDat.y);',
+            '  vPh = aDat.w;',
+            '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+            // (playback-perf fix 3) near-field fill control: the raw
+            // 120/dist size reaches 60-130 device px inside 2 m,
+            // where a handful of additive sprites costs more fill
+            // than the rest of the tree. Cap the point size and
+            // fade motes out as the camera closes under ~3.4 m;
+            // at tour distances (>= 4 m to the cone surface) the
+            // size curve and density read exactly as before.
+            '  float dist = max(0.1, -mv.z);',
+            '  gl_PointSize = min((1.1 + aDat.w * 1.1) * (120.0 / dist), 44.0);',
+            '  vFade = smoothstep(1.2, 3.4, dist);',
+            '  gl_Position = projectionMatrix * mv;',
+            '}'
+          ].join('\n'),
+          fragmentShader: [
+            'varying float vPh; varying float vFade;',
+            'void main(){',
+            '  float d = length(gl_PointCoord - 0.5);',
+            '  float a = smoothstep(0.5, 0.05, d) * (0.35 + vPh * 0.4) * vFade;',
+            '  vec3 col = mix(vec3(1.0, 0.78, 0.45), vec3(1.0, 0.92, 0.75), vPh);',
+            '  gl_FragColor = vec4(col, a);',
+            '}'
+          ].join('\n')
+        });
+        var pts = new THREE.Points(geo, mat);
+        pts.frustumCulled = false; pts.renderOrder = 6;
+        scene.add(pts);
+        var t0 = performance.now();
+        (function spin() { uni.uTime.value = (performance.now() - t0) / 1000; requestAnimationFrame(spin); })();
+      };
 
       var POOL = [orbit];
       function shuffledIndices(n) {
@@ -2033,6 +2145,30 @@
         snowBatchFor(parent, 'slab').push(g2);
         return null;
       }
+      // (build 1224 follow-perf) tiny-caster gate, run once when
+      // the town is complete: the moon shadow camera spans 54 m at
+      // 1024 texels (~5.3 cm/texel), so a caster whose world
+      // bounding-sphere radius is under 0.10 m throws a shadow at
+      // most ~2 texels wide — sub-visible under PCFSoft at this
+      // light level, yet it still costs a draw in every shadow
+      // pass (measured: 165 of 1129 casters). Such meshes stop
+      // casting; they still draw and receive exactly as before.
+      // Skinned meshes are exempt (people and the sleigh team keep
+      // every shadow they have), and anything loaded after this
+      // pass (hero GLBs) is untouched.
+      function gateTinyShadowCasters() {
+        var v = new THREE.Vector3();
+        scene.traverse(function (o) {
+          if (!o.isMesh || !o.castShadow || o.isSkinnedMesh) return;
+          var g = o.geometry;
+          if (!g) return;
+          if (!g.boundingSphere) g.computeBoundingSphere();
+          if (!g.boundingSphere) return;
+          var s = o.getWorldScale(v);
+          var r = g.boundingSphere.radius * Math.max(s.x, s.y, s.z);
+          if (r < 0.1) o.castShadow = false;
+        });
+      }
       function finalizeSnow() {
         snowBatches.forEach(function (b, parent) {
           [['cap', SNOW_CAP_MAT], ['slab', SNOW_MAT_V3], ['cap2', SNOW_CAP_MAT_V2],
@@ -2413,12 +2549,168 @@
         white: { ridge: 0.94, eave: 0.60, halfD: 0.33, halfW: 0.40, addChimney: true }
       };
 
+      /* ---- (lookdev R16 promote, 118) thin branch snow: the
+         branch-snow patch geometry and the pine install pass,
+         ported from lookdev (__ldBranchSnowGeo R12/R13/R16 +
+         __ldInstallPineSnow) with only the names changed. The
+         patch is an elongated, azimuth-eroded lens with baked
+         contact AO (SphereGeometry 10x7, 120 tris — R16 cut 3);
+         the install pass rebuilds each pine's snow from the GLB
+         model's OWN hidden Snow islands (198 flakes whose
+         distribution the model author already solved), one
+         InstancedMesh per pine, patches sunk into the tufts
+         (R13 seat/scale, 22% of anchors hash-gated bare), so the
+         pines read as trees after a snowfall — a thin film on
+         the boughs, never the old per-tier pillow clusters.
+         The main particle tree has no tuft structure to carry
+         the big tree's version of this pass in lookdev; its
+         body is untouched (red line: tree never replaced). ---- */
+      function ixRand(seed) { var s2 = seed >>> 0; return function () { s2 = (s2 * 1664525 + 1013904223) >>> 0; return s2 / 4294967296; }; }
+      window.__ixBranchSnowGeo = function () {
+        if (window.__ixBranchSnowCache) return window.__ixBranchSnowCache;
+        var geo = new THREE.SphereGeometry(1, 10, 7);
+        var pos = geo.attributes.position;
+        var cols = new Float32Array(pos.count * 3);
+        for (var i = 0; i < pos.count; i++) {
+          var vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+          var th = Math.atan2(vz, vx), ct = Math.cos(th), st = Math.sin(th);
+          var nAng = snowNoise3(ct * 1.5 + 31.7, st * 1.5, 12.9, 7.0);
+          var nAng2 = snowNoise3(ct * 3.4 + 8.2, st * 3.4, 4.1, 9.0);
+          var outline = 1 + (nAng - 0.5) * 0.58 + (nAng2 - 0.5) * 0.22;
+          var nLow = snowNoise3(vx * 0.9 + 5.1, vy * 0.9, vz * 0.9, 3.0);
+          var nMid = snowNoise3(vx * 2.2 + 1.3, vy * 2.2, vz * 2.2, 5.0);
+          var bump = (1 + (nLow - 0.5) * 0.30 + (nMid - 0.5) * 0.16) * outline;
+          var nx = vx * bump * 1.32, nz = vz * bump;
+          var ny = vy * (1 + (nLow - 0.5) * 0.16);
+          nx += ct * Math.max(0, vy) * 0.07; nz += st * Math.max(0, vy) * 0.07;
+          if (vy < -0.15) {
+            var sk = Math.min(1, (-0.15 - vy) / 0.85);
+            var wrap = 1 - sk * 0.16 + nAng * sk * 0.10;
+            nx *= wrap; nz *= wrap;
+            ny -= sk * sk * (0.10 + nAng2 * 0.13);
+          }
+          pos.setXYZ(i, nx, ny, nz);
+          var ao = 0.60 + 0.40 * Math.min(1, Math.max(0, (vy + 0.6) / 1.35));
+          ao *= 0.92 + nMid * 0.14;
+          cols[i * 3] = ao; cols[i * 3 + 1] = ao; cols[i * 3 + 2] = ao;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+        geo.computeVertexNormals();
+        window.__ixBranchSnowCache = geo;
+        return geo;
+      };
+      window.__ixInstallPineSnow = function () {
+        var pines = window.__ixPines || [];
+        if (!pines.length) return;
+        function snowMeshOf(root) {
+          var found = null;
+          root.traverse(function (o) {
+            if (found || !o.isMesh) return;
+            var ms = Array.isArray(o.material) ? o.material : [o.material];
+            for (var i = 0; i < ms.length; i++) if (ms[i] && ms[i].name === 'Snow') { found = o; return; }
+          });
+          return found;
+        }
+        var src = snowMeshOf(pines[0]);
+        if (!src) return;
+        var geo = src.geometry, posA = geo.attributes.position, idxA = geo.index;
+        var triCount = ((idxA ? idxA.count : posA.count) / 3) | 0;
+        var par = new Int32Array(triCount);
+        for (var i0 = 0; i0 < triCount; i0++) par[i0] = i0;
+        function findRoot(a) { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; }
+        var vTri = new Map();
+        function tv(t, k) { return idxA ? idxA.getX(t * 3 + k) : t * 3 + k; }
+        for (var t = 0; t < triCount; t++) for (var k = 0; k < 3; k++) {
+          var v = tv(t, k);
+          if (vTri.has(v)) { var ra = findRoot(t), rb = findRoot(vTri.get(v)); if (ra !== rb) par[ra] = rb; }
+          else vTri.set(v, t);
+        }
+        var islands = new Map();
+        for (var t2 = 0; t2 < triCount; t2++) { var r0 = findRoot(t2); if (!islands.has(r0)) islands.set(r0, []); islands.get(r0).push(t2); }
+        var anchors = [];
+        islands.forEach(function (tris) {
+          var seen = new Set(), cx = 0, cy = 0, cz = 0, n = 0;
+          var mnx = 1e9, mnz = 1e9, mxx = -1e9, mxz = -1e9;
+          tris.forEach(function (t) { for (var k = 0; k < 3; k++) { var v = tv(t, k); if (seen.has(v)) return; seen.add(v);
+            var px = posA.getX(v), py = posA.getY(v), pz = posA.getZ(v);
+            cx += px; cy += py; cz += pz; n++;
+            if (px < mnx) mnx = px; if (pz < mnz) mnz = pz;
+            if (px > mxx) mxx = px; if (pz > mxz) mxz = pz;
+          } });
+          if (!n) return;
+          anchors.push({ x: cx / n, y: cy / n, z: cz / n, r: Math.max(mxx - mnx, mxz - mnz) * 0.5 });
+        });
+        window.__ixAnchorCount = anchors.length;
+        var domeGeo = SNOW_DOMES[2];
+        pines.forEach(function (p, pi) {
+          if (p.userData && p.userData.__ixSnowDone) return;
+          var sm = snowMeshOf(p); if (!sm) return;
+          p.updateWorldMatrix(true, true);
+          var rel = new THREE.Matrix4().copy(p.matrixWorld).invert().multiply(sm.matrixWorld);
+          var rp = new THREE.Vector3(), rq = new THREE.Quaternion(), rs = new THREE.Vector3();
+          rel.decompose(rp, rq, rs);
+          var rScale = (Math.abs(rs.x) + Math.abs(rs.y) + Math.abs(rs.z)) / 3;
+          var bGeo = window.__ixBranchSnowGeo ? window.__ixBranchSnowGeo() : domeGeo;
+          var im = new THREE.InstancedMesh(bGeo, SNOW_CAP_MAT, anchors.length);
+          var M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), V = new THREE.Vector3();
+          anchors.forEach(function (a, ai) {
+            var rnd = ixRand(pi * 1000 + ai * 7 + 3);
+            var cL = new THREE.Vector3(a.x, a.y, a.z).applyMatrix4(rel);
+            var rL = Math.max(a.r * rScale, 0.01);
+            E.set((rnd() - 0.5) * 0.22, rnd() * 6.28, (rnd() - 0.5) * 0.22); Q.setFromEuler(E);
+            V.set(cL.x, cL.y - rL * 0.16, cL.z);
+            S.set(rL * (0.52 + rnd() * 0.26), Math.max(rL * (0.26 + rnd() * 0.22), 0.008), rL * (0.46 + rnd() * 0.24));
+            if (rnd() < 0.22) S.set(0.0001, 0.0001, 0.0001);
+            M.compose(V, Q, S);
+            im.setMatrixAt(ai, M);
+          });
+          im.instanceMatrix.needsUpdate = true;
+          im.receiveShadow = true;
+          im.frustumCulled = false;
+          im.userData.ixPineSnow = true;
+          p.add(im);
+          if (p.userData) p.userData.__ixSnowDone = true;
+        });
+      };
       /* ---------------- pines ---------------- */
+      /* ---- (lookdev R17 promote) pine shadow proxy (round-10
+         diagnosis cut 1): the GLB pine is 1,695 tris and 13 of
+         them sit in the moon shadow pass. The body stops casting;
+         a shared ~200-tri lathe shell cut to the GLB crown's own
+         measured profile (PINE_TIERS below: max radius 0.24 at
+         y 0.50, tapering to 0.075 at y 0.90) takes over the
+         casting, parented to the pine group so the tap-shiver
+         rotation carries it. At 1024 texels over ~54 m
+         (5.3 cm/texel) the cast shadow keeps its ground outline
+         and loses only sub-texel cluster detail. The proxy writes
+         no colour and no depth, so the main pass shows nothing of
+         it; the pine itself — geometry, branch snow, density —
+         is untouched. ---- */
+      window.__ixPineProxy = function (pineGroup, h) {
+        if (!window.__ixPineProxyGeo) {
+          var prof = [[0.02, 0.00], [0.05, 0.20], [0.16, 0.40], [0.235, 0.50], [0.235, 0.58], [0.19, 0.66], [0.168, 0.74], [0.12, 0.82], [0.075, 0.90], [0.02, 0.99]];
+          var pts = [];
+          for (var pi = 0; pi < prof.length; pi++) pts.push(new THREE.Vector2(prof[pi][0], prof[pi][1]));
+          window.__ixPineProxyGeo = new THREE.LatheGeometry(pts, 9);
+          window.__ixPineProxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+        }
+        var px = new THREE.Mesh(window.__ixPineProxyGeo, window.__ixPineProxyMat);
+        px.castShadow = true;
+        px.scale.setScalar(h / pineGroup.scale.x);   // profile is unit-height, radii as fractions of h; the group itself carries the normalizeHeight scale
+        pineGroup.add(px);
+        return px;
+      };
       function placePine(src, x, z, h, rot) {
         var p = normalizeHeight(src.clone(true), h);
         setShadows(p);
+        // (lookdev R17 promote) casting moves to the proxy below;
+        // the body still receives.
+        p.traverse(function (o) { if (o.isMesh) o.castShadow = false; });
+        window.__ixPineProxy(p, h);
         p.position.set(x, 0, z); p.rotation.y = rot;
         scene.add(p);
+        (window.__ixPines = window.__ixPines || []).push(p);   // (118) thin-snow install registry
+        (window.__LD_PINES = window.__LD_PINES || []).push(p);   // (118) name alias the pastel-pine trial module reads (switch default OFF)
         contactShadow(x, z, 1.8, 1.8, 0.5);
         // (snow3) the Quaternius model's own snow is 198 tiny
         // flat quads that read as printed patches, and the three
@@ -2435,25 +2727,13 @@
           var mats = Array.isArray(o.material) ? o.material : [o.material];
           mats.forEach(function (m) { if (m && m.name === 'Snow') o.visible = false; });
         });
-        var PINE_TIERS = [[0.50, 0.240], [0.58, 0.235], [0.66, 0.185], [0.74, 0.168], [0.82, 0.120], [0.90, 0.075]];
-        PINE_TIERS.forEach(function (t, ti) {
-          var R = t[1] * h;
-          var n = ti < 2 ? 5 : (ti < 4 ? 4 : 3);
-          for (var k = 0; k < n; k++) {
-            var a = rot + (k / n) * Math.PI * 2 + srand() * 0.9;
-            var rr = R * (0.30 + srand() * 0.22);
-            var ps = R * (0.25 + srand() * 0.11);
-            // (snow3b) small, thick, tilted pillows that stay
-            // INSIDE the crown outline and sit at uneven heights
-            // — the first pass used wide flat patches whose union
-            // still read as one level plate per tier
-            snowCap(scene, x + Math.cos(a) * rr, t[0] * h + (srand() - 0.5) * h * 0.02, z + Math.sin(a) * rr,
-              ps, h * 0.042, ps * (0.75 + srand() * 0.40), (srand() - 0.5) * 0.2, { ry: srand() * 3.1, rz: (srand() - 0.5) * 0.22 });
-          }
-          snowCap(scene, x + (srand() - 0.5) * R * 0.4, t[0] * h + h * 0.010, z + (srand() - 0.5) * R * 0.4,
-            R * 0.34, h * 0.044, R * 0.31, 0, { ry: srand() * 3.1 });
-        });
-        snowCap(scene, x, h * 0.965, z, 0.16, 0.07, 0.15, 0, { ry: srand() * 3.1 });
+        // (118 thin-snow promote) the per-tier pillow cluster and
+        // the top cap that used to be built here are retired: the
+        // pine's snow now comes from __ixInstallPineSnow (above),
+        // which rebuilds it from the model's own Snow islands as
+        // thin eroded branch-snow films. The model's Snow mesh
+        // stays hidden exactly as before (traverse above).
+        if (window.__ixPineSnowDone && window.__ixInstallPineSnow) window.__ixInstallPineSnow();   // late-arriving pine: install on arrival
         // (opt2-x) five tiny lights hidden in the branches — they
         // only wake when the pine itself is tapped
         var pineGlowMat = new THREE.MeshStandardMaterial({ color: 0xffca7a, emissive: 0xffb45c, emissiveIntensity: 0.15, roughness: 0.5 });
@@ -3485,89 +3765,135 @@
       /* ---------------- load the town ---------------- */
       var townLoader = new THREE.GLTFLoader();
       function loadGLB(url) { return townLoader.loadAsync(url); }
-      Promise.all([
-        loadGLB('assets/house-cabin.glb'),
-        loadGLB('assets/house-inn.glb'),
-        loadGLB('assets/house-white.glb'),
-        loadGLB('assets/pine.glb'),
-        loadGLB('assets/lamp.glb'),
-        loadGLB('assets/stall.glb'),
-        loadGLB('assets/fence.glb'),
-        loadGLB('assets/present.glb'),
-        loadGLB('assets/bench.glb'),
-        loadGLB('assets/car.glb'),
-        loadGLB('assets/mailbox.glb'),
-        loadGLB('assets/belltower.glb')
-      ]).then(function (res) {
-        // (opt4) texture sharpness: push every GLB texture to the
-        // hardware's anisotropy cap (<=8) so roofs/walls stay crisp
-        // at grazing angles instead of smearing
+
+      // (loadfix) PER-PART LOADING — was one Promise.all over all 12
+      // town GLBs with the whole build inside its .then: on Android /
+      // WeChat (slow, flaky network) a single stalled or failed file
+      // held the ENTIRE town hostage and no building ever appeared,
+      // while the independently-loaded people / tree / plaza showed
+      // fine. Now every GLB loads on its own, places its own pieces
+      // the moment it lands, and retries on failure (1s / 3s / 8s
+      // backoff, console.warn per attempt) — a part that ultimately
+      // fails costs only itself. The one genuinely all-parts piece
+      // of post-processing, buildStringLights() (it pools every
+      // building's outline bulbs into ONE merged mesh), plus the
+      // townReady flag, run from a settle-gated tail instead; a 90 s
+      // safety timer runs the same tail so a forever-stalled file
+      // still cannot hold the page hostage.
+      // (opt4) texture sharpness: push every GLB texture to the
+      // hardware's anisotropy cap (<=8) so roofs/walls stay crisp
+      // at grazing angles instead of smearing
+      function applyAniso(root) {
         var ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-        res.forEach(function (rr) {
-          rr.scene.traverse(function (o) {
-            if (!o.isMesh) return;
-            var mats = Array.isArray(o.material) ? o.material : [o.material];
-            mats.forEach(function (m) {
-              if (!m) return;
-              ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'].forEach(function (key) {
-                if (m[key]) m[key].anisotropy = ANISO;
-              });
+        root.traverse(function (o) {
+          if (!o.isMesh) return;
+          var mats = Array.isArray(o.material) ? o.material : [o.material];
+          mats.forEach(function (m) {
+            if (!m) return;
+            ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'].forEach(function (key) {
+              if (m[key]) m[key].anisotropy = ANISO;
             });
           });
         });
-        var cabinG = res[0].scene, innG = res[1].scene, whiteG = res[2].scene,
-            pineG = res[3].scene, lampG = res[4].scene, stallG = res[5].scene,
-            fenceG = res[6].scene, presentG = res[7].scene, benchG = res[8].scene,
-            carG = res[9].scene, mailboxG = res[10].scene, towerG = res[11].scene;
+      }
+      var townPartsSettled = 0, townTailDone = false;
+      function townTail() {
+        if (townTailDone) return;
+        townTailDone = true;
+        /* all the town's string lights become one points cloud */
+        buildStringLights();
+        townReady = true;   // never hold the page hostage to one model
+      }
+      function townPartSettled() {
+        townPartsSettled++;
+        if (townPartsSettled >= 12) townTail();
+      }
+      function loadTownPart(url, build) {
+        var delays = [1000, 3000, 8000];
+        (function attempt(n) {
+          loadGLB(url).then(function (gltf) {
+            try {
+              applyAniso(gltf.scene);
+              build(gltf.scene);
+            } catch (e) {
+              if (window.console) console.error('town part build failed', url, e);
+            }
+            townPartSettled();
+          }).catch(function (e) {
+            if (n < delays.length) {
+              if (window.console) console.warn('town part load failed, retry ' + (n + 1) + '/' + delays.length + ' in ' + delays[n] + 'ms', url, e);
+              setTimeout(function () { attempt(n + 1); }, delays[n]);
+            } else {
+              if (window.console) console.warn('town part load gave up after ' + (n + 1) + ' attempts', url, e);
+              townPartSettled();
+            }
+          });
+        })(0);
+      }
 
-        /* emissive windows / bulbs / car lights, set once on the shared
-           source materials so every clone glows the same way */
+      /* emissive windows / bulbs / car lights, set once on the shared
+         source materials so every clone glows the same way — each
+         part's setup now lives at the top of its own builder */
+      function buildCabinPart(cabinG) {
         var glass = findMaterial(cabinG, 'mat24');
         if (glass) {
           glass.emissive = new THREE.Color(1.0, 0.58, 0.22);
           glass.emissiveIntensity = 2.4;
           dynMats.push({ mat: glass, base: 2.4, sp: 0.9, ph: 1.7 });
         }
+
+        /* houses — a ring of lit homes around the plaza */
+
+        placeHouse(cabinG, Object.assign({ x: -8.2, z: -6.4, ry: 0.62, H: 5.6, porch: true, name: '木屋·广场西南', stockChimney: { lx: 1.76, lz: -0.52, topY: 5.95 } }, HOUSE_PROPS.cabin));
+
+        /* chimney smoke over the cabin (local chimney point, rotated out) */
+        var chim = localToWorld(-8.2, -6.4, 0.62, 1.76, -0.52);
+        addSmoke(chim[0], 5.95, chim[1]);
+
+        placeHouse(cabinG, Object.assign({ x: 22, z: -19, ry: -0.6, H: 6.0, y: -0.35, noCast: true, name: '木屋·远景东北', stockChimney: { lx: 1.89, lz: -0.56, topY: 6.38 } }, HOUSE_PROPS.cabin));
+
+        placeHouse(cabinG, Object.assign({ x: -29, z: 3, ry: 1.4, H: 5.8, y: -0.35, noCast: true, name: '木屋·远景西', stockChimney: { lx: 1.82, lz: -0.54, topY: 6.16 } }, HOUSE_PROPS.cabin));
+      }
+
+      function buildInnPart(innG) {
         var innWin = findMaterial(innG, 'Windows');
         if (innWin) {
           innWin.emissive = new THREE.Color(1.0, 0.62, 0.26);
           innWin.emissiveIntensity = 2.6;
           dynMats.push({ mat: innWin, base: 2.6, sp: 0.7, ph: 4.2 });
         }
+
+        placeHouse(innG, Object.assign({ x: 7.6, z: -7.4, ry: -0.55, H: 6.6, porch: true, name: '旅馆·广场东南' }, HOUSE_PROPS.inn));
+
+        placeHouse(innG, Object.assign({ x: -13.6, z: 0.4, ry: 1.35, H: 5.6, name: '旅馆·广场西' }, HOUSE_PROPS.inn));
+
+        placeHouse(innG, Object.assign({ x: -9, z: -28, ry: 0.2, H: 7.0, y: -0.4, noCast: true, name: '旅馆·远景北' }, HOUSE_PROPS.inn));
+
+        placeHouse(innG, Object.assign({ x: 28, z: 6, ry: -1.35, H: 6.4, y: -0.35, noCast: true, name: '旅馆·远景东' }, HOUSE_PROPS.inn));
+      }
+
+      function buildWhitePart(whiteG) {
         var whiteWin = findMaterial(whiteG, 'DarkGrey');
         if (whiteWin) {
           whiteWin.emissive = new THREE.Color(1.0, 0.6, 0.24);
           whiteWin.emissiveIntensity = 1.7;
         }
-        var bulbMat = findMaterial(lampG, 'lambert4SG');
-        if (bulbMat) {
-          bulbMat.emissive = new THREE.Color(1.0, 0.82, 0.55);
-          bulbMat.emissiveIntensity = 5.0;
-        }
-        var headMat = findMaterial(carG, 'Headlights');
-        if (headMat) { headMat.emissive = new THREE.Color(1.0, 0.85, 0.58); headMat.emissiveIntensity = 3.2; }
-        var tailMat = findMaterial(carG, 'TailLights');
-        if (tailMat) { tailMat.emissive = new THREE.Color(1.0, 0.16, 0.12); tailMat.emissiveIntensity = 2.2; }
-        var towerWin = findMaterial(towerG, 'Windows');
-        var towerWinEntry = null;
-        if (towerWin) {
-          towerWin.emissive = new THREE.Color(1.0, 0.66, 0.3);
-          towerWin.emissiveIntensity = 1.9;
-          towerWinEntry = { mat: towerWin, base: 1.9, sp: 0.5, ph: 2.6, boost: 1 };
-          dynMats.push(towerWinEntry);
-        }
 
-        /* houses — a ring of lit homes around the plaza */
-        placeHouse(cabinG, Object.assign({ x: -8.2, z: -6.4, ry: 0.62, H: 5.6, porch: true, name: '木屋·广场西南', stockChimney: { lx: 1.76, lz: -0.52, topY: 5.95 } }, HOUSE_PROPS.cabin));
-        placeHouse(innG, Object.assign({ x: 7.6, z: -7.4, ry: -0.55, H: 6.6, porch: true, name: '旅馆·广场东南' }, HOUSE_PROPS.inn));
         placeHouse(whiteG, Object.assign({ x: 0.8, z: -13.2, ry: 0.12, H: 6.2, name: '白屋·广场北' }, HOUSE_PROPS.white));
-        placeHouse(innG, Object.assign({ x: -13.6, z: 0.4, ry: 1.35, H: 5.6, name: '旅馆·广场西' }, HOUSE_PROPS.inn));
+
         placeHouse(whiteG, Object.assign({ x: 16.8, z: -8.6, ry: -2.0, H: 5.9, name: '白屋·广场东' }, HOUSE_PROPS.white));
 
-        /* chimney smoke over the cabin (local chimney point, rotated out) */
-        var chim = localToWorld(-8.2, -6.4, 0.62, 1.76, -0.52);
-        addSmoke(chim[0], 5.95, chim[1]);
+        var farHouse = normalizeHeight(whiteG.clone(true), 7.2);
+        darkenToSilhouette(farHouse);
+        farHouse.position.set(-11, -0.1, -18.5); farHouse.rotation.y = 0.4;
+        scene.add(farHouse);
 
+        placeHouse(whiteG, Object.assign({ x: -24, z: -16, ry: 0.7, H: 6.6, y: -0.35, noCast: true, name: '白屋·远景西北' }, HOUSE_PROPS.white));
+
+        placeHouse(whiteG, Object.assign({ x: 12, z: -26, ry: -0.25, H: 6.2, y: -0.4, noCast: true, name: '白屋·远景北' }, HOUSE_PROPS.white));
+      }
+
+      function buildPinePart(pineG) {
         /* pines — clusters, uneven heights */
         placePine(pineG, -5.2, -3.0, 4.6, 0.7);
         placePine(pineG, 4.7, -3.6, 5.5, 2.4);
@@ -3576,6 +3902,7 @@
         placePine(pineG, -11.5, -3.4, 5.8, 2.9);
         placePine(pineG, 3.2, 5.6, 3.1, 1.1);
         placePine(pineG, -3.9, 4.9, 2.8, 2.2);
+
         /* far silhouettes */
         [[-12, -15.5, 9], [8.5, -16.5, 10.5], [14, -10.5, 8], [-15.5, -8, 7.5]].forEach(function (cfg) {
           var p = normalizeHeight(pineG.clone(true), cfg[2]);
@@ -3583,10 +3910,25 @@
           p.position.set(cfg[0], -0.1, cfg[1]);
           scene.add(p);
         });
-        var farHouse = normalizeHeight(whiteG.clone(true), 7.2);
-        darkenToSilhouette(farHouse);
-        farHouse.position.set(-11, -0.1, -18.5); farHouse.rotation.y = 0.4;
-        scene.add(farHouse);
+
+        /* mid-ring pines */
+        placePine(pineG, 14.5, -7.5, 6.2, 0.9);
+        placePine(pineG, -14.8, -6.5, 5.6, 2.0);
+        placePine(pineG, 11.2, 9.0, 4.8, 1.3);
+        placePine(pineG, -12.6, 9.6, 5.2, 2.6);
+        placePine(pineG, 6.8, -14.6, 6.4, 0.2);
+        placePine(pineG, -7.8, -15.6, 5.9, 1.8);
+      }
+
+      function buildTowerPart(towerG) {
+        var towerWin = findMaterial(towerG, 'Windows');
+        var towerWinEntry = null;
+        if (towerWin) {
+          towerWin.emissive = new THREE.Color(1.0, 0.66, 0.3);
+          towerWin.emissiveIntensity = 1.9;
+          towerWinEntry = { mat: towerWin, base: 1.9, sp: 0.5, ph: 2.6, boost: 1 };
+          dynMats.push(towerWinEntry);
+        }
 
         /* bell tower on the skyline */
         var tower = normalizeHeight(towerG.clone(true), 11.5);
@@ -3633,6 +3975,14 @@
         var towerIx = { glow: towerGlow, entry: towerWinEntry, fired: true, hands: clockHands };
         registerInteractive(tower, 'tower', towerIx);
         registerInteractive(clockG, 'tower', towerIx);
+      }
+
+      function buildLampPart(lampG) {
+        var bulbMat = findMaterial(lampG, 'lambert4SG');
+        if (bulbMat) {
+          bulbMat.emissive = new THREE.Color(1.0, 0.82, 0.55);
+          bulbMat.emissiveIntensity = 5.0;
+        }
 
         /* lamps */
         placeLamp(lampG, 6.0, 1.6, true);
@@ -3640,77 +3990,6 @@
         placeLamp(lampG, 3.6, -6.6, false);
         placeLamp(lampG, -3.9, -6.9, false);
         placeLamp(lampG, 9.2, -2.6, false);
-
-        /* market stalls in a row along the back */
-        placeStall(stallG, -8.8, -11.2, 0.30, 0xb3402f, 'chestnuts');
-        placeStall(stallG, -5.2, -12.4, 0.15, 0x2f6e4f, 'drinks');
-        placeStall(stallG, -1.6, -13.0, 0.03, 0xb3402f, 'ornaments');
-        placeStall(stallG, 2.0, -13.2, -0.05, 0xc9862f, 'ginger');
-
-        /* benches */
-        [-0.75, 0.45, 1.65].forEach(function (a) { placeBench(benchG, a); });
-
-        /* cars along the front street — (opt2) parallel-parked in
-           the main street's south lane now, noses along the kerb
-           in front of the shops, as on the real street */
-        placeCar(carG, -7.3, 19.6, 0.06, null);
-        placeCar(carG, 7.5, 19.6, -0.04, 0xa33327);
-        placeCar(carG, -14.6, 19.7, 0.03, 0x2f6e4f);
-
-        /* Santa mailbox — (opt2) moved from the back field to the
-           main street's north sidewalk, beside the plaza path,
-           where a mailbox actually belongs */
-        (function () {
-          var mb = normalizeHeight(mailboxG.clone(true), 1.2);
-          setShadows(mb);
-          mb.position.set(4.6, 0, 8.9); mb.rotation.y = -2.6;
-          scene.add(mb);
-          contactShadow(4.6, 8.9, 1.1, 1.1, 0.5);
-          var capG = new THREE.Group();
-          snowCap(capG, 0, 1.24, 0, 0.34, 0.06, 0.3);
-          capG.position.set(4.6, 0, 8.9); capG.rotation.y = -2.6;
-          scene.add(capG);
-          snowTargets.flats.push({ x: 4.6, z: 8.9, y: 1.3, r: 0.3 });
-          // (opt2-7) a tapped mailbox hops and a letter pops out,
-          // floats up and fades — post for Santa, answered
-          var env = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.24),
-            new THREE.MeshStandardMaterial({ color: 0xf3e6cf, roughness: 0.7, transparent: true, opacity: 0 }));
-          env.position.set(4.6, 1.0, 8.9); env.visible = false;
-          scene.add(env);
-          registerInteractive(mb, 'mailbox', { env: env, baseY: 0, fired: true });
-        })();
-
-        /* ---- (opt10) the town grows: the plaza becomes the heart
-           of a town instead of the whole of it.
-           - a far ring of lit homes at r 27–31, beyond the widest
-             camera orbit (26), so they read as a skyline backdrop
-             and can never block or clip the camera; they reuse the
-             same GLBs and the same shared emissive windows, sunk
-             slightly into the rolling ground, fog doing the rest
-           - a ring road + a south street extension with two more
-             parked cars and a lamp row, so the ground plane has
-             somewhere to go
-           - a mid ring of pines filling the gaps between the
-             inner houses and the far ring ---- */
-        placeHouse(whiteG, Object.assign({ x: -24, z: -16, ry: 0.7, H: 6.6, y: -0.35, noCast: true, name: '白屋·远景西北' }, HOUSE_PROPS.white));
-        placeHouse(cabinG, Object.assign({ x: 22, z: -19, ry: -0.6, H: 6.0, y: -0.35, noCast: true, name: '木屋·远景东北', stockChimney: { lx: 1.89, lz: -0.56, topY: 6.38 } }, HOUSE_PROPS.cabin));
-        placeHouse(innG, Object.assign({ x: -9, z: -28, ry: 0.2, H: 7.0, y: -0.4, noCast: true, name: '旅馆·远景北' }, HOUSE_PROPS.inn));
-        placeHouse(whiteG, Object.assign({ x: 12, z: -26, ry: -0.25, H: 6.2, y: -0.4, noCast: true, name: '白屋·远景北' }, HOUSE_PROPS.white));
-        placeHouse(cabinG, Object.assign({ x: -29, z: 3, ry: 1.4, H: 5.8, y: -0.35, noCast: true, name: '木屋·远景西', stockChimney: { lx: 1.82, lz: -0.54, topY: 6.16 } }, HOUSE_PROPS.cabin));
-        placeHouse(innG, Object.assign({ x: 28, z: 6, ry: -1.35, H: 6.4, y: -0.35, noCast: true, name: '旅馆·远景东' }, HOUSE_PROPS.inn));
-
-        /* ring road around the plaza + south street */
-        (function buildRoads() {
-          var roadM = new THREE.MeshStandardMaterial({ color: 0x39445c, roughness: 1 });
-          var ring = new THREE.Mesh(new THREE.RingGeometry(9.7, 12.7, 72).rotateX(-Math.PI / 2), roadM);
-          ring.position.y = 0.008; ring.receiveShadow = true;
-          scene.add(ring);
-          var south = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 19).rotateX(-Math.PI / 2), roadM);
-          south.position.set(-18.6, 0.009, 23.0); south.rotation.y = 0.05; south.receiveShadow = true;
-          scene.add(south);
-        })();
-        placeCar(carG, -17.6, 19.5, 1.62, 0x2f5e8f);
-        placeCar(carG, -19.0, 25.5, 1.52, null);
 
         /* lamp row down the west lane + ring corners (one new
            point light only — the dynamic-light cap holds at 7) */
@@ -3736,61 +4015,6 @@
            cannot reach the burst sightline (centre ~17.5). */
         placeLamp(lampG, 1.5, 16.6, false);
 
-        /* mid-ring pines */
-        placePine(pineG, 14.5, -7.5, 6.2, 0.9);
-        placePine(pineG, -14.8, -6.5, 5.6, 2.0);
-        placePine(pineG, 11.2, 9.0, 4.8, 1.3);
-        placePine(pineG, -12.6, 9.6, 5.2, 2.6);
-        placePine(pineG, 6.8, -14.6, 6.4, 0.2);
-        placePine(pineG, -7.8, -15.6, 5.9, 1.8);
-
-        /* picket fence ring around the tree (gap toward the viewer) */
-        (function buildFenceRing() {
-          fenceG.traverse(function (o) {
-            if (o.isMesh) {
-              var ms = Array.isArray(o.material) ? o.material : [o.material];
-              ms.forEach(function (m) { if (m.color) m.color.multiplyScalar(0.7); });
-            }
-          });
-          var probe = fenceG.clone(true);
-          var b = new THREE.Box3().setFromObject(probe);
-          var sz = new THREE.Vector3(); b.getSize(sz);
-          var segLen = 2.6;
-          var sx = segLen / sz.x, sy = (0.8 / sz.y) * 1.18;
-          var camAng = Math.atan2(Math.cos(0.55), Math.sin(0.55));
-          for (var k = 0; k < 11; k++) {
-            var a = (k / 11) * Math.PI * 2 + 0.35;
-            var diff = Math.abs(((a - camAng) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
-            if (diff > Math.PI - 0.85) continue;
-            var seg = fenceG.clone(true);
-            seg.scale.set(sx, sy, sx);
-            var px = Math.cos(a) * 4.05, pz = Math.sin(a) * 4.05;
-            var bb = new THREE.Box3().setFromObject(seg);
-            var cc = new THREE.Vector3(); bb.getCenter(cc);
-            seg.position.set(px - cc.x, -bb.min.y, pz - cc.z);
-            seg.rotation.y = -a + Math.PI / 2;
-            setShadows(seg);
-            scene.add(seg);
-          }
-        })();
-
-        /* presents at the tree base — (opt2-2) thinned from the
-           old heap of seven fused GLB boxes to four procedural
-           ones with real lids; the rest of the town's presents
-           are scattered as eggs by the new-buildings block below */
-        (function buildPresents() {
-          placePresent(1.55, 0.75, 0.62, 0.55, 0.62, 0x9e2436, 0xd9a441, 0.4);
-          placePresent(-1.35, 1.15, 0.52, 0.44, 0.52, 0x274b73, 0xf0e6d2, -0.3);
-          placePresent(-0.75, -1.65, 0.58, 0.5, 0.58, 0x2f6e4f, 0xd9a441, 0.9);
-          placePresent(1.15, -1.5, 0.46, 0.4, 0.46, 0xe8dcc4, 0x9e2436, -0.7);
-          // (plazashadow) the dark disc Miller read as "the
-          // tree's shadow" is THIS blob: a static radial-gradient
-          // contact disc, not a cast shadow (the particle tree
-          // casts none). Sized to the trunk + presents cluster
-          // rather than the whole crown, and its opacity now
-          // follows the crown's presence in the main loop.
-          treeBlobShadow = contactShadow(0, 0, 5.2, 5.2, 0.38);
-        })();
         /* light canopy: catenary swags of bulbs between the lamps
            and from every lamp up to the tree */
         (function buildCanopy() {
@@ -3820,6 +4044,126 @@
           }, { opacity: 0.95, soft: true });
           scene.add(canopy);
           window.__canopyPts = canopy;
+        })();
+      }
+
+      function buildStallPart(stallG) {
+        /* market stalls in a row along the back */
+        placeStall(stallG, -8.8, -11.2, 0.30, 0xb3402f, 'chestnuts');
+        placeStall(stallG, -5.2, -12.4, 0.15, 0x2f6e4f, 'drinks');
+        placeStall(stallG, -1.6, -13.0, 0.03, 0xb3402f, 'ornaments');
+        placeStall(stallG, 2.0, -13.2, -0.05, 0xc9862f, 'ginger');
+      }
+
+      function buildBenchPart(benchG) {
+        /* benches */
+        [-0.75, 0.45, 1.65].forEach(function (a) { placeBench(benchG, a); });
+      }
+
+      function buildCarPart(carG) {
+        var headMat = findMaterial(carG, 'Headlights');
+        if (headMat) { headMat.emissive = new THREE.Color(1.0, 0.85, 0.58); headMat.emissiveIntensity = 3.2; }
+        var tailMat = findMaterial(carG, 'TailLights');
+        if (tailMat) { tailMat.emissive = new THREE.Color(1.0, 0.16, 0.12); tailMat.emissiveIntensity = 2.2; }
+
+        /* cars along the front street — (opt2) parallel-parked in
+           the main street's south lane now, noses along the kerb
+           in front of the shops, as on the real street */
+        placeCar(carG, -7.3, 19.6, 0.06, null);
+        placeCar(carG, 7.5, 19.6, -0.04, 0xa33327);
+        placeCar(carG, -14.6, 19.7, 0.03, 0x2f6e4f);
+
+        placeCar(carG, -17.6, 19.5, 1.62, 0x2f5e8f);
+        placeCar(carG, -19.0, 25.5, 1.52, null);
+      }
+
+      function buildMailboxPart(mailboxG) {
+        /* Santa mailbox — (opt2) moved from the back field to the
+           main street's north sidewalk, beside the plaza path,
+           where a mailbox actually belongs */
+        (function () {
+          var mb = normalizeHeight(mailboxG.clone(true), 1.2);
+          setShadows(mb);
+          mb.position.set(4.6, 0, 8.9); mb.rotation.y = -2.6;
+          scene.add(mb);
+          contactShadow(4.6, 8.9, 1.1, 1.1, 0.5);
+          var capG = new THREE.Group();
+          snowCap(capG, 0, 1.24, 0, 0.34, 0.06, 0.3);
+          capG.position.set(4.6, 0, 8.9); capG.rotation.y = -2.6;
+          scene.add(capG);
+          snowTargets.flats.push({ x: 4.6, z: 8.9, y: 1.3, r: 0.3 });
+          // (opt2-7) a tapped mailbox hops and a letter pops out,
+          // floats up and fades — post for Santa, answered
+          var env = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.24),
+            new THREE.MeshStandardMaterial({ color: 0xf3e6cf, roughness: 0.7, transparent: true, opacity: 0 }));
+          env.position.set(4.6, 1.0, 8.9); env.visible = false;
+          scene.add(env);
+          registerInteractive(mb, 'mailbox', { env: env, baseY: 0, fired: true });
+        })();
+      }
+
+      function buildFencePart(fenceG) {
+        /* picket fence ring around the tree (gap toward the viewer) */
+        (function buildFenceRing() {
+          fenceG.traverse(function (o) {
+            if (o.isMesh) {
+              var ms = Array.isArray(o.material) ? o.material : [o.material];
+              ms.forEach(function (m) { if (m.color) m.color.multiplyScalar(0.7); });
+            }
+          });
+          var probe = fenceG.clone(true);
+          var b = new THREE.Box3().setFromObject(probe);
+          var sz = new THREE.Vector3(); b.getSize(sz);
+          var segLen = 2.6;
+          var sx = segLen / sz.x, sy = (0.8 / sz.y) * 1.18;
+          var camAng = Math.atan2(Math.cos(0.55), Math.sin(0.55));
+          for (var k = 0; k < 11; k++) {
+            var a = (k / 11) * Math.PI * 2 + 0.35;
+            var diff = Math.abs(((a - camAng) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+            if (diff > Math.PI - 0.85) continue;
+            var seg = fenceG.clone(true);
+            seg.scale.set(sx, sy, sx);
+            var px = Math.cos(a) * 4.05, pz = Math.sin(a) * 4.05;
+            var bb = new THREE.Box3().setFromObject(seg);
+            var cc = new THREE.Vector3(); bb.getCenter(cc);
+            seg.position.set(px - cc.x, -bb.min.y, pz - cc.z);
+            seg.rotation.y = -a + Math.PI / 2;
+            setShadows(seg);
+            scene.add(seg);
+          }
+        })();
+      }
+
+      /* ---- procedural town fabric (roads, tree presents, the
+         main street, chapel, statue): no GLB dependency, so it
+         builds immediately instead of waiting on the network ---- */
+        /* ring road around the plaza + south street */
+        (function buildRoads() {
+          var roadM = new THREE.MeshStandardMaterial({ color: 0x39445c, roughness: 1 });
+          var ring = new THREE.Mesh(new THREE.RingGeometry(9.7, 12.7, 72).rotateX(-Math.PI / 2), roadM);
+          ring.position.y = 0.008; ring.receiveShadow = true;
+          scene.add(ring);
+          var south = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 19).rotateX(-Math.PI / 2), roadM);
+          south.position.set(-18.6, 0.009, 23.0); south.rotation.y = 0.05; south.receiveShadow = true;
+          scene.add(south);
+        })();
+
+        /* presents at the tree base — (opt2-2) thinned from the
+           old heap of seven fused GLB boxes to four procedural
+           ones with real lids; the rest of the town's presents
+           are scattered as eggs by the new-buildings block below */
+        (function buildPresents() {
+          placePresent(1.55, 0.75, 0.62, 0.55, 0.62, 0x9e2436, 0xd9a441, 0.4);
+          placePresent(-1.35, 1.15, 0.52, 0.44, 0.52, 0x274b73, 0xf0e6d2, -0.3);
+          placePresent(-0.75, -1.65, 0.58, 0.5, 0.58, 0x2f6e4f, 0xd9a441, 0.9);
+          placePresent(1.15, -1.5, 0.46, 0.4, 0.46, 0xe8dcc4, 0x9e2436, -0.7);
+          // (plazashadow) the dark disc Miller read as "the
+          // tree's shadow" is THIS blob: a static radial-gradient
+          // contact disc, not a cast shadow (the particle tree
+          // casts none). Sized to the trunk + presents cluster
+          // rather than the whole crown, and its opacity now
+          // follows the crown's presence in the main loop.
+          treeBlobShadow = contactShadow(0, 0, 5.2, 5.2, 0.38);
         })();
 
         /* ==========================================================
@@ -4596,14 +4940,20 @@
         placePresent(-6.9, -8.3, 0.44, 0.38, 0.44, 0x274b73, 0xd9a441, -0.6); // market stall end
         placePresent(2.6, 5.9, 0.4, 0.34, 0.4, 0x2f6e4f, 0xf0e6d2, 0.3);      // statue base
 
-        /* all the town's string lights become one points cloud */
-        buildStringLights();
-
-        townReady = true;
-      }).catch(function (e) {
-        if (window.console) console.error('town load failed', e);
-        townReady = true;   // never hold the page hostage to one model
-      });
+      /* ---- kick off the twelve independent part loads ---- */
+      loadTownPart('assets/house-cabin.glb', buildCabinPart);
+      loadTownPart('assets/house-inn.glb', buildInnPart);
+      loadTownPart('assets/house-white.glb', buildWhitePart);
+      loadTownPart('assets/pine.glb', buildPinePart);
+      loadTownPart('assets/lamp.glb', buildLampPart);
+      loadTownPart('assets/stall.glb', buildStallPart);
+      loadTownPart('assets/fence.glb', buildFencePart);
+      loadTownPart('assets/present.glb', function () {});   // (loadfix) present.glb's scene was never placed — the town's presents are procedural (placePresent); the load itself is kept for parity
+      loadTownPart('assets/bench.glb', buildBenchPart);
+      loadTownPart('assets/car.glb', buildCarPart);
+      loadTownPart('assets/mailbox.glb', buildMailboxPart);
+      loadTownPart('assets/belltower.glb', buildTowerPart);
+      setTimeout(townTail, 90000);   // (loadfix) safety: a part whose request stalls forever still cannot hold the tail hostage
 
 /* ================================================================
          INTERACTIVE SNOWFALL — flakes land, stick, build up, melt.
@@ -6210,7 +6560,7 @@
           if (!S2.path || !S2.path.getPointAt) return null;
           var pts = [], N = 240;
           for (var i = 0; i <= N; i++) { var p = S2.path.getPointAt(i / N); pts.push([+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)]); }
-          return { pts: pts, spiralStartU: S2.spiralStartU, spiralEndU: S2.spiralEndU, len: +S2.path.getLength().toFixed(1) };
+          return { pts: pts, spiralStartU: S2.spiralStartU, spiralEndU: S2.spiralEndU, moonCrossU: S2.moonCrossU == null ? null : +S2.moonCrossU.toFixed(4), len: +S2.path.getLength().toFixed(1) };
         },
         teamDir: function () {   // (santaflight) audit hook: model forward (+Z, deer end) vs path tangent — dot ~ +1 means deer lead
           if (!S2.team) return null;
@@ -7171,7 +7521,11 @@
            no longer stops at (-46, 19.9, -50): it flies all
            the way to the moon disc (front point 1.6 m town-
            side of moonPos) — see the fly-end note in
-           tickSanta2 for why there is no crossfade any more. */
+           tickSanta2 for why there is no crossfade any more.
+           (1225) superseded again by Miller's phone verdict:
+           ending AT the disc still read abrupt, so the leg
+           now crosses the face and arcs away — see the mPt
+           block below. */
         var pts = [new THREE.Vector3(S2_PARK.x, 0, S2_PARK.z),
           new THREE.Vector3(15.6, 0.9, 6.6), new THREE.Vector3(15.8, 2.2, 1.6),
           new THREE.Vector3(12.6, 3.6, -1.4), new THREE.Vector3(9.0, 5.0, 3.4)];
@@ -7184,12 +7538,33 @@
           pts.push(new THREE.Vector3(Math.cos(ha) * hr, hy, Math.sin(ha) * hr));
           if (hi === NSTEPS) helixEndIdx = pts.length - 1;
         }
-        var moonDir = moonPos.clone().normalize();
-        var moonFront = moonPos.clone().add(moonDir.clone().multiplyScalar(-1.6));
         pts.push(new THREE.Vector3(-6, 17.5, -8), new THREE.Vector3(-14, 18.5, -18),
           new THREE.Vector3(-24, 19.5, -30), new THREE.Vector3(-36, 20, -41),
-          new THREE.Vector3(-46, 19.9, -50), new THREE.Vector3(-54, 20, -54.5),
-          moonFront);
+          new THREE.Vector3(-46, 19.9, -50));
+        /* (1225) the moon leg no longer ENDS at the disc
+           (Miller's phone verdict: flying to the moon and
+           vanishing there read abrupt — a speck dissolving
+           on the spot). The team now CROSSES the moon's face
+           laterally as a silhouette, leaves by the far rim
+           and arcs away into the dark, shrinking and
+           dissolving as it recedes; the path ends far beyond
+           the moon, already gone. The crossing points are
+           built in the moon's own plane (mC = the disc's
+           front centre, mRight/mUp its in-plane axes, the
+           disc spans ±4.2) so the geometry is exact. */
+        var mToTown = moonPos.clone().multiplyScalar(-1).normalize();
+        var mRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), mToTown).normalize();
+        var mUp = new THREE.Vector3().crossVectors(mToTown, mRight).normalize();
+        var mC = moonPos.clone().add(mToTown.clone().multiplyScalar(1.6));
+        function mPt(r, u, back) {
+          return mC.clone().add(mRight.clone().multiplyScalar(r)).add(mUp.clone().multiplyScalar(u)).add(mToTown.clone().multiplyScalar(-(back || 0)));
+        }
+        pts.push(mPt(11, 1.8, 0),        // entry, off the near rim
+          mPt(3.5, 0.6, 0),              // on the face
+          mPt(-3.5, -0.2, 0),            // on the face, far half
+          mPt(-10, -1.0, 0),             // off the far rim
+          mPt(-15, -1.8, 12),            // arcing away, behind the moon's plane
+          mPt(-20, -3.0, 30));           // far dark — the dissolve completes out here
         var curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
         // where the drawing starts and ends, as path parameters
         // — located by sampling, not assumed
@@ -7204,6 +7579,7 @@
         }
         S2.spiralStartU = uNearPt(pts[helixBaseIdx]);   // first helix point (base of the tree)
         S2.spiralEndU = uNearPt(pts[helixEndIdx]);    // last helix point (tip of the tree)
+        S2.moonCrossU = uNearPt(mC);   // (1225) path parameter of the disc-centre crossing — the silhouette ramp in tickSanta2 is keyed to it
         return curve;
       }
       function s2BuildReturnPath() {
@@ -7221,8 +7597,31 @@
           new THREE.Vector3(-14, 13, -15), new THREE.Vector3(-8.5, 11.5, -6.5),
           new THREE.Vector3(-3, 11.2, -10.6), new THREE.Vector3(3.5, 11, -10.8),
           new THREE.Vector3(9.6, 10.2, -5.5), new THREE.Vector3(13.0, 6.8, 3.4),
-          new THREE.Vector3(11.8, 3.0, 12.6), new THREE.Vector3(12.2, 1.4, 11.6),
-          new THREE.Vector3(S2_PARK.x, 0, S2_PARK.z)];
+          /* (1225) the landing flare (Miller: the sleigh came
+             down nose-first into the snow). The old tail
+             dropped 3.0 m over the last ~4 m of travel — a
+             ~55° dive flown at full speed. The descent now
+             finishes out east, loops wide around the south of
+             the spot through a LEVEL turn (the three turn
+             points sit at 1.95/1.70/1.55 — a Catmull-Rom
+             tangent at a turn apex follows the chord of its
+             neighbours, so descending through the apex spikes
+             the path pitch; level points keep it at ~-3°),
+             then glides the last ~6 m at ~-13° along the
+             parked heading and ends 0.10 high, so 'settle'
+             can sink the last hand's breadth onto the runners.
+             Profile audited offline with the page's own three
+             r186: worst path pitch past u 0.90 is -17°, past
+             0.96 is -15°, no sample below y 0.10. The loop
+             stays over the open SE ground — no houses stand
+             at x>8, z>8; the pine (11.2, 9.0) is cleared by
+             ~4.9 m horizontally, the lamp (12.6, 7.6) by
+             ~4 m on the final leg. */
+          new THREE.Vector3(15.9, 4.4, 10.5), new THREE.Vector3(15.4, 3.1, 14.2),
+          new THREE.Vector3(14.0, 1.95, 17.9), new THREE.Vector3(12.9, 1.70, 18.8),
+          new THREE.Vector3(12.2, 1.55, 16.9), new THREE.Vector3(12.28, 1.05, 14.9),
+          new THREE.Vector3(12.37, 0.58, 12.9), new THREE.Vector3(12.43, 0.26, 11.6),
+          new THREE.Vector3(S2_PARK.x, 0.10, S2_PARK.z)];
         return new THREE.CatmullRomCurve3(pts, false, 'centripetal');
       }
       /* ---- (round4) the moon fade (items 4+6): the team's
@@ -7690,9 +8089,26 @@
               ? (3.4 + 4.6 * smootherstep(Math.min(1, S.pathU / 0.08)))
               : 8.0)
             : (8.5 + 3.5 * Math.sin(Math.min(1, S.pathU) * Math.PI));
+          /* (1225) landing speed discipline (returnFly only):
+             the last ~14% of the path bleeds down to ~40%
+             speed, so the flare is flown at a walk, not at the
+             cruise the old tail dived with. The outbound leg's
+             constant-speed ruling is untouched. */
+          if (st === 'returnFly') {
+            var lz = Math.max(0, Math.min(1, (1 - S.pathU) / 0.14));
+            spd *= 0.40 + 0.60 * smootherstep(lz);
+          }
           if (!S.vanishHold) S.pathU += dt * spd / S.pathLen;
           var fu = Math.min(1, S.pathU);
           var fpos = S.path.getPointAt(fu), ftan = S.path.getTangentAt(fu);
+          /* (1225) final-approach pitch guard (returnFly):
+             inside the last 12% of the path the tangent's
+             nose-down component is capped at ~9° — whatever
+             the spline does, no landing frame can show the
+             team tipped into the snow. */
+          if (st === 'returnFly' && fu > 0.88 && ftan.y < -0.16) {
+            ftan = ftan.clone(); ftan.y = -0.16; ftan.normalize();
+          }
           var m = new THREE.Matrix4().lookAt(fpos, fpos.clone().add(ftan), new THREE.Vector3(0, 1, 0));
           var q = new THREE.Quaternion().setFromRotationMatrix(m);
           /* (santaflight) Matrix4.lookAt aims the local −Z axis
@@ -7750,11 +8166,23 @@
              smooth and finish ~2 m before the path does, so
              the unload below is of something already gone —
              no dive, no snap, and (item 6) no seam with the
-             spiral behind it either. */
+             spiral behind it either.
+             (1225) re-keyed by Miller's verdict on that
+             version — arriving AT the disc and dissolving on
+             the spot still read abrupt. The silhouette is now
+             keyed to the disc CROSSING (full black while on
+             the face, ramping over ~11 m of path either side)
+             and the dissolve belongs to the receding arc
+             beyond the moon: it starts 40 m out from the
+             path's end and completes 8 m before it, while the
+             team is still moving, already a far speck — no
+             frame where it is suddenly gone. */
           if (st === 'fly') {
             var rem = (1 - fu) * S.pathLen;
-            var sil = rem >= 16 ? 0 : Math.min(1, (16 - rem) / 7);
-            var fout = rem >= 7 ? 0 : Math.min(1, (7 - rem) / 5);
+            var dCross = (S.moonCrossU != null) ? (fu - S.moonCrossU) * S.pathLen : 1e9;
+            var silRaw = Math.max(0, Math.min(1, 1 - Math.abs(dCross) / 11));
+            var sil = silRaw * silRaw * (3 - 2 * silRaw);
+            var fout = rem >= 40 ? 0 : Math.min(1, (40 - rem) / 32);
             if (S.vanishHold) fout = Math.max(fout, Math.min(1, (now - S.vanishT0) / 1.4));
             if (sil > 0 || fout > 0 || (S.teamFout || 0) > 0) s2ApplyTeamFade(sil, fout);
             // (round4) the junction + fade audit series —
@@ -7781,7 +8209,12 @@
                  (round4) and by the time we get here the speck
                  has also faded to nothing through the silhouette
                  ramp above; the trail picture starts its single
-                 slow dissolve in the same moment. */
+                 slow dissolve in the same moment.
+                 (1225) the path now ends far BEYOND the moon:
+                 the crossing and the receding dissolve (above)
+                 have both completed en route, so this unload is
+                 of a team already fully faded at ~120 m — the
+                 probe below records that distance as the proof. */
               _s2v.copy(fpos); _s2v.y += 1.1; _s2v.project(camera);
               var vTop = _s2v.y;
               _s2v.copy(fpos); _s2v.y -= 1.1; _s2v.project(camera);
@@ -7793,7 +8226,12 @@
               s2TrailCommitAll(now);
               if (S.recallQueued) { S.recallQueued = false; s2BeginReturn(true, true); }
             } else {
-              S.team.position.set(S2_PARK.x, 0, S2_PARK.z);
+              /* (1225) keep the flare's end height (the path
+                 now ends 0.10 up): 'settle' sinks the team the
+                 last hand's breadth onto its runners instead of
+                 the old snap to ground level. */
+              S.team.position.set(S2_PARK.x, fpos.y, S2_PARK.z);
+              S.settleFromY = fpos.y;
               S.settleFrom = S.team.quaternion.clone();
               s2SetDeerClip('Idle', 0.4);
               s2Gold(S2_PARK.x, 1.0, S2_PARK.z, 18, 1.4, 1.0, 0.8);
@@ -7806,6 +8244,7 @@
           // parked yaw while the snow settles, never a snap
           var sk = smootherstep(Math.min(1, e / 1.4));
           S.team.quaternion.slerpQuaternions(S.settleFrom, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, S2_PARK.yaw, 0)), sk);
+          S.team.position.y = (S.settleFromY || 0) * (1 - sk);   // (1225) the light sink onto the runners, level with the swing
           if (e >= 1.4) s2SetState('dismount');
         } else if (st === 'away') {
           if (now - S.awaySince > 180) s2BeginReturn(false, false);   // idle three minutes: they come home on their own (no camera yank)
@@ -8414,6 +8853,7 @@
         '星尘落满小镇',
         '愿你被这世界温柔以待',
         '灯火里藏着冬天的心事',
+        '月光落在屋檐上',
         '风把祝福吹向远方'
       ];
       // Anchor list (world space; framing recomputed per aspect each line).
@@ -8430,9 +8870,15 @@
       //  crown = upper tree flank · plaza = low over the stone rings,
       //  tree behind · lamp = beside the street lamp, lamp answers ·
       //  west = west flank, inn and pines as backdrop, hardest wind ·
-      //  field = high north-east, rooftops far below as backdrop
+      //  field = high north-east, rooftops far below as backdrop ·
+      //  sky = (tour2) the one deliberate exception to the plaza
+      //  airspace rule: high over the north-west rooftops toward the
+      //  moon, the whole town spread below as backdrop; its follow
+      //  camera aims via focusY (below the glyph) so the line forms
+      //  in the upper frame with the town under it, moon answers
       var ANCHORS = [
-        { name: 'star',  p: [2.0, 9.3, 0.8],   radius: 13.0, phi: 1.05, scale: 0.95, cue: 'star', wind: [0.7, 0.15, -0.4], windAmt: 0.8,  ribbonAmp: 0.16 },
+        { name: 'star',  p: [2.0, 9.3, 0.8],   radius: 13.0, phi: 1.05, scale: 0.95, cue: 'star', wind: [0.7, 0.15, -0.4], windAmt: 0.8,  ribbonAmp: 0.16, tint: [1.06, 1.00, 0.86] },
+        { name: 'sky',   p: [-7.0, 14.0, -6.5], theta: 0.68, radius: 18.5, phi: 1.58, scale: 1.12, cue: 'sky', wind: [0.55, 0.08, -0.35], windAmt: 0.65, ribbonAmp: 0.15, tint: [0.93, 0.97, 1.10], focusY: 12.6 },
         { name: 'crown', p: [-3.4, 6.4, 2.2],  radius: 11.5, phi: 1.10, scale: 0.90, cue: null,   wind: [0.85, 0.2, 0.3],  windAmt: 0.9,  ribbonAmp: 0.06 },
         { name: 'plaza', p: [0.6, 3.1, 4.6],   radius: 11.0, phi: 1.16, scale: 0.90, cue: null,   wind: [0.9, 0.1, 0.45],  windAmt: 1.0,  ribbonAmp: 0.05 },
         { name: 'lamp',  p: [4.6, 3.6, 3.4],   radius: 10.5, phi: 1.14, scale: 0.90, cue: 'lamp', wind: [0.8, 0.2, 0.5],   windAmt: 0.9,  ribbonAmp: 0.06 },
@@ -8480,6 +8926,7 @@
           scale: a.scale,
           name: a.name,
           cue: a.cue,
+          focusY: a.focusY != null ? a.focusY : null,
           stop: !!a.stop,
           wind: a.wind,
           windAmt: a.windAmt,
@@ -8489,18 +8936,22 @@
       }
 
       /* ---------------- (opt2-x) the lyric tour ----------------
-         The five display lines are a cycle, and the cycle has a
-         narrative arc: line 0 opens at the tree (plaza anchor),
-         lines 1–2 go visiting — main street, the chapel, the shop
-         window, the statue, the benches, the hotel door; the
-         visiting pair rotates two stops per cycle so the whole
-         town is reached over time — line 3, the cycle's peak,
-         comes home to the treetop-star anchor, and line 4, the
-         outro, settles at the plaza anchor for the finale (its
-         particles drift home slowly and gather into the tree —
-         see updateLyrics). Each stop also lends the glyphs its
-         light: warm orange near lamps and windows, cool white
-         by the chapel, plain gold-white back at the tree. ---- */
+         The display lines are a cycle, and the cycle has a
+         narrative arc mapped to the song's shape: line 0 opens
+         at the tree (plaza anchor); lines 1–2 (the verses) go
+         visiting — main street, the chapel, the shop window, the
+         statue, the benches, the hotel door; the visiting pair
+         rotates two stops per cycle so the whole town is reached
+         over time — line 3 (the chorus) comes home to the
+         treetop-star anchor, gold-white; line 4 (the bridge)
+         rises to the sky anchor, where the line forms high by
+         the moon in silver-white and the moon halo answers;
+         line 5, the outro, settles at the plaza anchor for the
+         finale (its particles drift home slowly and gather into
+         the tree — see updateLyrics). Each stop also lends the
+         glyphs its light: warm orange near lamps and windows,
+         cool white by the chapel, gold-white at the tree,
+         silver-white in the sky. ---- */
       var TOUR_STOPS = [
         { name: 'street', p: [0.5, 2.6, 13.8], theta: 2.75, radius: 9.5, phi: 1.22, scale: 0.66, cue: null, stop: true, wind: [0.8, 0.15, 0.4], windAmt: 0.9, ribbonAmp: 0.06, tint: [1.07, 0.95, 0.79] },
         { name: 'church', p: [10.2, 2.9, -2.6], theta: -0.55, radius: 9.5, phi: 1.28, scale: 0.66, cue: null, stop: true, wind: [0.7, 0.2, -0.3], windAmt: 0.85, ribbonAmp: 0.06, tint: [0.90, 0.97, 1.12] },
@@ -8523,11 +8974,55 @@
         }
         if (Q.get('anchor') !== null) return nextAnchor();
         if (idx === 0) return treeAnchor('plaza');
-        if (idx === 3) return treeAnchor('star');
         if (idx === LINES.length - 1) return treeAnchor('plaza');
+        if (idx === LINES.length - 2) return treeAnchor('sky');
+        if (idx === 3) return treeAnchor('star');
         if (idx === 1) return TOUR_STOPS[(tourCycle * 2) % TOUR_STOPS.length];
         if (idx === 2) return TOUR_STOPS[(tourCycle * 2 + 1) % TOUR_STOPS.length];
         return treeAnchor('plaza');
+      }
+
+      /* ---------------- (tour-lyric) the real lyric timeline ----------------
+         When the BGM is really playing, the sky writing follows
+         the song itself. lyric-timeline.json is a whisper-small
+         transcription of this page's own assets/last-christmas.mp3
+         (J.Fla cover): every timestamp comes from that audio;
+         only the wording was corrected to the canonical lyric.
+         Chorus lines form at the treetop star; verse lines visit
+         the tour stops in rotation; the instrumental bridge
+         (52.7–73.0 s, no sung line) drifts the camera to the sky
+         anchor; the outro brings the camera home while the last
+         line's particles settle into the tree. While the music
+         is not playing, the greeting cycle above stays in charge
+         as the idle attract. Fetch failure simply means the
+         timeline never engages — the idle cycle is untouched. */
+      var TL = null, tlLines = [], tlSections = [];
+      /* Folia App (118): lyric-timeline fetch removed - in app mode the host drives lyrics via FoliaXmas (bridge below); TL stays null. */
+      var songWasActive = false, songIdx = -2, songFinaleLine = false;
+      var songVerseStop = 0, songGapT0 = -1, songGapFrom = 1, songSection = '';
+      var outroFlareT0 = -1, songPendingFor = -1;
+      var tourResumeMark = -1;   // (tourfix) the tourHoldUntil value the song-mode resume flight last answered — a fresh hold re-arms exactly one resume
+      function bgmPlaying() {
+        if (!bgmElRef) bgmElRef = document.getElementById('bgm');
+        return !!(bgmElRef && !bgmElRef.paused && bgmElRef.currentTime > 0);
+      }
+      function tlSectionAt(ct) {
+        for (var i = 0; i < tlSections.length; i++) {
+          if (ct >= tlSections[i].start && ct < tlSections[i].end) return tlSections[i].id;
+        }
+        return '';
+      }
+      function songAnchorRaw(line) {
+        if (line.section === 'chorus') return treeAnchor('star');
+        if (line.section === 'verse') { var s = TOUR_STOPS[songVerseStop % TOUR_STOPS.length]; songVerseStop++; return s; }
+        return treeAnchor('plaza');
+      }
+      function songResolve(line) {
+        var ra = resolveAnchor(songAnchorRaw(line));
+        // a whole sung line is far longer than the greeting
+        // glyphs: give it the size it needs to stay readable
+        if (line.text.length > 18) ra.scale = Math.min(1.18, ra.scale * 1.55);
+        return ra;
       }
 
       var LYR_MAX = 2600;
@@ -8637,6 +9132,27 @@
       // borrowed from the particle tree itself. Borrowed slots
       // visibly thin out on the tree; returning refills them.
       var curAnchor = null, curGlyphW = 9, curGlyphH = 1.3;
+      // (playback-perf fix 4, 2026-12-05) staged pool-attribute
+      // uploads. assignLine used to flag all four lyric attributes
+      // for GPU upload in the same frame — a per-line burst the
+      // playback diagnosis measured in the playing window. The
+      // position/on-off pair still uploads immediately (the morph
+      // needs it), but aDelay and aChar ride one and two frames
+      // later: at a line's birth the morph factor is ~0 for the
+      // whole 3 s gather, so the shader cannot tell the delay
+      // attributes landed a frame or two after the positions.
+      // Nothing here touches line selection, the timeline, or
+      // uCharLit — the current-character judgement is computed
+      // from song time in updateLyrics/tickBeat, never from
+      // these buffers.
+      var stagedAttrUploads = [];
+      function stageAttrUpload(attr, frames) { stagedAttrUploads.push({ attr: attr, left: frames }); }
+      function tickStagedAttrUploads() {
+        for (var sui = stagedAttrUploads.length - 1; sui >= 0; sui--) {
+          var sp = stagedAttrUploads[sui];
+          if (--sp.left <= 0) { sp.attr.needsUpdate = true; stagedAttrUploads.splice(sui, 1); }
+        }
+      }
       function assignLine(text) {
         var anchor = pendingAnchor || resolveAnchor(anchorForLine(lineIdx));
         pendingAnchor = null;
@@ -8646,7 +9162,7 @@
         cueName = anchor.cue;
         sharedU.uWindDir.value.set(anchor.wind[0], anchor.wind[1], anchor.wind[2]).normalize();
         sharedU.uWindAmt.value = anchor.windAmt;
-        if (lineIdx === LINES.length - 1) sharedU.uWindAmt.value = 0.12;   // (opt2-x) the outro's particles drift home to the tree — they do not scatter on the wind
+        if (lineIdx === LINES.length - 1 || songFinaleLine) sharedU.uWindAmt.value = 0.12;   // (opt2-x) the outro's particles drift home to the tree — they do not scatter on the wind
         sharedU.uRibbonAmp.value = anchor.ribbonAmp;
         sharedU.uGlyphPt.value = anchor.scale / 0.9;   // (opt2-x) glyph point size tracks the anchor's scale, so close-up stops stay crisp instead of swelling
         var glyph = sampleGlyph(text, anchor.scale);
@@ -8658,7 +9174,7 @@
         follow.phi = anchor.phi;
         follow.radius = anchor.radius;
         follow.focus.copy(anchor.pos);
-        follow.focus.y = Math.min(anchor.pos.y, 8.6);
+        follow.focus.y = anchor.focusY != null ? anchor.focusY : Math.min(anchor.pos.y, 8.6);   // (tour2) the sky anchor aims below its glyph, so the line rides the upper frame with the town spread under it
         follow.allowed = true;
         homeFlown = false;
         if (STILL && (Q.get('anchor') !== null || Q.get('stop') !== null)) {
@@ -8717,8 +9233,8 @@
           var ga = sys.geometry.attributes;
           ga.aLyr.needsUpdate = true;
           ga.aLyrOn.needsUpdate = true;
-          ga.aDelay.needsUpdate = true;
-          ga.aChar.needsUpdate = true;
+          stageAttrUpload(ga.aDelay, 1);   // (playback-perf fix 4) burst spread over 3 frames
+          stageAttrUpload(ga.aChar, 2);
         });
         return text.length;
       }
@@ -8755,6 +9271,28 @@
           if (!AC || !window.fetch) return;
           var actx = new AC();
 return; /* Folia App (116): bundled song removed - beat envelope uses the synthetic fallback */
+          fetch('assets/last-christmas.mp3').then(function (r) { return r.arrayBuffer(); })
+            .then(function (buf) { return actx.decodeAudioData(buf); })
+            .then(function (ab) {
+              var ch0 = ab.getChannelData(0);
+              var ch1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : ch0;
+              var win = Math.floor(ab.sampleRate * 0.1);
+              var n = Math.floor(ch0.length / win);
+              var curve = new Float32Array(n);
+              var peak = 0.0001;
+              for (var i = 0; i < n; i++) {
+                var s = 0, cnt = 0;
+                for (var j = 0; j < win; j += 16) {
+                  var v = (ch0[i * win + j] + ch1[i * win + j]) * 0.5;
+                  s += v * v; cnt++;
+                }
+                var rms = Math.sqrt(s / Math.max(1, cnt));
+                curve[i] = rms;
+                if (rms > peak) peak = rms;
+              }
+              beatCurve = curve; beatPeak = peak;
+              if (actx.close) actx.close();
+            }).catch(function () { /* synthetic fallback stays */ });
         } catch (e) { /* synthetic fallback stays */ }
       })();
       function tickBeat(now, dt) {
@@ -8778,8 +9316,183 @@ return; /* Folia App (116): bundled song removed - beat envelope uses the synthe
         sharedU.uBeat.value = beatEnv * lyricEnv;   // gated to a formed/held line
       }
 
+      // (tour-lyric) the song-driven half of the lyric machine.
+      // Phases derive from the audio clock, not the wall clock,
+      // so a seek lands mid-line exactly where the song is.
+      function updateLyricsSong(now) {
+        var ct = bgmElRef.currentTime;
+        var idx = -1;
+        for (var i = 0; i < tlLines.length; i++) {
+          if (ct < tlLines[i].start) break;
+          if (ct < tlLines[i].end) { idx = i; break; }
+        }
+        var shade = 0;
+        if (idx === -1) {
+          // no sung line right now: the intro, the instrumental
+          // bridge, the outro, or the breath between two lines —
+          // particles drift home and rest in the tree
+          var sec = tlSectionAt(ct);
+          if (songIdx >= 0) { songIdx = -1; songGapT0 = now; songGapFrom = sharedU.uReturn.value; pendingAnchor = null; songPendingFor = -1; }
+          if (sec !== songSection) {
+            songSection = sec;
+            if (sec === 'outro') outroFlareT0 = now;
+            if (follow.allowed && camMode !== 'user' && performance.now() / 1000 > tourHoldUntil) {
+              if (sec === 'bridge') {
+                var sk = resolveAnchor(treeAnchor('sky'));
+                var skf = sk.pos.clone();
+                skf.y = sk.focusY != null ? sk.focusY : Math.min(sk.pos.y, 8.6);
+                flyTo({ theta: sk.theta, phi: sk.phi, radius: sk.radius, target: skf }, 3.0, 'follow');
+              } else if (sec === 'outro' || sec === 'intro') {
+                var dvS = defaultView();
+                flyTo({ theta: view.theta, phi: dvS.phi, radius: dvS.radius, target: camTarget }, 3.2, 'user');
+              }
+            }
+          }
+          if (songGapT0 < 0) {
+            sharedU.uFly.value = 0; sharedU.uReturn.value = 0; shade = 0;
+          } else {
+            var cur = songGapFrom + (1 - songGapFrom) * Math.min(1, (now - songGapT0) / 1.4);
+            sharedU.uFly.value = 1;
+            sharedU.uReturn.value = cur;
+            shade = 0.6 * (1 - cur);
+            if (cur >= 1) { sharedU.uFly.value = 0; sharedU.uReturn.value = 0; shade = 0; songGapT0 = -1; }
+          }
+          if (sec === 'outro' && outroFlareT0 > 0) {
+            var fe = (now - outroFlareT0) / 4.4;
+            if (fe >= 0 && fe < 1) starFlare = Math.sin(fe * Math.PI) * 0.85;
+          }
+          lineStart = null;
+        } else {
+          var L = tlLines[idx];
+          if (idx !== songIdx) {
+            songIdx = idx; songGapT0 = -1;
+            songFinaleLine = (idx === tlLines.length - 1);
+            songSection = L.section;
+            // a pending anchor is only honoured when the return
+            // phase pre-flew it for THIS line — anything else is
+            // stale (mode switches, seeks) and is resolved fresh
+            if (songPendingFor !== idx) pendingAnchor = songResolve(L);
+            songPendingFor = -1;
+            curLineLen = assignLine(L.text);
+            lineStart = now;
+          }
+          var dur = Math.max(0.1, L.end - L.start);
+          var el2 = ct - L.start;
+          var gather = Math.min(3.0, Math.max(1.0, dur * 0.32));
+          var ret = songFinaleLine ? Math.min(4.6, Math.max(1.2, dur * 0.6)) : Math.min(2.0, Math.max(0.7, dur * 0.26));
+          if (el2 < gather) {
+            sharedU.uFly.value = el2 / gather;
+            sharedU.uReturn.value = 0;
+            shade = 0.6 * (el2 / gather);
+          } else if (el2 < dur - ret) {
+            sharedU.uFly.value = 1;
+            sharedU.uReturn.value = 0;
+            shade = 0.6;
+          } else {
+            sharedU.uFly.value = 1;
+            var rp = Math.min(1, Math.max(0, (el2 - (dur - ret)) / ret));
+            sharedU.uReturn.value = rp;
+            shade = 0.6 * (1 - rp);
+            // while the particles drift home, the camera already
+            // flies ahead to the next line's anchor — after the
+            // finale it comes home to the tree wide shot instead
+            if (!homeFlown) {
+              homeFlown = true;
+              if (follow.allowed && performance.now() / 1000 > tourHoldUntil) {
+                if (songFinaleLine) {
+                  var dvF = defaultView();
+                  flyTo({ theta: view.theta, phi: dvF.phi, radius: dvF.radius, target: camTarget }, 3.2, 'user');
+                } else if (idx + 1 < tlLines.length && tlLines[idx + 1].start - L.end < 0.05) {
+                  // (tourfix2) pre-fly only a DIRECT successor. Across
+                  // a breath gap the pending anchor is discarded the
+                  // moment the gap opens (see the idx === -1 branch),
+                  // so a gap-crossing pre-flight aims at a stop the
+                  // line will never use — measured on the 1222 build:
+                  // pre-flight toward the hotel stop, the line then
+                  // assigned to the street stop, the flight replaced
+                  // mid-swing. With a gap, skip the pre-flight and
+                  // let assignLine fly the line's own anchor fresh.
+                  pendingAnchor = songResolve(tlLines[idx + 1]);
+                  songPendingFor = idx + 1;
+                  var pf2 = pendingAnchor.pos.clone();
+                  pf2.y = pendingAnchor.focusY != null ? pendingAnchor.focusY : Math.min(pf2.y, 8.6);
+                  flyTo({ theta: pendingAnchor.theta, phi: pendingAnchor.phi, radius: pendingAnchor.radius, target: pf2 }, 2.8, 'follow');
+                }
+              } else if (songFinaleLine) {
+                camMode = 'user';
+              }
+            }
+          }
+          // characters light as they are sung: the brightening
+          // sweep tracks this line's own sung progress
+          sharedU.uCharLit.value = Math.min(curLineLen + 1, (el2 / dur) * (curLineLen + 0.6));
+        }
+        // (tourfix) RESUME-AFTER-BLOCK — the dropped-flight trap:
+        // every tour flight in this machine is gated on the hand
+        // hold, and a flight that found the hold active was simply
+        // LOST (assignLine parked camMode at 'user'; a blocked
+        // pre-flight was consumed via homeFlown; a blocked bridge
+        // flight could never refire — no line change happens in a
+        // gap to rescue it). Miller's rule: with no hand on the
+        // glass the camera follows the tour, and 5 s after the
+        // hand stops it flies to the CURRENT line's anchor. So:
+        // once the hold has expired, no flight is running and the
+        // camera sits in 'user', answer that hold exactly once by
+        // flying to wherever the song has meanwhile arrived — the
+        // current line's own anchor (curAnchor, as assigned), or
+        // the sky in the bridge gap.
+        var nowS2 = performance.now() / 1000;
+        if (!dragging && !pinching && !camTrans && camMode === 'user' && nowS2 > tourHoldUntil && tourResumeMark !== tourHoldUntil) {
+          if (idx >= 0 && !songFinaleLine && curAnchor) {
+            tourResumeMark = tourHoldUntil;
+            follow.allowed = true;
+            var rf3 = curAnchor.pos.clone();
+            rf3.y = curAnchor.focusY != null ? curAnchor.focusY : Math.min(rf3.y, 8.6);
+            flyTo({ theta: curAnchor.theta, phi: curAnchor.phi, radius: curAnchor.radius, target: rf3 }, 2.8, 'follow');
+          } else if (idx === -1 && songSection === 'bridge') {
+            tourResumeMark = tourHoldUntil;
+            follow.allowed = true;
+            var sk3 = resolveAnchor(treeAnchor('sky'));
+            var skf3 = sk3.pos.clone();
+            skf3.y = sk3.focusY != null ? sk3.focusY : Math.min(sk3.pos.y, 8.6);
+            flyTo({ theta: sk3.theta, phi: sk3.phi, radius: sk3.radius, target: skf3 }, 3.0, 'follow');
+          }
+        }
+        // shared presentation bookkeeping, same as the idle path
+        glyphShade.material.opacity = Math.min(curStop ? 0.85 : 0.82, shade * (curStop ? 1.55 : 1.37));
+        glyphGlow.material.opacity = shade * 0.067 * (curStop ? 0.5 : 1);
+        sharedU.uBreath.value = shade / 0.6;
+        lyricEnv = shade / 0.6;
+        if (curAnchor) {
+          sharedU.uLyrPos.value.copy(curAnchor.pos);
+          var yaw2 = Math.atan2(camera.position.x - curAnchor.pos.x, camera.position.z - curAnchor.pos.z);
+          sharedU.uLyrCos.value = Math.cos(yaw2);
+          sharedU.uLyrSin.value = Math.sin(yaw2);
+          var tt3 = curAnchor.tint || [1, 1, 1];
+          var tnt3 = sharedU.uLyrTint.value;
+          tnt3.x += (tt3[0] - tnt3.x) * 0.03;
+          tnt3.y += (tt3[1] - tnt3.y) * 0.03;
+          tnt3.z += (tt3[2] - tnt3.z) * 0.03;
+        }
+      }
+
       function updateLyrics(now) {
-        if (window.__XMAS_APP__) { xmasDriveLyrics(now); return; }
+        if (window.__XMAS_APP__) { xmasDriveLyrics(now); return; }   /* Folia App bridge (111) */
+        // (tour-lyric) while the song is really playing, the
+        // timeline drives the sky; the greeting cycle resumes
+        // the moment it stops
+        if (TL && bgmPlaying()) {
+          if (!songWasActive) { pendingAnchor = null; songPendingFor = -1; }   // entering song mode: no idle anchor may leak in
+          songWasActive = true; updateLyricsSong(now); return;
+        }
+        if (songWasActive) {
+          songWasActive = false; songIdx = -2; songFinaleLine = false;
+          songGapT0 = -1; songSection = ''; pendingAnchor = null; songPendingFor = -1;
+          sharedU.uFly.value = 0; sharedU.uReturn.value = 0;
+          lineIdx = 0; homeFlown = false;
+          curLineLen = assignLine(LINES[lineIdx]);
+          lineStart = now;
+        }
         if (lineStart === null) lineStart = STILL ? now - (GATHER + 1.2) : now;
         var t = now - lineStart;
         var isFinale = (lineIdx === LINES.length - 1);
@@ -8823,7 +9536,7 @@ return; /* Folia App (116): bundled song removed - beat envelope uses the synthe
             } else if (follow.allowed && performance.now() / 1000 > tourHoldUntil) {
               pendingAnchor = resolveAnchor(anchorForLine((lineIdx + 1) % LINES.length));
               var pf = pendingAnchor.pos.clone();
-              if (pf.y > 8.6) pf.y = 8.6;
+              pf.y = pendingAnchor.focusY != null ? pendingAnchor.focusY : Math.min(pf.y, 8.6);
               flyTo({ theta: pendingAnchor.theta, phi: pendingAnchor.phi, radius: pendingAnchor.radius, target: pf }, 2.8, 'follow');
             }
           }
@@ -8905,7 +9618,7 @@ return; /* Folia App (116): bundled song removed - beat envelope uses the synthe
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         rig.lastTouch = performance.now() / 1000;
         follow.allowed = false;   // the user's hand outranks the follow camera
-        tourHoldUntil = performance.now() / 1000 + 20;   // (opt2-x) the lyric tour pauses while the hand explores; it resumes at a line boundary after ~20 s untouched
+        tourHoldUntil = performance.now() / 1000 + 5;   // (tourfix) Miller's rule: the tour resumes 5 s after the hand stops (was 20 s); pointermove/endPointer keep refreshing this while the hand is on the glass, so the 5 s runs from the LAST touch, not the first
         cancelFlight();           // (opt2) hand takes over in place — no snap, no fight
         if (pointers.size === 1) {
           dragging = true; pinching = false; singleOnly = true;
@@ -8931,6 +9644,7 @@ return; /* Folia App (116): bundled song removed - beat envelope uses the synthe
         if (!pointers.has(e.pointerId)) return;
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         rig.lastTouch = performance.now() / 1000;
+        tourHoldUntil = performance.now() / 1000 + 5;   // (tourfix) the hand is still moving: the tour's 5 s resume clock restarts from this move
         if (pinching && pointers.size === 2) {
           var arr = Array.from(pointers.values());
           var nd = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
@@ -9016,7 +9730,10 @@ return; /* Folia App (116): bundled song removed - beat envelope uses the synthe
           suppressTapUntil = nowMs + 400;
           rig.velTheta = 0; rig.velPhi = 0;
         }
-        if (pointers.size === 0) dragging = false;
+        if (pointers.size === 0) {
+          dragging = false;
+          tourHoldUntil = performance.now() / 1000 + 5;   // (tourfix) last finger lifted: the tour resumes 5 s from here
+        }
         if (wasTap) {
           // (opt3-4) double-tap: the particle galaxy spread and
           // the storm thickening that used to ride the pinch. The
@@ -9101,7 +9818,7 @@ return; /* Folia App (116): bundled song removed - beat envelope uses the synthe
       stage.addEventListener('wheel', function (e) {
         e.preventDefault();
         userZoomed = true;
-        tourHoldUntil = performance.now() / 1000 + 20;   // (opt2-x) wheel counts as the hand too — the tour waits
+        tourHoldUntil = performance.now() / 1000 + 5;   // (tourfix) wheel counts as the hand too — the tour waits 5 s from the last wheel tick
         cancelFlight();
         rig.tRadius = Math.max(5, Math.min(46, rig.tRadius + e.deltaY * 0.012));   // (zoom) same widened range as pinch
         spreadTarget = 0.45;
@@ -9153,7 +9870,6 @@ return; /* Folia App (116): bundled song removed - beat envelope uses the synthe
           if (el) el.textContent = '实时 3D 渲染 · 非黑像素 ' + (stats.nonBlackRatio * 100).toFixed(1) + '% · 平均亮度 ' + stats.meanLuma.toFixed(3) + ' · draw call ' + stats.drawCalls + ' · 三角面 ' + (stats.triangles / 1000).toFixed(1) + 'k · FPS ' + stats.fps;
         } catch (e) { /* stats are diagnostic only */ }
       }
-
 
       /* ================= Folia App bridge (111) =================
          App 模式：歌词由宿主 App 播放驱动（当前歌曲＋歌词时间轴
@@ -9429,13 +10145,18 @@ return; /* Folia App (116): bundled song removed - beat envelope uses the synthe
         updateFallingSnow(dt, perfNow);
         // (opt3-2) once the whole town is in, merge every static
         // snow cap/slab into one mesh per parent
-        if (townReady && !snowFinalized) { snowFinalized = true; finalizeSnow(); }
+        if (townReady && !snowFinalized) { snowFinalized = true; finalizeSnow(); gateTinyShadowCasters(); }
+        if (townReady && !window.__ixPineSnowDone) { window.__ixPineSnowDone = true; if (window.__ixInstallPineSnow) window.__ixInstallPineSnow(); }   // (118) thin pine snow, lookdev hook shape
         tickInteractives(perfNow);
         tickPeople(perfNow, dt);
         try { tickSanta2(perfNow, dt); } catch (e) { window.__santa2Err = String(e && e.message || e); }
         tickSleigh(perfNow);
-        moonHalo.material.opacity = 0.17 + moonFlare * 0.22;
-        moonHaloFar.material.opacity = 0.08 + moonFlare * 0.06;
+        // (tour2) sky cue: while a line is held at the sky anchor,
+        // the moon's halo breathes up in gentle answer — kept off
+        // moonFlare itself, which the tap-the-moon egg owns
+        var moonCue = cueName === 'sky' ? lyricEnv : 0;
+        moonHalo.material.opacity = 0.17 + moonFlare * 0.22 + moonCue * 0.13;
+        moonHaloFar.material.opacity = 0.08 + moonFlare * 0.06 + moonCue * 0.04;
         // (fwshow) the scheduled display lives in tickFwOperator
         // now: the operator lights a shell at the crate every
         // 15–22 s. The old timed salvo (shells popping at random
@@ -9448,9 +10169,110 @@ return; /* Folia App (116): bundled song removed - beat envelope uses the synthe
         snowFallMat.uniforms.uOpacity.value += ((0.96 * fwDim) - snowFallMat.uniforms.uOpacity.value) * (1 - Math.pow(0.01, dt));
         snow.material.uniforms.uOpacity.value += ((0.92 * (fwDim < 1 ? 0.45 : 1.0)) - snow.material.uniforms.uOpacity.value) * (1 - Math.pow(0.01, dt));
         tickFwFx(perfNow);   // (fwbig) shockwave rings + ground glow ride the same clock
+        // (lookdev R16 promote) orbit dust rides the tree cone —
+        // created once the town is in, same hook shape as lookdev.
+        if (townReady && !window.__ixOrbitDone) { window.__ixOrbitDone = true; if (window.__ixOrbitDust) window.__ixOrbitDust(); }
+        // (lookdev R17 promote) on-demand shadow refresh (round-10
+        // diagnosis cut 2, ported verbatim from lookdev d9b438d;
+        // supersedes the build-1224 fixed 1-in-2 cadence): the moon
+        // shadow map is light-space content — it changes only when a
+        // caster actually moves or the light moves; the view camera
+        // is not an input to it. Watch the dynamic caster roots
+        // (people, sleigh, Santa, every interactive root incl. the
+        // pines' shiver). While anything moves, refresh at 1-in-4,
+        // so no shadow lags or steps worse than the lookdev baseline
+        // Miller already sees; when the whole town is still, the
+        // ~0.7M-tri caster pass is not re-rendered at all. Safety
+        // nets: forced refresh through the load-in window plus a
+        // slow heartbeat catch anything the watch list missed (a
+        // late GLB, a bone-only gesture). Known limit, carried over
+        // as-is from the round-11 diagnosis: the 4 lifelong
+        // walker/runner roots keep dirty true in a live town, so
+        // steady-state refresh sits at the 1-in-4 ceiling — still
+        // half the rate of the old fixed 1-in-2 cadence.
+        // (playback-perf fix 2, 2026-12-05) while the song plays,
+        // the ceiling rises back to 1-in-2 — the cadence the old
+        // fixed build was accepted at. The 1-in-4 step made moving
+        // shadows advance in doubled strides during the lyric
+        // tour, which reads as stutter even at a steady frame
+        // rate (town playback diagnosis 2026-12-05, item 2.2).
+        // Idle keeps the 1-in-4 ceiling and its savings untouched.
+        // Cost accepted by Miller: about +0.35M tris/frame mean
+        // while playing. Playback state uses bgmPlaying()'s own
+        // predicate (element unpaused, currentTime > 0), read off
+        // a cached element handle so the gate stays self-contained.
+        (function () {
+          var W = window.__ixShadowWatch;
+          if (!W) {
+            W = window.__ixShadowWatch = { list: [], snap: null, last: -999, lightPos: null, tv: new THREE.Vector3(), tq: new THREE.Quaternion() };
+            // a person's moved root is its controller's .g (both the
+            // procedural slots and the vinish recast drive P.p.g);
+            // every candidate is type-checked so a non-Object3D can
+            // never enter the list and throw inside animate()
+            var okObj = function (o) { return !!o && typeof o.getWorldPosition === 'function'; };
+            W.okObj = okObj;
+            if (typeof people !== 'undefined' && people) people.forEach(function (pe) { if (pe && pe.p && okObj(pe.p.g)) W.list.push(pe.p.g); });
+            if (typeof sleigh !== 'undefined' && okObj(sleigh)) W.list.push(sleigh);
+            if (typeof interactives !== 'undefined' && interactives) interactives.forEach(function (e) { if (e && okObj(e.root)) W.list.push(e.root); });
+          }
+          if (typeof S2 !== 'undefined' && S2 && S2.santa && W.okObj(S2.santa.root) && W.list.indexOf(S2.santa.root) < 0) W.list.push(S2.santa.root);
+          if (frameCount % 300 === 0 && typeof interactives !== 'undefined' && interactives) interactives.forEach(function (e) { if (e && W.okObj(e.root) && W.list.indexOf(e.root) < 0) W.list.push(e.root); });   // late registrations (async GLB loads) join the watch list; the length change itself marks the map dirty below
+          var dirty = false;
+          if (frameCount < 240 || frameCount - W.last >= 300) dirty = true;   // load-in window + heartbeat
+          if (typeof moonLight !== 'undefined' && moonLight) {
+            if (!W.lightPos || W.lightPos.distanceToSquared(moonLight.position) > 1e-8) dirty = true;
+          }
+          var snap = W.snap;
+          if (!snap || snap.length !== W.list.length) dirty = true;
+          if (!dirty) {
+            for (var wi2 = 0; wi2 < W.list.length; wi2++) {
+              var o2 = W.list[wi2], s2a = snap[wi2];
+              o2.getWorldPosition(W.tv); o2.getWorldQuaternion(W.tq);
+              if (Math.abs(W.tv.x - s2a[0]) > 0.002 || Math.abs(W.tv.y - s2a[1]) > 0.002 || Math.abs(W.tv.z - s2a[2]) > 0.002 ||
+                  Math.abs(W.tq.x - s2a[3]) > 0.001 || Math.abs(W.tq.y - s2a[4]) > 0.001 || Math.abs(W.tq.z - s2a[5]) > 0.001 || Math.abs(W.tq.w - s2a[6]) > 0.001) { dirty = true; break; }
+            }
+          }
+          var minGap = 4;
+          if (!W.bgmEl) W.bgmEl = document.getElementById('bgm');
+          if (W.bgmEl && !W.bgmEl.paused && W.bgmEl.currentTime > 0) minGap = 2;   // (playback-perf fix 2) song playing: 1-in-2 ceiling
+          if (dirty && frameCount - W.last >= minGap) {
+            renderer.shadowMap.needsUpdate = true;
+            W.last = frameCount;
+            if (typeof moonLight !== 'undefined' && moonLight) W.lightPos = moonLight.position.clone();
+            var ns = [];
+            for (var wj = 0; wj < W.list.length; wj++) { var oo = W.list[wj]; oo.getWorldPosition(W.tv); oo.getWorldQuaternion(W.tq); ns.push([W.tv.x, W.tv.y, W.tv.z, W.tq.x, W.tq.y, W.tq.z, W.tq.w]); }
+            W.snap = ns;
+          }
+        })();
+        // (playback-perf fix 1, 2026-12-05) staged shader preheat.
+        // The town playback diagnosis found the new programs the
+        // quality promotion added (orbit-dust ShaderMaterial, pine
+        // proxy basic material, and their tour-first-visit variant
+        // combinations) compiling lazily mid-tour, in the middle
+        // of the song: the playing P95 tail carried a
+        // getProgramInfoLog signature 4-11x any other state's.
+        // Once the town is in and the first frames are stable —
+        // before the user can press play — compile every program
+        // in the scene graph up front, spread over three frames
+        // so load-in never hitches on it: two full compile()
+        // passes (the second catches async arrivals from the
+        // first seconds) around one forced shadow pass, which
+        // warms the depth-material variants the same way. After
+        // this, a first visit anywhere on the tour finds its
+        // programs already linked.
+        (function () {
+          if (!townReady || !window.__ready) return;
+          var P = window.__ixPreheat;
+          if (!P) P = window.__ixPreheat = { step: 0 };
+          if (P.step >= 3) return;
+          P.step++;
+          if (P.step === 2) { renderer.shadowMap.needsUpdate = true; return; }
+          try { renderer.compile(scene, camera); } catch (e) { /* best-effort: a failed preheat must never break the frame */ }
+        })();
         applyCamera(dt);
         updateLyrics(perfNow);
         tickBeat(perfNow, dt);
+        tickStagedAttrUploads();   // (playback-perf fix 4) land any staged attribute uploads due this frame
         renderer.info.reset();
         composer.render();
         frameCount++;
@@ -9465,6 +10287,7 @@ return; /* Folia App (116): bundled song removed - beat envelope uses the synthe
       window.__bisect = { stream: s2Stream, trail: s2TrailPts, fw: fwPts, pool: treePts, glyphGlow: glyphGlow, snow: snow, snowCam: snowCam, fall: fallPts, sky: sky, halos: haloRegistry, moonHalo: moonHalo, moonHaloFar: moonHaloFar };
       window.__view = view;   // (debug: camera rig handle for the ridge hunt)
       window.__scene = scene;
+      window.__camera = camera;   // (card linkage) read by the greeting-card gift hook appended below
       // ?kill= / ?solo= switches (DS-designed bisection): kill hides a
       // candidate system, solo shows only it. Groups: s2 = stream+trail;
       // snowfall = far layer + camera shell + near crystal layer;
@@ -9510,6 +10333,6 @@ return; /* Folia App (116): bundled song removed - beat envelope uses the synthe
       else init();
     })();
     </script>
-    
+    <!-- Folia App (116/118): bundled bgm element + bgm script + greeting-card linkage removed; audio and lyrics are host-driven. -->
   </body>
 </html>
