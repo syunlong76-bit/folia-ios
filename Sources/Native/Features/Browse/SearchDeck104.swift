@@ -48,6 +48,9 @@ final class SearchDeck104: UIView {
 
     /// (118) 第 2 项：壳层隐藏时序收口件（见 DeckShellHider118）。
     private let shellHider118 = DeckShellHider118()
+    /// (119) ②：形态 morph 的可打断 animator（其余三宿主
+    /// 同构，见 DeckMorph119）。
+    private var morphAnimator119: UIViewPropertyAnimator?
     private var blurView: UIVisualEffectView!
     private var themeLayer: MiniPlayerThemeLayer!
     private var rimLight: UIView!
@@ -453,10 +456,35 @@ final class SearchDeck104: UIView {
         // 时 apply 在 UIView 动画块内执行、走 morph 分支
         // （圆角与帧同 animator）；非动画时 changes() 直
         // 调、块外走瞬时路径（与旧位点行为等价）。
-        for content in [coverView, titleLabel, artistLabel, prevButton,
-                        playButton, nextButton, consoleButton, rimLight,
-                        knobView] {
-            content?.isHidden = want
+        // (119) ②：在飞 morph 先停在当前演示态（进度接续，
+        // 不瞬时跳终态）；旧 animator 的 completion 不触发，
+        // 壳层/内容由本轮收口重新接管。
+        if let running = morphAnimator119, running.isRunning {
+            running.stopAnimation(true)
+            Breadcrumbs.log("p119 deck morph host=search takeover=1")
+        }
+        morphAnimator119 = nil
+        // (119) ②：内容显隐不再瞬时翻转——动画路径下展开
+        // 先显（随分段窗口淡入）、收起落定才真隐（animator
+        // completion 收口）；非动画路径维持旧制即时翻转，
+        // 并以分段终态归一 alpha/transform 防接管残值。
+        // rimLight/knobView 移入壳层组随进度淡变（rim 与其
+        // 余三宿主同为壳层件；knob 终态口径不变：收起隐）。
+        let contentViews: [UIView?] = [coverView, titleLabel, artistLabel,
+                                       prevButton, playButton, nextButton,
+                                       consoleButton]
+        if animated {
+            if !want {
+                for content in contentViews { content?.isHidden = false }
+            }
+        } else {
+            for content in contentViews { content?.isHidden = want }
+            let e: CGFloat = want ? 0 : 1
+            DeckMorph119.applyCover(expandedness: e, views: [coverView])
+            DeckMorph119.applyMeta(expandedness: e, views: [titleLabel, artistLabel])
+            DeckMorph119.applyButtons(expandedness: e,
+                                      views: [prevButton, playButton,
+                                              nextButton, consoleButton])
         }
         // (111) 细条乱纹根治：收起态与主页墙/歌单宿主同口
         // 径——主题层/毛玻璃/玻璃罩整组隐藏，只保留轨道
@@ -469,10 +497,17 @@ final class SearchDeck104: UIView {
         // 本台旧制隐藏写在动画块外、帧动画开始前，收缩时
         // 序错位更彻底；动画收缩延迟到落定才隐，非动画/
         // 展开仍即时（duration 按本函数 animated 显式给）。
-        shellHider118.apply(hidden: want,
-                            layers: [blurView, themeLayer, glassTint],
-                            host: "search",
-                            duration: animated ? 0.5 : 0)
+        // (119) ②：动画路径的壳层收口挪进下方 changes 闭
+        // 包走进度驱动版（applyProgress119，layers 扩入
+        // rimLight/knobView）；非动画路径仍走 (118) 即时支
+        // （duration 显式 0），layers 同组、终态不变。
+        if !animated {
+            shellHider118.apply(hidden: want,
+                                layers: [blurView, themeLayer, glassTint,
+                                         rimLight, knobView],
+                                host: "search",
+                                duration: 0)
+        }
         trackView.layer.cornerRadius = want
             ? DeckLayout82.collapsedTrackHeight / 2
             : DeckLayout82.expandedTrackHeight102 / 2
@@ -485,12 +520,60 @@ final class SearchDeck104: UIView {
                                glass: self.glassTint,
                                theme: self.themeLayer,
                                collapsed: want, host: "search")
+            // (119) ②：壳层随同一 animator 弹簧进度 alpha
+            // 淡变（展开先显再淡入、收起落定才真隐）。
+            if animated {
+                self.shellHider118.applyProgress119(
+                    hidden: want,
+                    layers: [self.blurView, self.themeLayer, self.glassTint,
+                             self.rimLight, self.knobView],
+                    host: "search")
+            }
             self.superview?.layoutIfNeeded()
         }
         if animated {
-            UIView.animate(withDuration: 0.5, delay: 0,
-                           usingSpringWithDamping: 0.9,
-                           initialSpringVelocity: 0.3, animations: changes)
+            // (119) ②：约束动画改挂可打断 UIViewProperty
+            // Animator（0.5s／damping 0.9，与旧弹簧同参），
+            // 内容分段窗口同挂（DeckMorph119）；本宿主无宠物。
+            Breadcrumbs.log("p119 deck morph host=search start"
+                + " collapsed=\(want ? 1 : 0)")
+            let e: CGFloat = want ? 0 : 1
+            let animator = UIViewPropertyAnimator(duration: 0.5, dampingRatio: 0.9,
+                                                  animations: changes)
+            animator.addAnimations({
+                DeckMorph119.applyCover(expandedness: e, views: [self.coverView])
+            }, delayFactor: DeckMorph119.segmentDelay(
+                collapsing: want, window: DeckMorph119.coverWindow))
+            animator.addAnimations({
+                DeckMorph119.applyMeta(expandedness: e,
+                                       views: [self.titleLabel, self.artistLabel])
+            }, delayFactor: DeckMorph119.segmentDelay(
+                collapsing: want, window: DeckMorph119.metaWindow))
+            animator.addAnimations({
+                DeckMorph119.applyButtons(expandedness: e,
+                                          views: [self.prevButton, self.playButton,
+                                                  self.nextButton, self.consoleButton])
+            }, delayFactor: DeckMorph119.segmentDelay(
+                collapsing: want, window: DeckMorph119.buttonWindow))
+            animator.addCompletion { [weak self] position in
+                guard let self else { return }
+                if self.morphAnimator119 === animator {
+                    self.morphAnimator119 = nil
+                }
+                guard position == .end else { return }
+                self.shellHider118.settleProgress119(
+                    hidden: want,
+                    layers: [self.blurView, self.themeLayer, self.glassTint,
+                             self.rimLight, self.knobView],
+                    host: "search")
+                // 内容真隐只在落定：收起态隐藏封面/元信息/
+                // 按钮组（终态与旧制一致），展开态恒显。
+                for content in contentViews { content?.isHidden = want }
+                Breadcrumbs.log("p119 deck morph host=search settle"
+                    + " collapsed=\(want ? 1 : 0)")
+            }
+            morphAnimator119 = animator
+            animator.startAnimation()
         } else {
             changes()
         }
