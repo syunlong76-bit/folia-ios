@@ -95,6 +95,8 @@ final class StageViewController: UIViewController {
     private var stageThemeLayer: MiniPlayerThemeLayer?
     private var stageRimLight: UIView?
     private var stageGlassTint: UIView?
+    /// (118) 第 2 项：壳层隐藏时序收口件（见 DeckShellHider118）。
+    private let shellHider118 = DeckShellHider118()
     private var stageProgressTrack: UIView?
     private var stageProgressFill: UIView?
     private var stageProgressKnob: UIView?
@@ -5177,10 +5179,13 @@ final class StageViewController: UIViewController {
                            collapsed: collapsed, host: "stage")
         stageBar.hitExpansionY = collapsed ? 14 : 0
         // (84) 第 1 条：主题层复原 (80) 形态口径（同两面墙）。
-        stageThemeLayer?.isHidden = collapsed
-        stageBlurView?.isHidden = collapsed
-        stageRimLight?.isHidden = collapsed
-        stageGlassTint?.isHidden = collapsed
+        // (118) 第 2 项：壳层隐藏改走 DeckShellHider118——
+        // 收缩动画中延迟到落定才隐（即时隐藏与帧弹簧时序
+        // 错位＝台上沿毛边线）；展开/非动画语境仍即时。
+        shellHider118.apply(hidden: collapsed,
+                            layers: [stageThemeLayer, stageBlurView,
+                                     stageRimLight, stageGlassTint],
+                            host: "stage")
         // (85) 第 3 条（审计四(a)，同两面墙）：收起态 seek
         // 命中带禁交互，堵其截走细条中央带展开点按的盲区
         // （舞台 seek 带只有 pan、无 tap，收起态拖动本就不

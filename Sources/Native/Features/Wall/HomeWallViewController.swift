@@ -291,6 +291,8 @@ final class HomeWallViewController: UIViewController,
     /// （3.7 (22)，见 setMiniBarForm）。
     private var miniRimLight: UIView?
     private var miniGlassTint: UIView?
+    /// (118) 第 2 项：壳层隐藏时序收口件（见 DeckShellHider118）。
+    private let shellHider118 = DeckShellHider118()
 
     /// dismiss 统一拦截（3.7 (46)）：同 WallPrototype——带下
     /// canonical 舞台的未登记 dismiss 在 RouteGuard 期内 veto。
@@ -3035,10 +3037,13 @@ final class HomeWallViewController: UIViewController,
         // （对比度兜底）。
         // (84) 第 1 条：主题层复原 (80) 形态口径——展开在
         // 场、收起隐藏（去背景纪律不变）。
-        miniThemeLayer?.isHidden = collapsed
-        miniBlurView?.isHidden = collapsed
-        miniRimLight?.isHidden = collapsed
-        miniGlassTint?.isHidden = collapsed
+        // (118) 第 2 项：壳层隐藏改走 DeckShellHider118——
+        // 收缩动画中延迟到落定才隐（即时隐藏与帧弹簧时序
+        // 错位＝台上沿毛边线）；展开/非动画语境仍即时。
+        shellHider118.apply(hidden: collapsed,
+                            layers: [miniThemeLayer, miniBlurView,
+                                     miniRimLight, miniGlassTint],
+                            host: "home")
         // 点按识别器组随形态启停（3.7 (61) 第 7 条）：收起态
         // 只认无链单击即时展开，展开态才挂双击判定链。
         syncMiniBarTapRecognizers(collapsed: collapsed)

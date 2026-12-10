@@ -1379,6 +1379,47 @@ enum DeckShell110 {
     }
 }
 
+/// (118) 第 2 项毛边修复：壳层（毛玻璃／主题层／rim／玻璃
+/// 罩）隐藏时序收口——四宿主形态收口共用。病灶（诊断见
+/// 118-staging/burr-diagnosis.md）：旧制 isHidden=collapsed
+/// 写在 0.5s 弹簧块内（搜索台写在块外、动画前），isHidden
+/// 不可动画、块执行瞬间即翻转，台帧却按弹簧慢收——收缩
+/// 期间台体尚未让出的区域先变透明，下层亮部无遮罩透出，
+/// 在台上沿合成出横线（(116) 整窗探针方向性实证：收缩
+/// stepCols 161–175/369、maxStep 70/126，展开 0/19；同刻
+/// 台体隔离渲染 hard=0 soft=0）。本件只改隐藏时刻：收缩
+/// 且正处 UIView 动画块内（inheritedAnimationDuration>0，
+/// 或调用方显式给 duration）时，隐藏延迟到块动画落定时
+/// 长后执行——壳层随帧／圆角／mask 同一弹簧收完才隐，
+/// 稳态与旧制一字不差（细条仍无背景）；展开与一切非动
+/// 画语境（Reduce Motion 瞬时切换／边沿复位／旋转重断
+/// 言）维持即时置位。每次 apply 先取消上一轮未落定的延
+/// 迟隐藏，防展开后被旧延迟误隐。落痕 p118 deck
+/// shellhide（defer／landed）供真机复测对账。
+final class DeckShellHider118 {
+    private var pending: DispatchWorkItem?
+
+    func apply(hidden: Bool, layers: [UIView?], host: String,
+               duration: TimeInterval? = nil) {
+        pending?.cancel()
+        pending = nil
+        let d = duration ?? UIView.inheritedAnimationDuration
+        guard hidden, d > 0 else {
+            for layer in layers { layer?.isHidden = hidden }
+            return
+        }
+        Breadcrumbs.log("p118 deck shellhide host=\(host)"
+            + " defer=1 d=\(Int(d * 1000))")
+        let item = DispatchWorkItem {
+            for layer in layers { layer?.isHidden = true }
+            Breadcrumbs.log("p118 deck shellhide host=\(host) landed=1")
+        }
+        pending = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + d,
+                                      execute: item)
+    }
+}
+
 /// (114) 第 4 条②：播放台期望几何单源——主题 spec 与期
 /// 望宽/期望中心同包，期望值由宿主从「当刻生效的约束对
 /// 象本身」现读（src 标注来源），布局与校验共用同一组
