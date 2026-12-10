@@ -3,6 +3,11 @@
 // M1 播放内核：EdgeOne / Netlify JSON 接口客户端（native-arch.md §6）。
 // - 节点顺序以 2026-11-14 实测结论为准：Netlify 同源代理为主节点，
 //   EdgeOne 直连默认域名为备用（大陆网络直连 *.edgeone.cool 曾回 401 访问保护）。
+// - (120) 节点换代：EdgeOne 默认域名 2026-12-10 起全线 401（预览鉴权
+//   收紧），三平台函数已迁自有 RackNerd 服务器——主节点改为子域名
+//   直连（根路径形状，与旧备用槽同形状，路径拼装不变），Netlify
+//   同源代理降为备用（其 /api/* 外链版仍回 401，但函数包部署后即
+//   为真冗余；401 快速失败、多花的往返有限）。类名沿用旧名。
 // - 单节点 6 秒超时故障转移，锁定当前可用节点。
 // - path 前缀以函数实测路由为准：网易云 /search、/song/url/v1、/lyric、
 //   /playlist/detail（2026-11-14 本机 curl 实测全部 200；全量文档的
@@ -26,7 +31,7 @@ final class EdgeOneAPIClient {
 
     static let shared = EdgeOneAPIClient()
 
-    /// 节点优先级：0 = Netlify 同源代理（主），1 = EdgeOne 直连默认域名（备）。
+    /// 节点优先级：0 = RackNerd 子域名直连（主，(120)），1 = Netlify 同源代理（备）。
     private struct NodePair {
         let primary: URL
         let backup: URL
@@ -36,18 +41,18 @@ final class EdgeOneAPIClient {
         switch provider {
         case .netease:
             return NodePair(
-                primary: URL(string: "https://folia-music.netlify.app/api/netease")!,
-                backup: URL(string: "https://folia-netease-8v5g6dx9.edgeone.cool")!
+                primary: URL(string: "https://netease.syun76.xyz")!,
+                backup: URL(string: "https://folia-music.netlify.app/api/netease")!
             )
         case .qq:
             return NodePair(
-                primary: URL(string: "https://folia-music.netlify.app/api/qq")!,
-                backup: URL(string: "https://folia-qq-8j540jls.edgeone.cool")!
+                primary: URL(string: "https://qq.syun76.xyz")!,
+                backup: URL(string: "https://folia-music.netlify.app/api/qq")!
             )
         case .kugou:
             return NodePair(
-                primary: URL(string: "https://folia-music.netlify.app/api/kugou")!,
-                backup: URL(string: "https://folia-kugou-k62owtqf.edgeone.cool")!
+                primary: URL(string: "https://kugou.syun76.xyz")!,
+                backup: URL(string: "https://folia-music.netlify.app/api/kugou")!
             )
         case .local:
             return nil

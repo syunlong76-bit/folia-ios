@@ -32,22 +32,25 @@ enum ProviderLoginTransport {
         return URLSession(configuration: config)
     }()
 
+    // (120)：三平台主节点统一换 RackNerd 子域名直连（根路径形状，
+    // 与旧备节点同形状），Netlify 同源代理降为备用；EdgeOne 默认
+    // 域名全线 401 已摘除。尝试顺序/逻辑不变，只换目标。
     static func bases(for provider: NativeSessionStore.Provider) -> [URL] {
         switch provider {
         case .qq:
             return [
-                URL(string: "https://folia-music.netlify.app/api/qq")!,
-                URL(string: "https://folia-qq-8j540jls.edgeone.cool")!
+                URL(string: "https://qq.syun76.xyz")!,
+                URL(string: "https://folia-music.netlify.app/api/qq")!
             ]
         case .kugou:
             return [
-                URL(string: "https://folia-music.netlify.app/api/kugou")!,
-                URL(string: "https://folia-kugou-k62owtqf.edgeone.cool")!
+                URL(string: "https://kugou.syun76.xyz")!,
+                URL(string: "https://folia-music.netlify.app/api/kugou")!
             ]
         case .netease:
             return [
-                URL(string: "https://folia-music.netlify.app/api/netease")!,
-                URL(string: "https://folia-netease-8v5g6dx9.edgeone.cool")!
+                URL(string: "https://netease.syun76.xyz")!,
+                URL(string: "https://folia-music.netlify.app/api/netease")!
             ]
         }
     }
@@ -55,7 +58,8 @@ enum ProviderLoginTransport {
     /// GET JSON（主备两节点依次尝试）。cookie 非 nil 时按
     /// provider 载体规则附带会话；timestamp 防缓存（网页版
     /// 两家 transport 均带）。
-    /// (98) 第 5 条：最近一次成功命中的节点序（0=Netlify 主、1=EdgeOne 备），供 p98 qr seg 对读。
+    /// (98) 第 5 条：最近一次成功命中的节点序，供 p98 qr seg 对读。
+    /// (120) 节点换代后口径：0=RackNerd 子域名主、1=Netlify 备。
     static var lastNodeIndex98 = -1
 
     static func getJSON(

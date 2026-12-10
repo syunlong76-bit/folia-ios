@@ -43,9 +43,12 @@ final class NeteaseQRLoginClient {
         return URLSession(configuration: config)
     }()
 
+    // (120)：主节点换 RackNerd 子域名直连（根路径形状，与旧备节点
+    // 同形状），Netlify 同源代理降为备用；EdgeOne 默认域名全线
+    // 401 已摘除。尝试顺序/逻辑不变，只换目标。
     private static let bases: [URL] = [
-        URL(string: "https://folia-music.netlify.app/api/netease")!,
-        URL(string: "https://folia-netease-8v5g6dx9.edgeone.cool")!
+        URL(string: "https://netease.syun76.xyz")!,
+        URL(string: "https://folia-music.netlify.app/api/netease")!
     ]
 
     private func timestamp() -> String {

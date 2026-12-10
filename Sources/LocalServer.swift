@@ -861,12 +861,17 @@ private enum Proxy {
 
     // MARK: - 上游映射（3.6 (4)：去 Netlify 跳）
 
-    /// 各平台 EdgeOne 函数直连地址（与 EdgeOneAPIClient 的 backup 同源）。
+    /// 各平台函数直连地址（与 EdgeOneAPIClient 的 primary 同源）。
     /// Netlify 站点只剩回退角色：主上游传输错误或 5xx 时回退一次。
+    /// (120)：主上游由 EdgeOne 预览域名换为自有 RackNerd 子域名——
+    /// EdgeOne 默认域名 2026-12-10 起全线 401（预览鉴权收紧、请求到
+    /// 不了函数），子域名为根路径形状（base + rest），拼法与旧直连
+    /// 腿逐字一致；标识符 edgeOne* 与 folia.eoDown.* 键沿用旧名，
+    /// 健康记忆/platformBlock 回退逻辑不变，只换目标。
     private static let edgeOneBases: [(prefix: String, base: String)] = [
-        ("/api/netease", "https://folia-netease-8v5g6dx9.edgeone.cool"),
-        ("/api/qq", "https://folia-qq-8j540jls.edgeone.cool"),
-        ("/api/kugou", "https://folia-kugou-k62owtqf.edgeone.cool"),
+        ("/api/netease", "https://netease.syun76.xyz"),
+        ("/api/qq", "https://qq.syun76.xyz"),
+        ("/api/kugou", "https://kugou.syun76.xyz"),
     ]
 
     private static func upstreamURLs(for target: String) -> (primary: URL?, fallback: URL?) {
@@ -1397,7 +1402,7 @@ private enum Proxy {
         for id in ids {
             let target = "/api/netease/playlist/detail?id=\(id)"
             guard let ttl = cacheTTL(for: target),
-                  let url = URL(string: "https://folia-netease-8v5g6dx9.edgeone.cool/playlist/detail?id=\(id)")
+                  let url = URL(string: "https://netease.syun76.xyz/playlist/detail?id=\(id)")
             else { continue }
             prefetchQueue.async {
                 // 新鲜度在执行时复查（审查 L6）：排队期间可能已被主链路
