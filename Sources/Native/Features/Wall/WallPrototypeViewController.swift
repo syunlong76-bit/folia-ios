@@ -73,6 +73,10 @@ final class WallPrototypeViewController: UIViewController,
     private var miniGlassTint: UIView?
     /// (118) 第 2 项：壳层隐藏时序收口件（见 DeckShellHider118）。
     private let shellHider118 = DeckShellHider118()
+    /// (119) ②：形态 morph 的可打断 animator 与在飞旗标
+    /// （setMiniBarForm 据此把壳层收口切到进度驱动版）。
+    private var miniMorphAnimator119: UIViewPropertyAnimator?
+    private var miniMorphInFlight119 = false
     /// 播放三态（DS26）：原生点播在途的曲目 id，起播确认或失败即清。
     private var pendingTrackId: String?
     /// 原生点播失败的曲目与短文案（展开卡失败条用）。
@@ -1904,17 +1908,12 @@ final class WallPrototypeViewController: UIViewController,
         Breadcrumbs.log("minibar collapse idle")
         setMiniBarContentsInteractive(false)
         if FoliaMotion62.reduced(.microEffects) {
+            stopMiniBarMorph119()
             setMiniBarForm(collapsed: true)
             UIView.animate(withDuration: 0.2) { self.setMiniBarContentsAlpha(0) }
             return
         }
-        UIView.animate(withDuration: 0.5, delay: 0,
-                       usingSpringWithDamping: 0.85, initialSpringVelocity: 0.1,
-                       options: [.curveEaseOut, .allowUserInteraction]) {
-            self.setMiniBarForm(collapsed: true)
-            self.setMiniBarContentsAlpha(0)
-            bar.superview?.layoutIfNeeded()
-        }
+        animateMiniBarMorph119(collapsed: true, bar: bar)
     }
 
     /// 恢复完整形态（点细条/切歌触发）并重新计时。
@@ -1934,18 +1933,80 @@ final class WallPrototypeViewController: UIViewController,
         Breadcrumbs.log("minibar expand")
         setMiniBarContentsInteractive(true)
         if FoliaMotion62.reduced(.microEffects) {
+            stopMiniBarMorph119()
             setMiniBarForm(collapsed: false)
             UIView.animate(withDuration: 0.2) { self.setMiniBarContentsAlpha(1) }
         } else {
-            UIView.animate(withDuration: 0.5, delay: 0,
-                           usingSpringWithDamping: 0.85, initialSpringVelocity: 0.1,
-                           options: [.curveEaseOut, .allowUserInteraction]) {
-                self.setMiniBarForm(collapsed: false)
-                self.setMiniBarContentsAlpha(1)
-                bar.superview?.layoutIfNeeded()
-            }
+            animateMiniBarMorph119(collapsed: false, bar: bar)
         }
         resetMiniIdleTimer()
+    }
+
+    /// (119) ② 形态 morph 执行体（与主页墙同构）：约束动
+    /// 画＋壳层 alpha＋内容分段窗口挂同一条可打断
+    /// UIViewPropertyAnimator（0.5s／damping 0.85）；在飞
+    /// 反向调用先 stopAnimation(true) 停当前演示态再续跑
+    /// （进度接续）。宠物地面逐帧读台子演示层帧（既有
+    /// MiniBarPetStage 通路），自动同曲线同时长跟随；
+    /// barFormChanged 离散切态保留原调用点不动。
+    private func animateMiniBarMorph119(collapsed: Bool, bar: UIView) {
+        if let running = miniMorphAnimator119, running.isRunning {
+            running.stopAnimation(true)
+            Breadcrumbs.log("p119 deck morph host=wall takeover=1")
+        }
+        miniMorphAnimator119 = nil
+        Breadcrumbs.log("p119 deck morph host=wall start"
+            + " collapsed=\(collapsed ? 1 : 0) pet=link")
+        miniMorphInFlight119 = true
+        let e: CGFloat = collapsed ? 0 : 1
+        let animator = UIViewPropertyAnimator(duration: 0.5, dampingRatio: 0.85) {
+            self.setMiniBarForm(collapsed: collapsed)
+            bar.superview?.layoutIfNeeded()
+        }
+        animator.addAnimations({
+            DeckMorph119.applyCover(expandedness: e, views: [self.miniCover])
+        }, delayFactor: DeckMorph119.segmentDelay(
+            collapsing: collapsed, window: DeckMorph119.coverWindow))
+        animator.addAnimations({
+            DeckMorph119.applyMeta(expandedness: e,
+                                   views: [self.miniTitle, self.miniArtist,
+                                           self.miniTimeElapsed, self.miniTimeDuration])
+        }, delayFactor: DeckMorph119.segmentDelay(
+            collapsing: collapsed, window: DeckMorph119.metaWindow))
+        animator.addAnimations({
+            DeckMorph119.applyButtons(expandedness: e,
+                                      views: [self.miniPlayButton, self.miniPrevButton,
+                                              self.miniNextButton, self.miniConsoleButton])
+        }, delayFactor: DeckMorph119.segmentDelay(
+            collapsing: collapsed, window: DeckMorph119.buttonWindow))
+        animator.addCompletion { [weak self] position in
+            guard let self else { return }
+            self.miniMorphInFlight119 = false
+            if self.miniMorphAnimator119 === animator {
+                self.miniMorphAnimator119 = nil
+            }
+            if position == .end {
+                self.shellHider118.settleProgress119(
+                    hidden: collapsed,
+                    layers: [self.miniThemeLayer, self.miniBlurView,
+                             self.miniRimLight, self.miniGlassTint],
+                    host: "wall")
+                Breadcrumbs.log("p119 deck morph host=wall settle"
+                    + " collapsed=\(collapsed ? 1 : 0)")
+            }
+        }
+        miniMorphAnimator119 = animator
+        animator.startAnimation()
+    }
+
+    /// (119) ② 在飞 morph 即时停机（减动效/边沿复位前）。
+    private func stopMiniBarMorph119() {
+        if let running = miniMorphAnimator119, running.isRunning {
+            running.stopAnimation(true)
+            Breadcrumbs.log("p119 deck morph host=wall takeover=stop")
+        }
+        miniMorphAnimator119 = nil
+        miniMorphInFlight119 = false
     }
 
     /// 形态几何（高度/轨道底距/圆角）：在动画块内调用即随
@@ -2095,10 +2156,21 @@ final class WallPrototypeViewController: UIViewController,
         // (118) 第 2 项：壳层隐藏改走 DeckShellHider118——
         // 收缩动画中延迟到落定才隐（即时隐藏与帧弹簧时序
         // 错位＝台上沿毛边线）；展开/非动画语境仍即时。
-        shellHider118.apply(hidden: collapsed,
-                            layers: [miniThemeLayer, miniBlurView,
-                                     miniRimLight, miniGlassTint],
-                            host: "wall")
+        // (119) ②：morph 在飞时改走进度驱动版（壳层随同一
+        // animator 弹簧 alpha 淡变、落定才真隐）；非 morph
+        // 语境仍走 (118) 支。
+        if miniMorphInFlight119 {
+            shellHider118.applyProgress119(
+                hidden: collapsed,
+                layers: [miniThemeLayer, miniBlurView,
+                         miniRimLight, miniGlassTint],
+                host: "wall")
+        } else {
+            shellHider118.apply(hidden: collapsed,
+                                layers: [miniThemeLayer, miniBlurView,
+                                         miniRimLight, miniGlassTint],
+                                host: "wall")
+        }
         // 点按识别器组随形态启停（3.7 (61) 第 7 条）：收起态
         // 只认无链单击即时展开，展开态才挂双击判定链。
         syncMiniBarTapRecognizers(collapsed: collapsed)
@@ -3480,9 +3552,20 @@ final class WallPrototypeViewController: UIViewController,
 
     /// 显隐边沿的形态无动画复位：收起态不跨显隐周期残留。
     private func resetMiniBarFormInstant() {
+        // (119) ②：瞬时复位前先停在飞 morph，内容段以展开
+        // 终态归一（alpha 1＋transform 恒等），不许把接管
+        // 中途的 scale/位移残值带进稳态。
+        stopMiniBarMorph119()
         miniBarCollapsed = false
         setMiniBarForm(collapsed: false)
         setMiniBarContentsAlpha(1)
+        DeckMorph119.applyCover(expandedness: 1, views: [miniCover])
+        DeckMorph119.applyMeta(expandedness: 1,
+                               views: [miniTitle, miniArtist,
+                                       miniTimeElapsed, miniTimeDuration])
+        DeckMorph119.applyButtons(expandedness: 1,
+                                  views: [miniPlayButton, miniPrevButton,
+                                          miniNextButton, miniConsoleButton])
         setMiniBarContentsInteractive(true)
     }
 
