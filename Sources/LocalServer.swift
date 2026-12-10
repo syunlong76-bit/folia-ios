@@ -1275,6 +1275,23 @@ private enum Proxy {
                             body: Data("Bad upstream response".utf8))
             return
         }
+        // (119) 平台拦截显形：最终一腿的结果若仍是 platformBlock
+        // （EdgeOne 预览鉴权 401/403 HTML 类——请求未达函数），不把
+        // 拦截页原样透传给客户端当数据（此前 GET 回退腿的结果在
+        // finish 里未经复检，401 HTML 直达页面、被当解析失败静默
+        // 打转，见 118-hang-diagnosis B-2）。回明确错误码 JSON：
+        // 状态 502 + X-Folia-Error 头 + body.code=-1190，UI/Web 按
+        // 「上游被平台拦截」处理。判定与回退层共用 rejection()，
+        // 业务性 JSON 4xx 不在此列（口径与 3.6 (5) 一致）。
+        if rejection(data: data, http: http, error: nil) == .platformBlock {
+            FoliaFileLog.write("api", "\(request.method) \(pathOnly) platform-blocked upstream=\(upstream) status=\(http.statusCode) \(elapsedMs)ms")
+            Breadcrumbs.log("p119 proxy platform-block path=\(pathOnly) upstream=\(upstream) status=\(http.statusCode)")
+            handler.respond(status: 502, reason: "Bad Gateway",
+                            headers: [("Content-Type", "application/json; charset=utf-8"),
+                                      ("X-Folia-Error", "platform-blocked")],
+                            body: Data("{\"code\":-1190,\"error\":\"platform_blocked\",\"msg\":\"upstream blocked by platform\"}".utf8))
+            return
+        }
         // 慢请求与上游错误落持久日志。3.6 (5) 起所有非 2xx 都记：
         // 3.6 (4) 只记 5xx/慢请求，真机 401 拦截正好漏在阈值外。
         // 3.6 (6) W5：song/url 的失败行补首个歌曲 id，下次真机复现可直接
