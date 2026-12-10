@@ -75,6 +75,13 @@ final class HomeWallViewController: UIViewController,
     /// loadEntries 代次（每次调用 +1）：异步落点写状态/条目
     /// 前先验代，防旧请求迟到污染新状态。
     private var entryLoadGeneration = 0
+    /// (119) 首屏总时限闸门：loadEntries 链的 15s 看门狗工单。
+    /// 链上任一段悬挂（WebView JS 读取无超时类）或多腿超时叠加
+    /// 时，到点强制落定（forceLandEntry119），不许首屏无限加载。
+    private var entryGateWork119: DispatchWorkItem?
+    /// (119) 最近一次成功歌单的落盘快照键：总失败落定时先用它
+    /// 立缓存墙面（封面仍走 folia-img 盘缓存原路），再落失败态。
+    private static let wallSnapshotKey119 = "folia.homeWallSnapshot.v1"
     private var isWrapping = false
     /// 加载失败重试（3.7 (13) #3）：自动重试一次，之后点按重试。
     private var loadAttempts = 0
@@ -956,6 +963,10 @@ final class HomeWallViewController: UIViewController,
         // 仍读到 data-failed）。
         entryLoadGeneration += 1
         let generation = entryLoadGeneration
+        // (119) 武装 15s 总时限看门狗（与本代绑定）：链上各段
+        // 自有超时互不相识、此前无总顶——任一段悬挂/叠加超顶
+        // 时由看门狗强制落定，见 forceLandEntry119。
+        armEntryGate119(generation: generation)
         Task { [weak self] in
             guard let self else { return }
             // 服务器就绪宽限等待（3.7 (52) 热修）：冷启时墙已是
@@ -1012,6 +1023,9 @@ final class HomeWallViewController: UIViewController,
                     // 态不上屏任何文案，(53)/(54) L 口径不变）。
                     self.seamRawPlaylists = playlists
                     self.applyWallData()
+                    // (119) 成功即更新落盘快照，供日后总失败时
+                    // 先立缓存墙面（见 applyWallSnapshot119）。
+                    self.persistWallSnapshot119(playlists)
                 }
             } catch {
                 // 原始错误只进日志，标签只给人话（3.7 (13) #3：根因是
@@ -1032,6 +1046,11 @@ final class HomeWallViewController: UIViewController,
                         }
                     } else {
                         self.loadFailed = true
+                        // (119) 落失败态前先立缓存墙面：有落盘
+                        // 快照就先装配呈现集，墙在失败贴纸背后
+                        // 即可见内容，不再只剩黑底。
+                        let snapshotApplied = self.applyWallSnapshot119()
+                        Breadcrumbs.log("p119 home snapshot apply at=final-failure ok=\(snapshotApplied ? 1 : 0)")
                         // 最终失败落定：入场播完即退场落到失败态，
                         // 不再循环掩盖（3.7 (20)）。这是 entries
                         // 本身最终失败、且经代次验证的唯一 failed
@@ -1045,6 +1064,71 @@ final class HomeWallViewController: UIViewController,
                 }
             }
         }
+    }
+
+    // MARK: - (119) 首屏总时限闸门与缓存墙面快照
+
+    /// 武装 15s 看门狗：与加载代次绑定，到点仍在本代 .loading
+    /// 才强制落定；已落定（.ready/.failed）或已换代时空转无害。
+    private func armEntryGate119(generation: Int) {
+        entryGateWork119?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, generation == self.entryLoadGeneration,
+                  self.entryDataState == .loading else { return }
+            self.forceLandEntry119(generation: generation)
+        }
+        entryGateWork119 = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: work)
+    }
+
+    /// 总失败强制落定：先立缓存墙面（有快照时），再落 .failed。
+    /// 失败贴纸（cat-03）即可见错误态；其点按按既有分发走重试
+    /// （failureStickerTapped 的重试支要求 loadFailed=true，此
+    /// 处同步置位；未登录态的登录入口仍由 not-logged-in 落定
+    /// 与侧栏账户区承担，本路不冒充登录态）。在飞的原链迟到
+    /// 成功时仍可照常落 .ready 覆盖本落定（同代写侧原口径）。
+    private func forceLandEntry119(generation: Int) {
+        let snapshotApplied = applyWallSnapshot119()
+        loadFailed = true
+        entryDataState = .failed
+        Breadcrumbs.log("p119 home gate force-land reason=timeout15s"
+            + " gen=\(generation) snapshot=\(snapshotApplied ? 1 : 0)")
+    }
+
+    /// 成功歌单落盘快照：只存呈现集装配所需字段（与
+    /// NativePlaylistSummary 一一对应），JSON 进 UserDefaults。
+    private func persistWallSnapshot119(_ playlists: [NativePlaylistSummary]) {
+        let rows: [[String: Any]] = playlists.map { item in
+            ["id": item.id, "name": item.name,
+             "cover": item.coverUrl ?? "", "tracks": item.trackCount,
+             "plays": item.playCount, "special": item.specialType,
+             "creatorId": item.creatorId ?? "",
+             "creatorName": item.creatorName ?? ""]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: rows) else { return }
+        UserDefaults.standard.set(data, forKey: Self.wallSnapshotKey119)
+    }
+
+    /// 读快照并装配墙面呈现集；无快照/损坏返回 false 不动现状。
+    @discardableResult
+    private func applyWallSnapshot119() -> Bool {
+        guard let data = UserDefaults.standard.data(forKey: Self.wallSnapshotKey119),
+              let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]],
+              !rows.isEmpty else { return false }
+        let playlists = rows.map { row in
+            NativePlaylistSummary(
+                id: row["id"] as? String ?? "",
+                name: row["name"] as? String ?? "",
+                coverUrl: (row["cover"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                trackCount: (row["tracks"] as? NSNumber)?.intValue ?? 0,
+                playCount: (row["plays"] as? NSNumber)?.intValue ?? 0,
+                specialType: (row["special"] as? NSNumber)?.intValue ?? 0,
+                creatorId: (row["creatorId"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                creatorName: (row["creatorName"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+        }
+        seamRawPlaylists = playlists
+        applyWallData()
+        return true
     }
 
     // MARK: - 相机（与原型同构的增量折叠）
