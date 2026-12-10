@@ -46,6 +46,8 @@ final class SearchDeck104: UIView {
     private let engine = PlaybackEngine.shared
     private var cancellables = Set<AnyCancellable>()
 
+    /// (118) 第 2 项：壳层隐藏时序收口件（见 DeckShellHider118）。
+    private let shellHider118 = DeckShellHider118()
     private var blurView: UIVisualEffectView!
     private var themeLayer: MiniPlayerThemeLayer!
     private var rimLight: UIView!
@@ -463,9 +465,14 @@ final class SearchDeck104: UIView {
         // 流星/雪 emitter 全挤进一条，即 Miller 两轮点名
         // 的「细条乱纹」（其余宿主 (22) 定版早已去背景、
         // 唯独搜索台漏改）。
-        blurView.isHidden = want
-        themeLayer.isHidden = want
-        glassTint.isHidden = want
+        // (118) 第 2 项：壳层隐藏改走 DeckShellHider118——
+        // 本台旧制隐藏写在动画块外、帧动画开始前，收缩时
+        // 序错位更彻底；动画收缩延迟到落定才隐，非动画/
+        // 展开仍即时（duration 按本函数 animated 显式给）。
+        shellHider118.apply(hidden: want,
+                            layers: [blurView, themeLayer, glassTint],
+                            host: "search",
+                            duration: animated ? 0.5 : 0)
         trackView.layer.cornerRadius = want
             ? DeckLayout82.collapsedTrackHeight / 2
             : DeckLayout82.expandedTrackHeight102 / 2
