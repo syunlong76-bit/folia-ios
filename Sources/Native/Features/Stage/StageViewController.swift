@@ -97,6 +97,10 @@ final class StageViewController: UIViewController {
     private var stageGlassTint: UIView?
     /// (118) 第 2 项：壳层隐藏时序收口件（见 DeckShellHider118）。
     private let shellHider118 = DeckShellHider118()
+    /// (119) ②：形态 morph 的可打断 animator 与在飞旗标
+    /// （setStageBarForm 据此把壳层收口切到进度驱动版）。
+    private var stageMorphAnimator119: UIViewPropertyAnimator?
+    private var stageMorphInFlight119 = false
     private var stageProgressTrack: UIView?
     private var stageProgressFill: UIView?
     private var stageProgressKnob: UIView?
@@ -5055,17 +5059,12 @@ final class StageViewController: UIViewController {
         Breadcrumbs.log("stage bar collapse idle")
         setStageBarContentsInteractive(false)
         if UIAccessibility.isReduceMotionEnabled {
+            stopStageBarMorph119()
             setStageBarForm(collapsed: true)
             UIView.animate(withDuration: 0.2) { self.setStageBarContentsAlpha(0) }
             return
         }
-        UIView.animate(withDuration: 0.5, delay: 0,
-                       usingSpringWithDamping: 0.85, initialSpringVelocity: 0.1,
-                       options: [.curveEaseOut, .allowUserInteraction]) {
-            self.setStageBarForm(collapsed: true)
-            self.setStageBarContentsAlpha(0)
-            self.view.layoutIfNeeded()
-        }
+        animateStageBarMorph119(collapsed: true)
     }
 
     private func expandStageBar() {
@@ -5079,18 +5078,81 @@ final class StageViewController: UIViewController {
         Breadcrumbs.log("stage bar expand")
         setStageBarContentsInteractive(true)
         if UIAccessibility.isReduceMotionEnabled {
+            stopStageBarMorph119()
             setStageBarForm(collapsed: false)
             UIView.animate(withDuration: 0.2) { self.setStageBarContentsAlpha(1) }
         } else {
-            UIView.animate(withDuration: 0.5, delay: 0,
-                           usingSpringWithDamping: 0.85, initialSpringVelocity: 0.1,
-                           options: [.curveEaseOut, .allowUserInteraction]) {
-                self.setStageBarForm(collapsed: false)
-                self.setStageBarContentsAlpha(1)
-                self.view.layoutIfNeeded()
-            }
+            animateStageBarMorph119(collapsed: false)
         }
         resetStageIdleTimer()
+    }
+
+    /// (119) ② 形态 morph 执行体（与两墙同构）：约束动画
+    /// ＋壳层 alpha＋内容分段窗口挂同一条可打断
+    /// UIViewPropertyAnimator（0.5s／damping 0.85）；在飞
+    /// 反向调用先 stopAnimation(true) 停当前演示态再续跑
+    /// （进度接续）。宠物地面逐帧读台子演示层帧（既有
+    /// MiniBarPetStage 通路），自动同曲线同时长跟随；
+    /// barFormChanged 离散切态保留原调用点不动。
+    private func animateStageBarMorph119(collapsed: Bool) {
+        if let running = stageMorphAnimator119, running.isRunning {
+            running.stopAnimation(true)
+            Breadcrumbs.log("p119 deck morph host=stage takeover=1")
+        }
+        stageMorphAnimator119 = nil
+        Breadcrumbs.log("p119 deck morph host=stage start"
+            + " collapsed=\(collapsed ? 1 : 0) pet=link")
+        stageMorphInFlight119 = true
+        let e: CGFloat = collapsed ? 0 : 1
+        let animator = UIViewPropertyAnimator(duration: 0.5, dampingRatio: 0.85) {
+            self.setStageBarForm(collapsed: collapsed)
+            self.view.layoutIfNeeded()
+        }
+        animator.addAnimations({
+            DeckMorph119.applyCover(expandedness: e, views: [self.stageCover82])
+        }, delayFactor: DeckMorph119.segmentDelay(
+            collapsing: collapsed, window: DeckMorph119.coverWindow))
+        animator.addAnimations({
+            DeckMorph119.applyMeta(expandedness: e,
+                                   views: [self.stageTitle82, self.stageArtist82,
+                                           self.currentTimeLabel, self.totalTimeLabel])
+        }, delayFactor: DeckMorph119.segmentDelay(
+            collapsing: collapsed, window: DeckMorph119.metaWindow))
+        animator.addAnimations({
+            DeckMorph119.applyButtons(expandedness: e,
+                                      views: [self.playButton, self.prevButton,
+                                              self.nextButton, self.stageModeButton83,
+                                              self.stageListButton83, self.stageConsoleButton82])
+        }, delayFactor: DeckMorph119.segmentDelay(
+            collapsing: collapsed, window: DeckMorph119.buttonWindow))
+        animator.addCompletion { [weak self] position in
+            guard let self else { return }
+            self.stageMorphInFlight119 = false
+            if self.stageMorphAnimator119 === animator {
+                self.stageMorphAnimator119 = nil
+            }
+            if position == .end {
+                self.shellHider118.settleProgress119(
+                    hidden: collapsed,
+                    layers: [self.stageThemeLayer, self.stageBlurView,
+                             self.stageRimLight, self.stageGlassTint],
+                    host: "stage")
+                Breadcrumbs.log("p119 deck morph host=stage settle"
+                    + " collapsed=\(collapsed ? 1 : 0)")
+            }
+        }
+        stageMorphAnimator119 = animator
+        animator.startAnimation()
+    }
+
+    /// (119) ② 在飞 morph 即时停机（减动效/边沿复位前）。
+    private func stopStageBarMorph119() {
+        if let running = stageMorphAnimator119, running.isRunning {
+            running.stopAnimation(true)
+            Breadcrumbs.log("p119 deck morph host=stage takeover=stop")
+        }
+        stageMorphAnimator119 = nil
+        stageMorphInFlight119 = false
     }
 
     /// (77) ②底锚按形态落位（几何账同两墙：展开 −10、
@@ -5182,10 +5244,21 @@ final class StageViewController: UIViewController {
         // (118) 第 2 项：壳层隐藏改走 DeckShellHider118——
         // 收缩动画中延迟到落定才隐（即时隐藏与帧弹簧时序
         // 错位＝台上沿毛边线）；展开/非动画语境仍即时。
-        shellHider118.apply(hidden: collapsed,
-                            layers: [stageThemeLayer, stageBlurView,
-                                     stageRimLight, stageGlassTint],
-                            host: "stage")
+        // (119) ②：morph 在飞时改走进度驱动版（壳层随同一
+        // animator 弹簧 alpha 淡变、落定才真隐）；非 morph
+        // 语境仍走 (118) 支。
+        if stageMorphInFlight119 {
+            shellHider118.applyProgress119(
+                hidden: collapsed,
+                layers: [stageThemeLayer, stageBlurView,
+                         stageRimLight, stageGlassTint],
+                host: "stage")
+        } else {
+            shellHider118.apply(hidden: collapsed,
+                                layers: [stageThemeLayer, stageBlurView,
+                                         stageRimLight, stageGlassTint],
+                                host: "stage")
+        }
         // (85) 第 3 条（审计四(a)，同两面墙）：收起态 seek
         // 命中带禁交互，堵其截走细条中央带展开点按的盲区
         // （舞台 seek 带只有 pan、无 tap，收起态拖动本就不
@@ -5327,10 +5400,22 @@ final class StageViewController: UIViewController {
 
     /// 在场边沿的形态无动画复位：收起态不跨呈现周期残留。
     private func resetStageBarFormInstant() {
+        // (119) ②：瞬时复位前先停在飞 morph，内容段以展开
+        // 终态归一（alpha 1＋transform 恒等），不许把接管
+        // 中途的 scale/位移残值带进稳态。
+        stopStageBarMorph119()
         stageBarCollapsed = false
         syncStageBarDoubleTapEnabled()
         setStageBarForm(collapsed: false)
         setStageBarContentsAlpha(1)
+        DeckMorph119.applyCover(expandedness: 1, views: [stageCover82])
+        DeckMorph119.applyMeta(expandedness: 1,
+                               views: [stageTitle82, stageArtist82,
+                                       currentTimeLabel, totalTimeLabel])
+        DeckMorph119.applyButtons(expandedness: 1,
+                                  views: [playButton, prevButton, nextButton,
+                                          stageModeButton83, stageListButton83,
+                                          stageConsoleButton82])
         setStageBarContentsInteractive(true)
     }
 
