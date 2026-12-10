@@ -127,6 +127,10 @@ final class WallPrototypeViewController: UIViewController,
     /// 发展开/收起时先把旧飞行瞬时收尾（复原真卡 alpha），防
     /// 对已藏的卡再截空快照与双飞行层叠加。
     private var activeHeroFlight67: HeroFlight67?
+    /// (119) ①：hero 飞行＋布局共用的全程托管 animator。
+    /// 飞行中再点按/收起时 stopAnimation(true) 在当前演示
+    /// 态接管（进度接续），不再 finishImmediately 瞬时收尾。
+    private var heroAnimator119: UIViewPropertyAnimator?
     /// 滚动帧统计（(58) 定稿③）：逐秒 wall.scroll 面包屑。
     private let scrollMetrics = WallScrollMetrics(wallName: "tracks")
     /// (83) 黑屏定案②：方向预取节流戳（同主页墙）。
@@ -5573,7 +5577,8 @@ final class WallPrototypeViewController: UIViewController,
         }
         animateHeroExpansion(heroImage: heroImage,
                              sourceFrame: heroSourceFrame,
-                             targetInstanceId: instance.instanceId)
+                             targetInstanceId: instance.instanceId,
+                             sourceRadius: sourceCell?.coverCornerRadius)
     }
 
     /// 展开/收起衔接（3.7 (67) D 组重建 hero 共享放大，
@@ -5594,13 +5599,8 @@ final class WallPrototypeViewController: UIViewController,
     private func animateHeroExpansion(heroImage: UIImage?,
                                       sourceFrame: CGRect?,
                                       targetInstanceId: String?,
+                                      sourceRadius: CGFloat? = nil,
                                       completion: (() -> Void)? = nil) {
-        // 旧飞行未落定先瞬时收尾（审查修复）：复原被藏真卡、
-        // 立即摘旧层，本轮呈现不被旧层干扰、也不会双层同屏。
-        if let stale = activeHeroFlight67 {
-            activeHeroFlight67 = nil
-            stale.finishImmediately()
-        }
         // 身份判定改用 refreshInstances 返回值（展开/收起只换
         // expandedRects、实例序列不变）。
         let identityChanged = wallLayout.refreshInstances()
@@ -5611,9 +5611,67 @@ final class WallPrototypeViewController: UIViewController,
             // 此处提前一帧不改变最终呈现）。
             collectionView.layoutIfNeeded()
         }
-        let flight = makeHeroFlight67(
-            image: heroImage, sourceFrame: sourceFrame,
-            targetInstanceId: targetInstanceId)
+        // (119) ① 飞行接管：上一程 animator 尚在飞时，新一轮
+        // 点按/收起不再 finishImmediately 瞬时收尾——
+        // stopAnimation(true) 把飞行层与布局停在当前演示态
+        // （completion 不触发），身份未变且本轮仍带 hero 图
+        // 时复用同一飞行层改飞新目标帧（进度接续、同一弹簧
+        // 可逆）；身份变化/无图路径不复用，停旧 animator 后
+        // 才走旧瞬时收尾（防双层同屏的旧围栏不变）。
+        var reusedFlight: HeroFlight67?
+        if let running = heroAnimator119, running.isRunning {
+            let frac = running.fractionComplete
+            // 复用只限同一张卡的展开↔收起改向：换卡时飞行层
+            // 里是旧卡的图、藏的是旧卡真卡，改飞新卡会飞错
+            // 图＋双影，必须走停旧＋新建（下方 reused=0 支）。
+            let canReuse = !identityChanged
+                && heroImage != nil
+                && !FoliaMotion62.reduced(.queueCollage)
+                && activeHeroFlight67 != nil
+                && targetInstanceId != nil
+                && activeHeroFlight67?.instanceId == targetInstanceId
+            running.stopAnimation(true)
+            heroAnimator119 = nil
+            if canReuse {
+                reusedFlight = activeHeroFlight67
+                Breadcrumbs.log("p119 hero takeover reused=1"
+                    + " frac=\(String(format: "%.2f", frac))")
+            } else {
+                if let stale = activeHeroFlight67 {
+                    activeHeroFlight67 = nil
+                    stale.finishImmediately()
+                }
+                Breadcrumbs.log("p119 hero takeover reused=0"
+                    + " frac=\(String(format: "%.2f", frac))")
+            }
+        } else if heroAnimator119 == nil, let stale = activeHeroFlight67 {
+            // 旧飞行未落定先瞬时收尾（审查修复，(119) 保留
+            // 为无 animator 在飞时的兜底）：复原被藏真卡、立
+            // 即摘旧层，本轮呈现不被旧层干扰、也不会双层同屏。
+            activeHeroFlight67 = nil
+            stale.finishImmediately()
+        }
+        var flight: HeroFlight67?
+        if let reusedFlight {
+            // 复用飞行层改飞新目标帧；改飞失败（目标帧算不
+            // 出/与当前帧相同）退回新建路径。
+            if retargetHeroFlight119(reusedFlight,
+                                     targetInstanceId: targetInstanceId) {
+                flight = reusedFlight
+            } else {
+                activeHeroFlight67 = nil
+                reusedFlight.finishImmediately()
+                flight = makeHeroFlight67(
+                    image: heroImage, sourceFrame: sourceFrame,
+                    targetInstanceId: targetInstanceId,
+                    sourceRadius: sourceRadius)
+            }
+        } else {
+            flight = makeHeroFlight67(
+                image: heroImage, sourceFrame: sourceFrame,
+                targetInstanceId: targetInstanceId,
+                sourceRadius: sourceRadius)
+        }
         if !identityChanged {
             if FoliaMotion62.reduced(.queueCollage) {
                 // (62) 集成对账：减动效时布局重排不走 animator、
@@ -5628,13 +5686,21 @@ final class WallPrototypeViewController: UIViewController,
                 }
                 if let flight {
                     animator.addAnimations { flight.fly() }
-                    animator.addCompletion { [weak self] _ in
+                }
+                animator.addCompletion { [weak self] position in
+                    if position == .end, let flight {
                         flight.finish()
+                        Breadcrumbs.log("p119 hero settle end=1")
                         if self?.activeHeroFlight67 === flight {
                             self?.activeHeroFlight67 = nil
                         }
                     }
+                    if self?.heroAnimator119 === animator {
+                        self?.heroAnimator119 = nil
+                    }
                 }
+                heroAnimator119 = animator
+                Breadcrumbs.log("p119 hero start flight=\(flight != nil ? 1 : 0)")
                 animator.startAnimation()
             }
         } else if let flight {
@@ -5643,16 +5709,46 @@ final class WallPrototypeViewController: UIViewController,
             let animator = UIViewPropertyAnimator(duration: 0.45, dampingRatio: 0.86) {
                 flight.fly()
             }
-            animator.addCompletion { [weak self] _ in
-                flight.finish()
-                if self?.activeHeroFlight67 === flight {
-                    self?.activeHeroFlight67 = nil
+            animator.addCompletion { [weak self] position in
+                if position == .end {
+                    flight.finish()
+                    Breadcrumbs.log("p119 hero settle end=1")
+                    if self?.activeHeroFlight67 === flight {
+                        self?.activeHeroFlight67 = nil
+                    }
+                }
+                if self?.heroAnimator119 === animator {
+                    self?.heroAnimator119 = nil
                 }
             }
+            heroAnimator119 = animator
+            Breadcrumbs.log("p119 hero start flight=1 identity=1")
             animator.startAnimation()
         }
         refreshVisiblePlaybackUI()
         completion?()
+    }
+
+    /// (119) ① 复用飞行层改飞：目标帧与 makeHeroFlight67
+    /// 同源（目标实例刷新后的最终属性帧，CV 坐标→VC 视图
+    /// 坐标）；目标帧与飞行层当前帧相同/输入缺失返回 false
+    /// 交回新建路径。终点圆角取目标 cell 封面的现行真实
+    /// 半径（与 makeHeroFlight67 同口径）。
+    private func retargetHeroFlight119(_ flight: HeroFlight67,
+                                       targetInstanceId: String?) -> Bool {
+        guard let targetInstanceId,
+              let targetIndex = wallLayout.instances.firstIndex(
+                where: { $0.instanceId == targetInstanceId }),
+              let attrs = wallLayout.layoutAttributesForItem(
+                at: IndexPath(item: targetIndex, section: 0))
+        else { return false }
+        let targetFrame = collectionView.convert(attrs.frame, to: view)
+        guard targetFrame != flight.view.frame else { return false }
+        let endRadius = (collectionView.cellForItem(
+            at: IndexPath(item: targetIndex, section: 0)) as? WallPosterCell)?
+            .coverCornerRadius ?? flight.endRadius
+        flight.retarget(frame: targetFrame, endRadius: endRadius)
+        return true
     }
 
     /// hero 飞行层装配：目标帧 = 目标实例刷新后的最终属性
@@ -5664,7 +5760,8 @@ final class WallPrototypeViewController: UIViewController,
     /// 是图本身，不是整卡位图（(70) B1）。
     private func makeHeroFlight67(image: UIImage?,
                                   sourceFrame: CGRect?,
-                                  targetInstanceId: String?) -> HeroFlight67? {
+                                  targetInstanceId: String?,
+                                  sourceRadius: CGFloat? = nil) -> HeroFlight67? {
         guard let image, let sourceFrame, let targetInstanceId,
               !FoliaMotion62.reduced(.queueCollage),
               let targetIndex = wallLayout.instances.firstIndex(
@@ -5674,12 +5771,27 @@ final class WallPrototypeViewController: UIViewController,
         else { return nil }
         let targetFrame = collectionView.convert(attrs.frame, to: view)
         guard targetFrame != sourceFrame else { return nil }
+        // (119) ① 圆角插值端点取现行真实值：起点＝源 tile
+        // 封面 layer.cornerRadius（点按处由 sourceCell 传入
+        // coverCornerRadius）、终点＝展开卡封面同一读数——
+        // 现行两端同为 WallPosterCell.imageView 的 8（同一
+        // imageView 两态同式，见 coverFrame 注释），插值机
+        // 制按两端实值走、不套样板的 12→18；日后任一端改
+        // 半径，飞行自动跟随插值。
+        let startRadius = sourceRadius ?? 8
+        let targetCell = collectionView.cellForItem(
+            at: IndexPath(item: targetIndex, section: 0)) as? WallPosterCell
+        let endRadius = targetCell?.coverCornerRadius ?? startRadius
         let flightView = UIImageView(image: image)
         flightView.contentMode = .scaleAspectFill
         flightView.clipsToBounds = true
-        flightView.layer.cornerRadius = 8
+        flightView.layer.cornerRadius = startRadius
         flightView.isUserInteractionEnabled = false
-        let flight = HeroFlight67(view: flightView, targetFrame: targetFrame)
+        let flight = HeroFlight67(view: flightView, targetFrame: targetFrame,
+                                  sourceFrame: sourceFrame,
+                                  startRadius: startRadius,
+                                  endRadius: endRadius,
+                                  instanceId: targetInstanceId)
         flight.view.frame = sourceFrame
         view.addSubview(flight.view)
         activeHeroFlight67 = flight
@@ -5700,16 +5812,40 @@ final class WallPrototypeViewController: UIViewController,
 /// 动画，不持有任何布局状态。
 private final class HeroFlight67 {
     let view: UIView
-    private let targetFrame: CGRect
+    private var targetFrame: CGRect
+    /// (119) ①：源帧与两端圆角（接管改飞/半径插值用）。
+    let sourceFrame: CGRect
+    let startRadius: CGFloat
+    private(set) var endRadius: CGFloat
+    /// (119) ①：飞行所属卡（接管复用只限同卡改向）。
+    let instanceId: String
     weak var hiddenCell: UICollectionViewCell?
 
-    init(view: UIView, targetFrame: CGRect) {
+    init(view: UIView, targetFrame: CGRect,
+         sourceFrame: CGRect, startRadius: CGFloat, endRadius: CGFloat,
+         instanceId: String) {
         self.view = view
         self.targetFrame = targetFrame
+        self.sourceFrame = sourceFrame
+        self.startRadius = startRadius
+        self.endRadius = endRadius
+        self.instanceId = instanceId
     }
 
+    /// 飞行终态（在宿主 animator 的 animations 块内调用）：
+    /// 帧到目标帧、圆角到终点半径——layer.cornerRadius 是
+    /// 可动画属性，随同一弹簧进度与帧同步插值。
     func fly() {
         view.frame = targetFrame
+        view.layer.cornerRadius = endRadius
+    }
+
+    /// (119) ① 接管改飞：换目标帧/终点半径（飞行层本体、
+    /// 被藏真卡与源帧不变），由新一程 animator 的 fly()
+    /// 从当前演示态续飞。
+    func retarget(frame: CGRect, endRadius: CGFloat) {
+        targetFrame = frame
+        self.endRadius = endRadius
     }
 
     /// 落定交叉淡化（3.7 (70) B1）：真卡先复原就位（其封
@@ -5880,6 +6016,10 @@ final class WallPosterCell: UICollectionViewCell {
     /// 封面图本体（3.7 (70) B1）：hero 飞行对象改封面图本身，
     /// VC 取此图新建飞行视图（不再截整卡快照）。
     var coverImage: UIImage? { imageView.image }
+
+    /// (119) ①：封面现行真实圆角（hero 飞行圆角插值的
+    /// 端点读数源，源 tile 与展开卡同走此处）。
+    var coverCornerRadius: CGFloat { imageView.layer.cornerRadius }
 
     /// 封面图在目标视图坐标系中的实际帧（3.7 (70) B1）：
     /// imageView 恒占满整卡（layoutSubviews 中 frame =
