@@ -5727,10 +5727,11 @@ final class WallPrototypeViewController: UIViewController,
                 Breadcrumbs.log("p119 hero takeover reused=0"
                     + " frac=\(String(format: "%.2f", frac))")
             }
-        } else if heroAnimator119 == nil, let stale = activeHeroFlight67 {
+        } else if let stale = activeHeroFlight67 {
             // 旧飞行未落定先瞬时收尾（审查修复，(119) 保留
             // 为无 animator 在飞时的兜底）：复原被藏真卡、立
             // 即摘旧层，本轮呈现不被旧层干扰、也不会双层同屏。
+            heroAnimator119 = nil
             activeHeroFlight67 = nil
             stale.finishImmediately()
         }
