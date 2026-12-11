@@ -240,6 +240,10 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
 
     func setExpanded(_ expanded: Bool) {
         form = expanded ? .expanded : .thin
+        isHidden = false
+        alpha = 1
+        superview?.bringSubviewToFront(self)
+        Breadcrumbs.log("store.deck.show expanded=\(expanded) style=\(style)")
         applyForm()
     }
 
@@ -382,7 +386,11 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         spheres = []; orbitZone = nil; thinFillWidth = nil
         thinKnob = nil; thinKnobCenterX = nil
         coverFlipped = false
-        blur.isHidden = form == .thin
+        // v1.10.1 修：content 在 blur.contentView 内，收起态隐藏
+        // blur 会把细条一并藏掉（真机无播放条根因）。恒显示，
+        // 收起态圆角收小成胶囊细条。
+        blur.isHidden = false
+        if form == .thin { blur.layer.cornerRadius = 12 }
         layer.shadowOpacity = form == .thin ? 0 : 0.45
         if form == .thin {
             buildThin()

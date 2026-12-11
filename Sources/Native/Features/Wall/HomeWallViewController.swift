@@ -1659,6 +1659,11 @@ final class HomeWallViewController: UIViewController,
             let key = "store.vinyl.unsealed.\(track.id)"
             let unsealed = UserDefaults.standard.bool(forKey: key)
             guard let hostView = view else { return }
+            // v1.10.1 修：墙面单曲此前不起播放台，手撕完回墙面
+            // 无控制面。起播即展开播放台，落点对齐台面。
+            storeDeck?.setExpanded(true)
+            view.layoutIfNeeded()
+            let dockRect = storeDeck?.frame ?? .zero
             Task { @MainActor in
                 var image: UIImage?
                 if let url = track.artworkURL,
@@ -1669,8 +1674,10 @@ final class HomeWallViewController: UIViewController,
                 StoreVinylTearView.present(
                     coverImage: image, title: track.title,
                     alreadyUnsealed: unsealed, in: hostView,
-                    dockRect: .zero) {
+                    dockRect: dockRect) { [weak self] in
                     UserDefaults.standard.set(true, forKey: key)
+                    self?.storeDeck?.setExpanded(true)
+                    Breadcrumbs.log("store.deck.show source=wall-tear-done")
                 }
             }
             return

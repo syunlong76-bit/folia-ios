@@ -298,8 +298,10 @@ final class StorePlaylistPageViewController: UIViewController,
             coverImage: coverImage, title: track.title,
             alreadyUnsealed: UserDefaults.standard.bool(forKey: key),
             in: view, dockRect: deck.frame,
-            sourceRect: sourceRect) {
+            sourceRect: sourceRect) { [weak self] in
             UserDefaults.standard.set(true, forKey: key)
+            self?.deck.setExpanded(true)
+            Breadcrumbs.log("store.deck.show source=playlist-tear-done")
         }
     }
 
