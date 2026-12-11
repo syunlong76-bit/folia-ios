@@ -588,12 +588,13 @@ enum Settings62ClusterA {
         host.beginCheckGroup("主页与歌单·62A")
 
         let suite = group(host, into: stack, tab: 2, header: "资料库", reg: reg)
+#if STORE_EDITION
+        let wallItems = ["拼贴墙", "网格"]
+#else
+        let wallItems = ["Bravais 墙", "网格"]
+#endif
         addRow(host, to: suite, segmentedRow(host, "资料库界面",
-            #if STORE_EDITION
-            items: ["拼贴墙", "网格"],
-            #else
-            items: ["Bravais 墙", "网格"],
-            #endif
+            items: wallItems,
             selected: SettingsStore.librarySuiteChoice) { idx in
             SettingsStore.librarySuiteChoice = idx
             post(SettingsStore.Key62A.librarySuiteChoice)
