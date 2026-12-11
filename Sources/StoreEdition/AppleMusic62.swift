@@ -188,7 +188,7 @@ final class AppleMusicService {
             var foliaTracks: [FoliaTrack] = []
             var songs: [Song] = []
             for track in tracks {
-                guard let song = track.song else { continue }
+                guard case .song(let song) = track else { continue }
                 songs.append(song)
                 foliaTracks.append(FoliaTrack(
                     id: "am_\(song.id.rawValue)",
@@ -373,7 +373,7 @@ final class AppleMusicBridge {
                 duration: PlaybackEngine.shared.duration)
             return
         }
-        let trackId = "am_\(entry.id.rawValue)"
+        let trackId = "am_\(entry.id)"
         if trackId != mirroredTrackId {
             mirroredTrackId = trackId
             // entry.id 与曲目 id 对不上时按标题+艺人兜底匹配。
