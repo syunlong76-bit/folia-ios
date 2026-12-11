@@ -29,21 +29,21 @@ private let page: Page
 init(page: Page) {
 self.page = page
 super.init(nibName: nil, bundle: nil)
-modalPresentationStyle =.fullScreen
+modalPresentationStyle = .fullScreen
 }
 required init?(coder: NSCoder) { fatalError("init(coder:)")}
 
 override func viewDidLoad() {
 super.viewDidLoad()
-overrideUserInterfaceStyle =.dark
+overrideUserInterfaceStyle = .dark
 view.backgroundColor = UIColor(white: 0.05, alpha: 1)
 EdgeBack101.install(on: self, page: "store-legal19") { [weak self] in
 self?.dismiss(animated: true)
 }
 let title = UILabel()
 title.text = page.title
-title.font =.systemFont(ofSize: 28, weight:.bold)
-title.textColor =.white
+title.font = .systemFont(ofSize: 28, weight:.bold)
+title.textColor = .white
 title.translatesAutoresizingMaskIntoConstraints = false
 let close = UIButton(type:.system)
 close.setImage(UIImage(systemName: "xmark.circle.fill",
@@ -55,9 +55,9 @@ close.addTarget(self, action: #selector(closeTapped),
 for:.touchUpInside)
 let text = UITextView()
 text.isEditable = false
-text.backgroundColor =.clear
+text.backgroundColor = .clear
 text.textColor = UIColor.white.withAlphaComponent(0.85)
-text.font =.systemFont(ofSize: 14)
+text.font = .systemFont(ofSize: 14)
 text.text = page.body
 text.translatesAutoresizingMaskIntoConstraints = false
 text.contentInset = UIEdgeInsets(top: 4, left: 4, bottom: 32, right: 4)
