@@ -122,6 +122,11 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         engine.$isPlaying.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh(trackChanged: false) }
             .store(in: &cancellables)
+        // v1.5 封面异步到达必须刷台：此前只订 currentTrack/
+        // isPlaying，封面回填后收起态恒灰（真机灰封面一环）。
+        engine.$currentArtwork.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refresh(trackChanged: false) }
+            .store(in: &cancellables)
         NotificationCenter.default.addObserver(
             self, selector: #selector(prefsChanged),
             name: StorePrefs.changed, object: nil)

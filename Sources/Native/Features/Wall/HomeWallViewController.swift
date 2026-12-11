@@ -760,8 +760,14 @@ final class HomeWallViewController: UIViewController,
         seamRefreshAccount()
         // (62) 每次露面重读资料库界面选择（设置页改动后回墙生效，
         // 与工具条布局钮同状态源）＋侧栏分区显隐。
+#if STORE_EDITION
+        // v1.5 控制台删除后无布局切换入口：商店版恒照片墙
+        // 形态，存量网格偏好不生效（防卡在无入口的网格态）。
+        if seamGridMode { seamGridMode = false }
+#else
         let wantGrid = SettingsStore.librarySuiteChoice == 1
         if wantGrid != seamGridMode { seamToggleLayout() }
+#endif
         applyHomeTabs62Visibility()
         refreshHomeTrackPill62()
         Breadcrumbs.log("wall.appear kind=home")
@@ -787,6 +793,15 @@ final class HomeWallViewController: UIViewController,
         // 自身退场引发的那次露面与首露面判定打架（同一次进墙
         // 事件的下半程），与实例标志分工不重叠。呈现时把本
         // 实例的数据状态闭包一并快照给 Presenter。
+#if STORE_EDITION
+        // v1.5 Miller 令：商店版取消封面油画入场动画——进墙
+        // 直接出墙，不播入场、不黑场淡入等待；数据未就绪由
+        // 空墙引导卡「正在读取资料库」极简加载态承接。预置
+        // didPlayEntryIntro 使下方呈现分支恒不触发，内测版
+        // 入场口径不变。
+        didPlayEntryIntro = true
+        Breadcrumbs.log("store.entry intro=off")
+#endif
         if EntryIntroPresenter.consumeSuppression() {
             // 入场刚退场引发的露面，不重播（这次露面计入实例
             // 的「已播」：它就是首露面播出的下半程）。
@@ -3873,6 +3888,10 @@ extension HomeWallViewController {
     }
 
     func installSeamChrome() {
+#if STORE_EDITION
+        // v1.5：控制台删除后恒照片墙形态（见 viewDidAppear）。
+        seamGridMode = false
+#endif
         // (62) WD §1 墙后层：插在墙画布之下，画布底色改透使
         // 墙后画面（透光封面/模糊/墙后歌词）可见；网格画布
         // 本就 clear 不受影响。墙几何本体不动。
@@ -3933,6 +3952,7 @@ extension HomeWallViewController {
         // 条体绕岛、横线落岛左近）；横屏＝(74) 安全区侧锚
         // （岛在侧边、leading 贴安全区左缘即避岛）。切换点
         // 在 viewWillTransition 与 viewDidAppear（首启定向）。
+#if !STORE_EDITION
         let toolbar = SeamToolbarView()
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         toolbar.wrapIslandEnabled = true
@@ -4003,14 +4023,17 @@ extension HomeWallViewController {
         toolbar.onLayoutTapped = { [weak self] in self?.seamToggleLayout() }
         toolbar.onFullscreenTapped = { [weak self] in self?.seamSetImmersive(true) }
         seamToolbar = toolbar
+#endif
 #if STORE_EDITION
         installStoreEmptyWall()
         installStoreDeck14()
 #endif
         installHomeSeam85()
 
+#if !STORE_EDITION
         buildSeamFilterBar(below: toolbar)
         buildSeamImmersiveExitRecognizer77()
+#endif
         Breadcrumbs.log("wall.seam.installed grid=\(seamGridMode)")
     }
 

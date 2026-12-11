@@ -1,6 +1,7 @@
 #if STORE_EDITION
 import Foundation
 import MusicKit
+import MediaPlayer
 import UIKit
 
 /// 商店版 Apple Music 接入（v1.2）。
@@ -42,22 +43,122 @@ enum StoreMusicState: Equatable {
 /// nil（墙面全占位图根因候选一）；个别条目模板 {w}x{h} 未
 /// 替换时 URL(string:) 直接 nil（候选二）。钳到上限内逐档
 /// 降级取 URL，模板残留手动替换，取不到落面包屑。
+private var storeArtworkDiagCount = 0
+private let storeArtworkDiagLock = NSLock()
+
+/// v1.5 深挖：maximumWidth/Height 可能为 0（v1.4 钳制会把
+/// 每一档都钳成 0 并跳过、URL 全 nil——与真机黑卡＋播放台
+/// 灰封面形态吻合的回归候选）；非正数一律按未知处理回退
+/// 1024。前 3 次调用落全量诊断（max 原值/host/路径尾），
+/// 真机一装即可判读 MusicKit 侧到底给了什么。
 func storeArtworkURL(_ artwork: Artwork?) -> URL? {
+    storeArtworkDiagLock.lock()
+    storeArtworkDiagCount += 1
+    let diag = storeArtworkDiagCount <= 3
+    storeArtworkDiagLock.unlock()
     guard let artwork else {
-        Breadcrumbs.log("am.artwork nil-artwork")
+        if diag { Breadcrumbs.log("am.cover2 diag artwork=nil") }
         return nil
     }
-    let maxW = artwork.maximumWidth ?? 1024
-    let maxH = artwork.maximumHeight ?? 1024
-    for side in [1024, 600, 512, 300] {
+    let rawMaxW = artwork.maximumWidth
+    let rawMaxH = artwork.maximumHeight
+    let maxW = (rawMaxW ?? 0) > 0 ? rawMaxW! : 1024
+    let maxH = (rawMaxH ?? 0) > 0 ? rawMaxH! : 1024
+    for side in [1024, 600, 512, 300, 200] {
         let w = min(side, maxW), h = min(side, maxH)
         guard w > 0, h > 0 else { continue }
-        if let url = artwork.url(width: w, height: h) {
-            return storeFixedArtworkURL(url, width: w, height: h)
+        if let url = artwork.url(width: w, height: h),
+           let fixed = storeFixedArtworkURL(url, width: w, height: h) {
+            if diag {
+                Breadcrumbs.log("am.cover2 diag maxRaw="
+                    + "\(rawMaxW.map(String.init) ?? "nil")x"
+                    + "\(rawMaxH.map(String.init) ?? "nil")"
+                    + " req=\(w)x\(h) host=\(fixed.host ?? "?")"
+                    + " pathTail=\(String(fixed.path.suffix(48)))")
+            }
+            return fixed
         }
     }
-    Breadcrumbs.log("am.artwork url-nil max=\(maxW)x\(maxH)")
+    Breadcrumbs.log("am.cover2 url-nil maxRaw="
+        + "\(rawMaxW.map(String.init) ?? "nil")x"
+        + "\(rawMaxH.map(String.init) ?? "nil")")
     return nil
+}
+
+/// MediaPlayer 本地封面兜底（v1.5）：MusicKit Artwork 拿不到
+/// URL 时，经系统媒体库按专辑名＋艺人 / 歌名＋艺人匹配
+/// MPMediaItemArtwork，渲染落盘 Caches/store-covers 后以
+/// file:// 喂墙（NativeCoverLoader 商店版已支持 file://）。
+/// 只在媒体库已授权时读（不额外弹授权窗）；未授权落面包屑
+/// 并返回 nil，MusicKit URL 通路照常走。
+enum StoreMediaCover {
+    private static var albumIndex: [String: MPMediaItemArtwork]?
+    private static var songIndex: [String: MPMediaItemArtwork]?
+    private static let lock = NSLock()
+
+    private static func key(_ title: String, _ artist: String) -> String {
+        (title + "|" + artist).lowercased()
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func buildIndexesIfNeeded() {
+        lock.lock(); defer { lock.unlock() }
+        guard albumIndex == nil else { return }
+        albumIndex = [:]; songIndex = [:]
+        let status = MPMediaLibrary.authorizationStatus()
+        Breadcrumbs.log("am.cover2 mp-auth=\(status.rawValue)")
+        guard status == .authorized else { return }
+        for collection in MPMediaQuery.albums().collections ?? [] {
+            guard let item = collection.representativeItem,
+                  let art = item.artwork,
+                  let title = item.albumTitle else { continue }
+            albumIndex?[key(title, item.albumArtist ?? item.artist ?? "")] = art
+            albumIndex?[key(title, "")] = art
+        }
+        for item in MPMediaQuery.songs().items ?? [] {
+            guard let art = item.artwork, let title = item.title
+            else { continue }
+            songIndex?[key(title, item.artist ?? "")] = art
+        }
+        Breadcrumbs.log("am.cover2 mp-index albums=\(albumIndex?.count ?? 0)"
+            + " songs=\(songIndex?.count ?? 0)")
+    }
+
+    static func image(albumTitle: String, artist: String) -> UIImage? {
+        buildIndexesIfNeeded()
+        let art = albumIndex?[key(albumTitle, artist)]
+            ?? albumIndex?[key(albumTitle, "")]
+        return art?.image(at: CGSize(width: 600, height: 600))
+    }
+
+    static func image(songTitle: String, artist: String) -> UIImage? {
+        buildIndexesIfNeeded()
+        return songIndex?[key(songTitle, artist)]?
+            .image(at: CGSize(width: 600, height: 600))
+    }
+
+    /// 落盘为 file:// 供墙面加载器同源消费；同键复用不重写。
+    static func fileURL(image: UIImage?, cacheKey: String) -> URL? {
+        guard let image, let data = image.jpegData(compressionQuality: 0.85)
+        else { return nil }
+        let dir = FileManager.default.urls(
+            for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("store-covers", isDirectory: true)
+        try? FileManager.default.createDirectory(
+            at: dir, withIntermediateDirectories: true)
+        var hash: UInt64 = 5381
+        for byte in cacheKey.utf8 { hash = (hash &* 33) &+ UInt64(byte) }
+        let file = dir.appendingPathComponent(
+            String(format: "%016llx.jpg", hash))
+        if !FileManager.default.fileExists(atPath: file.path) {
+            do { try data.write(to: file, options: .atomic) }
+            catch {
+                Breadcrumbs.log("am.cover2 mp-write-fail")
+                return nil
+            }
+        }
+        return file
+    }
 }
 
 func storeFixedArtworkURL(_ url: URL, width: Int, height: Int) -> URL? {
@@ -141,12 +242,28 @@ final class AppleMusicService {
             playlistsByWallId = Dictionary(uniqueKeysWithValues:
                 playlists.map { ("am_playlist_\($0.id.rawValue)", $0) })
 
+            var mkCover = 0, mpCover = 0, noCover = 0
+            func coverString(musicKit: URL?, mediaImage: @autoclosure () -> UIImage?,
+                             cacheKey: String) -> String? {
+                if let musicKit { mkCover += 1; return musicKit.absoluteString }
+                if let file = StoreMediaCover.fileURL(
+                    image: mediaImage(), cacheKey: cacheKey) {
+                    mpCover += 1; return file.absoluteString
+                }
+                noCover += 1; return nil
+            }
             var summaries: [NativePlaylistSummary] = []
             summaries += albums.map { album in
                 NativePlaylistSummary(
                     id: "am_album_\(album.id.rawValue)",
                     name: album.title,
-                    coverUrl: storeArtworkURL(album.artwork)?.absoluteString,
+                    coverUrl: coverString(
+                        musicKit: storeArtworkURL(album.artwork),
+                        mediaImage: StoreMediaCover.image(
+                            albumTitle: album.title,
+                            artist: album.artistName),
+                        cacheKey: "album|" + album.title + "|"
+                            + album.artistName),
                     trackCount: album.trackCount ?? 0,
                     playCount: 0,
                     specialType: 0,
@@ -157,7 +274,10 @@ final class AppleMusicService {
                 NativePlaylistSummary(
                     id: "am_playlist_\(playlist.id.rawValue)",
                     name: playlist.name,
-                    coverUrl: storeArtworkURL(playlist.artwork)?.absoluteString,
+                    coverUrl: coverString(
+                        musicKit: storeArtworkURL(playlist.artwork),
+                        mediaImage: nil,
+                        cacheKey: "playlist|" + playlist.name),
                     trackCount: 0,
                     playCount: 0,
                     specialType: 0,
@@ -168,6 +288,8 @@ final class AppleMusicService {
             Breadcrumbs.log("am.artwork summaries=\(summaries.count)"
                 + " withCover=\(withCover) sampleHost="
                 + "\(summaries.first?.coverUrl.flatMap { URL(string: $0)?.host } ?? "nil")")
+            Breadcrumbs.log("am.cover2 wall mk=\(mkCover) mp=\(mpCover)"
+                + " none=\(noCover)")
             cachedSummaries = summaries
             lastRefreshAt = Date()
 
@@ -233,7 +355,13 @@ final class AppleMusicService {
                     artist: song.artistName,
                     album: song.albumTitle ?? "",
                     duration: song.duration ?? 0,
-                    artworkURL: storeArtworkURL(song.artwork)))
+                    artworkURL: storeArtworkURL(song.artwork)
+                        ?? StoreMediaCover.fileURL(
+                            image: StoreMediaCover.image(
+                                songTitle: song.title,
+                                artist: song.artistName),
+                            cacheKey: "song|" + song.title + "|"
+                                + song.artistName)))
             }
             Breadcrumbs.log("am.play prepare wallId=\(wallId)"
                 + " tracks=\(tracks.count) playable=\(foliaTracks.count)"
@@ -289,6 +417,7 @@ final class AppleMusicBridge {
             Breadcrumbs.log("am.bridge load no-prepared track=\(track.id)")
             isActive = true
             engine.beginExternalPlayback(track: track)
+            fetchArtwork(for: track)
             engine.updateExternalPlayback(state: .paused, time: 0,
                                           duration: track.duration)
             startPolling()
@@ -296,6 +425,7 @@ final class AppleMusicBridge {
         }
         isActive = true
         engine.beginExternalPlayback(track: track)
+        fetchArtwork(for: track)
         startPolling()
         let songs = preparedSongs
         Task { @MainActor in
@@ -444,15 +574,39 @@ final class AppleMusicBridge {
     }
 
     private func fetchArtwork(for track: FoliaTrack) {
-        guard let url = track.artworkURL else { return }
+        let url = track.artworkURL
         Task.detached(priority: .utility) {
-            guard let (data, resp) = try? await URLSession.shared.data(from: url),
-                  let image = UIImage(data: data) else {
-                Breadcrumbs.log("am.artwork deck-fetch-fail host=\(url.host ?? "?")")
+            var image: UIImage?
+            var via = "none"
+            if let url, url.isFileURL {
+                image = (try? Data(contentsOf: url)).flatMap(UIImage.init(data:))
+                via = "file"
+            } else if let url {
+                do {
+                    let (data, resp) = try await URLSession.shared.data(from: url)
+                    let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                    image = UIImage(data: data)
+                    via = "http"
+                    Breadcrumbs.log("am.cover2 deck-fetch status=\(status)"
+                        + " bytes=\(data.count) decoded=\(image != nil ? 1 : 0)"
+                        + " host=\(url.host ?? "?")")
+                } catch {
+                    Breadcrumbs.log("am.cover2 deck-fetch error="
+                        + "\((error as NSError).code) host=\(url.host ?? "?")")
+                }
+            } else {
+                Breadcrumbs.log("am.cover2 deck-fetch url=nil track=\(track.id)")
+            }
+            if image == nil {
+                image = StoreMediaCover.image(songTitle: track.title,
+                                              artist: track.artist)
+                if image != nil { via = "mediaplayer" }
+            }
+            guard let image else {
+                Breadcrumbs.log("am.cover2 deck-cover none track=\(track.id)")
                 return
             }
-            Breadcrumbs.log("am.artwork deck-fetch-ok bytes=\(data.count)"
-                + " status=\((resp as? HTTPURLResponse)?.statusCode ?? -1)")
+            Breadcrumbs.log("am.cover2 deck-cover ok via=\(via)")
             await MainActor.run {
                 // 曲已切走则不回填旧封面。
                 guard PlaybackEngine.shared.currentTrack?.id == track.id

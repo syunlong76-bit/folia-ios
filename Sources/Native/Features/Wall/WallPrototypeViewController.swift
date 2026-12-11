@@ -4203,6 +4203,13 @@ final class WallPrototypeViewController: UIViewController,
     /// 面另造行为。
     /// (75) 加载页零帧：背板在场期间整条隐藏（见装配尾）。
     private func installPlaylistSeamToolbar() {
+#if STORE_EDITION
+        // v1.5 Miller 令：控制台整排删除（商店版极简化），
+        // 本面不装工具条、不留命中垫；设置入口只留主页右
+        // 上角齿轮。
+        Breadcrumbs.log("store.console removed host=installPlaylistSeamToolbar")
+        return
+#endif
         let toolbar = SeamToolbarView()
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         toolbar.wrapIslandEnabled = true

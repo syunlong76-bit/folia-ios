@@ -123,7 +123,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // 径。本调用为旁新增，不动上方 LocalServer.start()、
         // QueueManager 触达、PetIslandLayer.install 三处既有
         // 调用及其顺序。
+#if !STORE_EDITION
         EntryPlayerPreheat.warmUp()
+#endif
 
         // 2.5) 入场视频（3.7 (17) 挪位、(51) 随墙作根自然生效）：
         //     冷启直达原生墙，v5 油画视频由主页墙进入页触发（见

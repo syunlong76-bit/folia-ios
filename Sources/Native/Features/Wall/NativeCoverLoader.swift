@@ -259,6 +259,8 @@ final class NativeCoverLoader {
         if raw.hasPrefix("https://") || raw.hasPrefix("http://") {
             return Self.upgradedHTTPS(raw)
         }
+        // v1.5 MediaPlayer 本地兜底封面落盘 file:// 同源消费。
+        if raw.hasPrefix("file://") { return raw }
         return nil
 #endif
         let port = LocalServer.shared.port
@@ -697,25 +699,35 @@ final class NativeCoverLoader {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await fetchDataWithConnectRetry(url)
+            if url.isFileURL {
+                data = try Data(contentsOf: url)
+                response = URLResponse(url: url, mimeType: "image/jpeg",
+                                       expectedContentLength: data.count,
+                                       textEncodingName: nil)
+            } else {
+                (data, response) = try await fetchDataWithConnectRetry(url)
+            }
         } catch {
             await scheduler.release()
             await noteDec78(waitMs: waitMs, decMs: nil, priority: priority)
             FoliaFileLog.write("cover", "native load error tier=\(tier) url=\(urlString)")
 #if STORE_EDITION
-            Breadcrumbs.log("store.cover fail host=\(url.host ?? "?")")
+            Breadcrumbs.log("store.cover fail host=\(url.host ?? "?")"
+                + " code=\((error as NSError).code)")
 #endif
             return nil
         }
         await scheduler.release()
-        guard let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode) else {
+        guard url.isFileURL || ((response as? HTTPURLResponse).map {
+            (200...299).contains($0.statusCode) } ?? false) else {
             // 失败留痕（地址是 base64 载荷、无明文主机）：下次封面
             // 问题凭日志定位，不靠猜。
             await noteDec78(waitMs: waitMs, decMs: nil, priority: priority)
             FoliaFileLog.write("cover", "native load bad status tier=\(tier) url=\(urlString)")
 #if STORE_EDITION
-            Breadcrumbs.log("store.cover bad-status host=\(url.host ?? "?")")
+            Breadcrumbs.log("store.cover bad-status host=\(url.host ?? "?")"
+                + " status=\((response as? HTTPURLResponse)?.statusCode ?? -1)"
+                + " bytes=\(data.count)")
 #endif
             return nil
         }
@@ -752,6 +764,10 @@ final class NativeCoverLoader {
             }
         } else {
             FoliaFileLog.write("cover", "native decode failed tier=\(tier) url=\(urlString)")
+#if STORE_EDITION
+            Breadcrumbs.log("store.cover decode-fail host=\(url.host ?? "?")"
+                + " bytes=\(data.count)")
+#endif
         }
         return decoded.image
     }
