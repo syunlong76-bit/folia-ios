@@ -1649,7 +1649,35 @@ final class HomeWallViewController: UIViewController,
         let wallId = playlistIds[queueIndex]
         guard wallId != StoreFunctionCard.entryId else { return }
         let storeEntry = entries[queueIndex]
-        Breadcrumbs.log("store.wall tap id=\(wallId) open=playlist16")
+        // v1.10 三类分工：单曲卡直撕起播，专辑/歌单进曲目页
+        // 页内点歌再撕。桥日志记卡类型与跳转。
+        if wallId.hasPrefix("am_song_") {
+            Breadcrumbs.log("store.wall tap kind=song id=\(wallId)"
+                + " open=vinyl-tear")
+            guard let track = AppleMusicService.shared
+                .playWallSong(wallId: wallId) else { return }
+            let key = "store.vinyl.unsealed.\(track.id)"
+            let unsealed = UserDefaults.standard.bool(forKey: key)
+            let hostView = view
+            Task { @MainActor in
+                var image: UIImage?
+                if let url = track.artworkURL,
+                   let (data, _) = try? await URLSession.shared
+                       .data(from: url) {
+                    image = UIImage(data: data)
+                }
+                StoreVinylTearView.present(
+                    coverImage: image, title: track.title,
+                    alreadyUnsealed: unsealed, in: hostView,
+                    dockRect: .zero) {
+                    UserDefaults.standard.set(true, forKey: key)
+                }
+            }
+            return
+        }
+        let kind = wallId.hasPrefix("am_album_") ? "album" : "playlist"
+        Breadcrumbs.log("store.wall tap kind=\(kind) id=\(wallId)"
+            + " open=playlist16")
         let page = StorePlaylistPageViewController(
             wallId: wallId, title: storeEntry.title,
             subtitle: storeEntry.subtitle, coverUrl: storeEntry.picUrl)
@@ -4130,8 +4158,11 @@ extension HomeWallViewController {
                 // 商店版条目来自 Apple Music 资料库：专辑副行
                 // 载艺人、歌单副行载策展人（creatorName）。
                 let subtitle: String
-                if playlist.id.hasPrefix("am_album_") {
+                if playlist.id.hasPrefix("am_song_") {
+                    subtitle = "单曲 · \(playlist.creatorName ?? "")"
+                } else if playlist.id.hasPrefix("am_album_") {
                     subtitle = "专辑 · \(playlist.creatorName ?? "")"
+                        + " · \(playlist.trackCount)首"
                 } else if playlist.id.hasPrefix("am_playlist_") {
                     subtitle = "歌单 · \(playlist.creatorName ?? "")"
                 } else {

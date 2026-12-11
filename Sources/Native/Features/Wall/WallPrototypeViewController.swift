@@ -6121,6 +6121,10 @@ final class WallPosterCell: UICollectionViewCell {
 #if STORE_EDITION
     /// v1.6 功能海报卡面板（合成条目特判，见 configure）。
     private var storeFunctionView: StoreFunctionCardView?
+    /// v1.10 三类卡面区分角标：单曲=黑胶盘标、专辑=曲目
+    /// 数角标、歌单=叠层标（Miller：混排分不清）。
+    private let storeKindBadge = UILabel()
+    private let storeStackEdge = UIView()
     /// v1.7：本砖当前是否功能卡（layoutSubviews 据此持续隐藏
     /// 标题/爱心/日记钮，不被通用布局复活盖住面板）。
     private var isStoreFunctionCard = false
@@ -6238,6 +6242,24 @@ final class WallPosterCell: UICollectionViewCell {
             self, selector: #selector(likesChanged91),
             name: .foliaLikesChanged91, object: nil)
 
+#if STORE_EDITION
+        storeKindBadge.font = .systemFont(ofSize: 9, weight: .semibold)
+        storeKindBadge.textColor = .white
+        storeKindBadge.textAlignment = .center
+        storeKindBadge.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        storeKindBadge.layer.cornerRadius = 8
+        storeKindBadge.clipsToBounds = true
+        storeKindBadge.isUserInteractionEnabled = false
+        storeKindBadge.isHidden = true
+        contentView.addSubview(storeKindBadge)
+        storeStackEdge.layer.borderWidth = 1.5
+        storeStackEdge.layer.borderColor =
+            UIColor.white.withAlphaComponent(0.65).cgColor
+        storeStackEdge.layer.cornerRadius = 8
+        storeStackEdge.isUserInteractionEnabled = false
+        storeStackEdge.isHidden = true
+        contentView.addSubview(storeStackEdge)
+#endif
         titleLabel.font = .systemFont(ofSize: 10, weight: .medium)
         titleLabel.textColor = .white
         titleLabel.numberOfLines = 1
@@ -6560,6 +6582,10 @@ final class WallPosterCell: UICollectionViewCell {
         lightDimView82.frame = shadowView.bounds
 #if STORE_EDITION
         storeFunctionView?.frame = shadowView.bounds
+        let badgeW = max(storeKindBadge.intrinsicContentSize.width + 12, 34)
+        storeKindBadge.frame = CGRect(x: 6, y: 6, width: badgeW, height: 16)
+        storeStackEdge.frame = contentView.bounds.insetBy(dx: 3, dy: 3)
+            .offsetBy(dx: 3, dy: -3)
 #endif
         // port90（任务 23）：➕ 钮恒贴封面右上（距右/上 6）。
         diaryButton90.frame = CGRect(x: contentView.bounds.width - 30, y: 6,
@@ -6755,6 +6781,27 @@ final class WallPosterCell: UICollectionViewCell {
         }
         isStoreFunctionCard = false
         storeFunctionView?.isHidden = true
+        // v1.10 三类区分：副行前缀定类型。
+        let sub = entry.subtitle ?? ""
+        if sub.hasPrefix("单曲") {
+            storeKindBadge.text = "◉ 单曲"
+            storeKindBadge.isHidden = false
+            storeStackEdge.isHidden = true
+        } else if sub.hasPrefix("专辑") {
+            let count = sub.components(separatedBy: "·").last?
+                .trimmingCharacters(in: .whitespaces) ?? ""
+            storeKindBadge.text = "▦ 专辑 " + count
+            storeKindBadge.isHidden = false
+            storeStackEdge.isHidden = true
+        } else if sub.hasPrefix("歌单") {
+            storeKindBadge.text = "▤ 歌单"
+            storeKindBadge.isHidden = false
+            storeStackEdge.isHidden = false
+        } else {
+            storeKindBadge.isHidden = true
+            storeStackEdge.isHidden = true
+        }
+        contentView.bringSubviewToFront(storeKindBadge)
         titleLabel.isHidden = false
         subtitleLabel.isHidden = false
         heartButton91.isHidden = false

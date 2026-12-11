@@ -259,6 +259,8 @@ final class AppleMusicService {
     /// 墙 id → MusicKit 集合本体（点卡播放时取曲目）。
     private var albumsByWallId: [String: Album] = [:]
     private var playlistsByWallId: [String: Playlist] = [:]
+    /// v1.10 墙面单曲卡：资料库单曲上墙，点卡直撕起播。
+    private var songsByWallId: [String: Song] = [:]
     private var lastRefreshAt: Date?
     private var canPlayCatalog = false
 
@@ -307,15 +309,20 @@ final class AppleMusicService {
 
             async let albumsResponse = Self.fetchAlbums()
             async let playlistsResponse = Self.fetchPlaylists()
+            async let songsResponse = Self.fetchSongs()
             let albums = try await albumsResponse
             let playlists = try await playlistsResponse
+            let librarySongs = (try? await songsResponse) ?? []
             Breadcrumbs.log("am.library albums=\(albums.count)"
-                + " playlists=\(playlists.count)")
+                + " playlists=\(playlists.count)"
+                + " songs=\(librarySongs.count)")
 
             albumsByWallId = Dictionary(uniqueKeysWithValues:
                 albums.map { ("am_album_\($0.id.rawValue)", $0) })
             playlistsByWallId = Dictionary(uniqueKeysWithValues:
                 playlists.map { ("am_playlist_\($0.id.rawValue)", $0) })
+            songsByWallId = Dictionary(uniqueKeysWithValues:
+                librarySongs.map { ("am_song_\($0.id.rawValue)", $0) })
 
             // v1.6：先补 MediaPlayer 授权，MP 兜底才有索引。
             await StoreMediaCover.requestAuthorizationIfNeeded()
@@ -360,6 +367,22 @@ final class AppleMusicService {
                     specialType: 0,
                     creatorId: nil,
                     creatorName: playlist.curatorName)
+            }
+            // v1.10 单曲上墙：与专辑/歌单混排，id 前缀
+            // am_song_ 区分类型，点卡直撕起播不进曲目页。
+            summaries += librarySongs.map { song in
+                NativePlaylistSummary(
+                    id: "am_song_\(song.id.rawValue)",
+                    name: song.title,
+                    coverUrl: coverString(
+                        musicKit: storeArtworkURL(song.artwork),
+                        mediaImage: StoreMediaCover.image(
+                            songTitle: song.title,
+                            artist: song.artistName),
+                        cacheKey: "song|" + song.title + "|"
+                            + song.artistName),
+                    trackCount: 1, playCount: 0, specialType: 0,
+                    creatorId: nil, creatorName: song.artistName)
             }
             // v1.6 Catalog 补图：Artwork 空且 MP 也 miss 的条目，
             // 按专辑名＋艺人搜 Catalog 取封面（上限 40 条、只在
@@ -457,6 +480,32 @@ final class AppleMusicService {
         request.limit = 200
         let response = try await request.response()
         return Array(response.items)
+    }
+
+    private static func fetchSongs() async throws -> [Song] {
+        var request = MusicLibraryRequest<Song>()
+        request.limit = 80
+        let response = try await request.response()
+        return Array(response.items)
+    }
+
+    /// 墙面单曲卡起播：单曲队列进系统播放器。
+    func playWallSong(wallId: String) -> FoliaTrack? {
+        guard let song = songsByWallId[wallId] else {
+            Breadcrumbs.log("am.wallsong unknown id=\(wallId)")
+            return nil
+        }
+        let track = FoliaTrack(
+            id: "am_\(song.id.rawValue)", sourceType: .appleMusic,
+            title: song.title, artist: song.artistName,
+            album: song.albumTitle ?? "",
+            duration: song.duration ?? 0,
+            artworkURL: storeArtworkURL(song.artwork))
+        AppleMusicBridge.shared.playCollection(
+            wallId: wallId, tracks: [track], songs: [song],
+            startingAt: 0)
+        Breadcrumbs.log("am.wallsong play id=\(wallId)")
+        return track
     }
 
     private static func fetchPlaylists() async throws -> [Playlist] {
