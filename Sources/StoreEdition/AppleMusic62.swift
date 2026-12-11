@@ -261,6 +261,7 @@ final class AppleMusicService {
     private var playlistsByWallId: [String: Playlist] = [:]
     /// v1.10 墙面单曲卡：资料库单曲上墙，点卡直撕起播。
     private var songsByWallId: [String: Song] = [:]
+    private var librarySongsOrdered: [Song] = []
     private var lastRefreshAt: Date?
     private var canPlayCatalog = false
 
@@ -321,6 +322,7 @@ final class AppleMusicService {
                 albums.map { ("am_album_\($0.id.rawValue)", $0) })
             playlistsByWallId = Dictionary(uniqueKeysWithValues:
                 playlists.map { ("am_playlist_\($0.id.rawValue)", $0) })
+            librarySongsOrdered = librarySongs
             songsByWallId = Dictionary(uniqueKeysWithValues:
                 librarySongs.map { ("am_song_\($0.id.rawValue)", $0) })
 
@@ -489,23 +491,32 @@ final class AppleMusicService {
         return Array(response.items)
     }
 
-    /// 墙面单曲卡起播：单曲队列进系统播放器。
+    /// 墙面单曲卡起播（v1.10.1 修自动下一首重复同曲）：
+    /// 队列＝当前曲＋资料库其余单曲洗牌，播完随机推进；
+    /// repeatOne 只在用户显式选该模式时生效（syncPlayMode）。
     func playWallSong(wallId: String) -> FoliaTrack? {
         guard let song = songsByWallId[wallId] else {
             Breadcrumbs.log("am.wallsong unknown id=\(wallId)")
             return nil
         }
-        let track = FoliaTrack(
-            id: "am_\(song.id.rawValue)", sourceType: .appleMusic,
-            title: song.title, artist: song.artistName,
-            album: song.albumTitle ?? "",
-            duration: song.duration ?? 0,
-            artworkURL: storeArtworkURL(song.artwork))
+        func trackOf(_ s: Song) -> FoliaTrack {
+            FoliaTrack(id: "am_\(s.id.rawValue)",
+                sourceType: .appleMusic, title: s.title,
+                artist: s.artistName, album: s.albumTitle ?? "",
+                duration: s.duration ?? 0,
+                artworkURL: storeArtworkURL(s.artwork))
+        }
+        let others = librarySongsOrdered
+            .filter { $0.id != song.id }.shuffled()
+        let queueSongs = [song] + others
         AppleMusicBridge.shared.playCollection(
-            wallId: wallId, tracks: [track], songs: [song],
-            startingAt: 0)
-        Breadcrumbs.log("am.wallsong play id=\(wallId)")
-        return track
+            wallId: wallId, tracks: queueSongs.map(trackOf),
+            songs: queueSongs, startingAt: 0)
+        Breadcrumbs.log("store.auto-next queue n=\(queueSongs.count)"
+            + " cur=am_\(song.id.rawValue)"
+            + " next=\(others.first.map { "am_\($0.id.rawValue)" } ?? "none")"
+            + " mode=\(QueueManager.shared.playMode.rawValue)")
+        return trackOf(song)
     }
 
     private static func fetchPlaylists() async throws -> [Playlist] {
@@ -802,6 +813,7 @@ final class AppleMusicBridge {
             if let prev = mirroredTrackId, lastPollDuration > 0,
                lastPollTime >= lastPollDuration - 2.5 {
                 Breadcrumbs.log("store.auto-next from=\(prev) to=\(trackId)"
+                    + " qn=\(queue.queue.count)"
                     + " mode=\(QueueManager.shared.playMode.rawValue)")
             }
             mirroredTrackId = trackId
