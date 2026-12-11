@@ -528,6 +528,11 @@ final class AppleMusicBridge {
     private var preparedCollectionId: String?
     private var pollTimer: Timer?
     private var mirroredTrackId: String?
+    /// v1.8 自动下一首判读：上一拍镜像曲的进度/时长，曲目
+    /// 切换时若上一拍已近曲终＝系统队列自然推进（auto-next），
+    /// 与手动 skip 区分落日志。
+    private var lastPollTime: TimeInterval = 0
+    private var lastPollDuration: TimeInterval = 0
     private(set) var isActive = false
 
     private init() {}
@@ -567,6 +572,7 @@ final class AppleMusicBridge {
         engine.beginExternalPlayback(track: track)
         fetchArtwork(for: track)
         startPolling()
+        syncPlayMode()
         let songs = preparedSongs
         Task { @MainActor in
             do {
@@ -608,6 +614,31 @@ final class AppleMusicBridge {
         PlaybackEngine.shared.updateExternalPlayback(
             state: mirroredState(), time: seconds,
             duration: PlaybackEngine.shared.duration)
+    }
+
+    /// v1.8 自动下一首：系统队列本就整队备好（handleLoad 以
+    /// 全部 songs 建 Queue），一首播完系统自动推进——真通路
+    /// 是系统队列推进、自管只镜像。但系统默认 repeat/shuffle
+    /// 不认我方 playMode：loopAll 队尾不绕回、repeatOne 照
+    /// 样进下一首、shuffle 顺序播。此处把 playMode 同步进
+    /// 系统播放器（起播时＋每拍轮询比对，播放台/设置改模式
+    /// 当拍生效），自动推进即尊重现有模式。
+    func syncPlayMode() {
+        let mode = QueueManager.shared.playMode
+        let repeatMode: MusicPlayer.RepeatMode
+        let shuffleMode: MusicPlayer.ShuffleMode
+        switch mode {
+        case .loopAll: repeatMode = .all; shuffleMode = .off
+        case .repeatOne: repeatMode = .one; shuffleMode = .off
+        case .shuffle: repeatMode = .all; shuffleMode = .songs
+        case .off: repeatMode = .none; shuffleMode = .off
+        }
+        if player.state.repeatMode != repeatMode
+            || player.state.shuffleMode != shuffleMode {
+            player.state.repeatMode = repeatMode
+            player.state.shuffleMode = shuffleMode
+            Breadcrumbs.log("store.auto-next mode-sync mode=\(mode.rawValue)")
+        }
     }
 
     func skipNext() {
@@ -670,6 +701,7 @@ final class AppleMusicBridge {
     /// 自然播完推进）都经此路同步回来。
     private func pollOnce() {
         guard isActive else { return }
+        syncPlayMode()
         let queue = QueueManager.shared
         guard let entry = player.queue.currentEntry else {
             // 系统队列被外部清空/换掉：镜像落暂停，不抢。
@@ -681,6 +713,14 @@ final class AppleMusicBridge {
         }
         let trackId = "am_\(entry.id)"
         if trackId != mirroredTrackId {
+            // v1.8：上一拍近曲终（差 ≤2.5s）且非首曲＝系统
+            // 队列自然推进的自动下一首，落 auto-next 事件；
+            // repeatOne 同曲重播 trackId 不变，由进度回落判读。
+            if let prev = mirroredTrackId, lastPollDuration > 0,
+               lastPollTime >= lastPollDuration - 2.5 {
+                Breadcrumbs.log("store.auto-next from=\(prev) to=\(trackId)"
+                    + " mode=\(QueueManager.shared.playMode.rawValue)")
+            }
             mirroredTrackId = trackId
             // entry.id 与曲目 id 对不上时按标题+艺人兜底匹配。
             let matchedIndex = queue.queue.firstIndex(where: { $0.id == trackId })
@@ -707,6 +747,14 @@ final class AppleMusicBridge {
             Breadcrumbs.log("am.bridge mirror track=\(trackId)")
         }
         let duration = PlaybackEngine.shared.currentTrack?.duration ?? 0
+        if QueueManager.shared.playMode == .repeatOne,
+           lastPollDuration > 0,
+           lastPollTime >= lastPollDuration - 2.5,
+           player.playbackTime < 2 {
+            Breadcrumbs.log("store.auto-next repeat-one track=\(trackId)")
+        }
+        lastPollTime = player.playbackTime
+        lastPollDuration = duration
         PlaybackEngine.shared.updateExternalPlayback(
             state: mirroredState(),
             time: player.playbackTime,

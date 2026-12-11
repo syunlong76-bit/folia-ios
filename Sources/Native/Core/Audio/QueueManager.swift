@@ -330,6 +330,11 @@ final class QueueManager: ObservableObject {
                 Breadcrumbs.log("crossfade62 queue end-ignored during-fade")
                 return
             }
+#if STORE_EDITION
+            // v1.8 本地曲自动下一首事件（Apple Music 侧由桥
+            // pollOnce 记 store.auto-next，同名互证）。
+            Breadcrumbs.log("store.auto-next local-ended mode=\(self.playMode.rawValue)")
+#endif
             if self.playMode == .repeatOne {
                 // 单曲循环：回开头续播同一首（地址不重换，条目仍在引擎里）。
                 self.engine.seek(to: 0)
