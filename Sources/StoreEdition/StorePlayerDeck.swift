@@ -397,7 +397,7 @@ final class StoreDeckIconButton: UIControl {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
     @objc private func down() {
-        UIView.animate(withDuration: 0.12,
+        UIView.animate(withDuration: 0.12, delay: 0,
                        options: [.allowUserInteraction, .beginFromCurrentState]) {
             self.transform = CGAffineTransform(scaleX: 0.86, y: 1.06)
         }
