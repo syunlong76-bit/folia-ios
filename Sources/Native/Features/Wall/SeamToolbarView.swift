@@ -340,8 +340,14 @@ final class SeamToolbarView: UIView {
             expandHitView.heightAnchor.constraint(equalToConstant: 28),
         ])
         // 初始态 = 收起（port88：无头像、无可见线），无动画
-        // 直接落位。
+        // 直接落位。商店版例外（v1.1）：空墙无卡时收起态的
+        // 不可见命中垫无从发现，初始即展开、入口可见。
+#if STORE_EDITION
+        isToolbarExpanded = true
+        applyToolbarState(expanded: true, animated: false, reason: "init-store")
+#else
         applyToolbarState(expanded: false, animated: false, reason: "init")
+#endif
         // port88 见证：工具条建成即无头像（站点存活自证）。
         Breadcrumbs.log("port88 bar=avatarless")
     }
@@ -569,6 +575,10 @@ final class SeamToolbarView: UIView {
     }
 
     private func scheduleIdleCollapse() {
+#if STORE_EDITION
+        // 商店版不自动收起（v1.1）：入口恒可见，避免空墙死胡同。
+        return
+#endif
         idleCollapseWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
             self?.collapseToolbar(reason: "idle")

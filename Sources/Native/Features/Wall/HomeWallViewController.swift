@@ -227,6 +227,10 @@ final class HomeWallViewController: UIViewController,
     // seamRawPlaylists，entries/playlistIds 恒为「当前段 +
     // 隐藏过滤 + 文字过滤」后的呈现集（applyWallData 唯一装配点）。
     private var seamToolbar: SeamToolbarView?
+#if STORE_EDITION
+    /// 商店版空墙引导层（v1.1）：无卡时居中引导，导入真入口。
+    private var storeEmptyWallView: StoreEmptyWallView?
+#endif
     /// (85) 第 1 条：主页世界缝（HomeSeam85View）＋侧边竖
     /// 标签＋开合补间。（84）左缘固定条 HomeSidebar84View
     /// 已整条撤除（Miller (84) 验收第 1 条：缝须是墙面世
@@ -3946,6 +3950,9 @@ extension HomeWallViewController {
         toolbar.onLayoutTapped = { [weak self] in self?.seamToggleLayout() }
         toolbar.onFullscreenTapped = { [weak self] in self?.seamSetImmersive(true) }
         seamToolbar = toolbar
+#if STORE_EDITION
+        installStoreEmptyWall()
+#endif
         installHomeSeam85()
 
         buildSeamFilterBar(below: toolbar)
@@ -4107,7 +4114,54 @@ extension HomeWallViewController {
         // 场实例环封面按已解码档批量喂缓存（pf83 src=
         // warm），首屏与紧邻屏不再等滚动才开取。
         prefetchWall83(dirX: 0, dirY: 0, source: "warm")
+#if STORE_EDITION
+        updateStoreEmptyWall()
+#endif
     }
+
+#if STORE_EDITION
+    /// 商店版空墙引导装配（v1.1）：层级在工具条之下（工具条
+    /// 恒可达），卡外触摸穿透。导入钮直达本地分区（与命令
+    /// 面板 nav.local 同落点）；Apple Music 钮给提示不崩。
+    private func installStoreEmptyWall() {
+        let overlay = StoreEmptyWallView()
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        overlay.onImportTapped = { [weak self] in
+            guard let self else { return }
+            Breadcrumbs.log("store.emptywall import")
+            let local = WorkbenchLocalViewController()
+            local.modalPresentationStyle = .fullScreen
+            self.present(local, animated: true)
+        }
+        overlay.onAppleMusicTapped = { [weak self] in
+            guard let self else { return }
+            Breadcrumbs.log("store.emptywall applemusic-placeholder")
+            let alert = UIAlertController(
+                title: "Apple Music 即将接入",
+                message: "资料库上墙正在开发中，先导入本地音乐试试。",
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default))
+            self.present(alert, animated: true)
+        }
+        if let toolbar = seamToolbar {
+            view.insertSubview(overlay, belowSubview: toolbar)
+        } else {
+            view.addSubview(overlay)
+        }
+        NSLayoutConstraint.activate([
+            overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            overlay.topAnchor.constraint(equalTo: view.topAnchor),
+            overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        storeEmptyWallView = overlay
+        updateStoreEmptyWall()
+    }
+
+    private func updateStoreEmptyWall() {
+        storeEmptyWallView?.isHidden = !entries.isEmpty
+    }
+#endif
 
     @objc func seamHiddenPlaylistsChanged() {
         applyWallData()
