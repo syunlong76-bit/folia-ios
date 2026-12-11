@@ -79,7 +79,7 @@ final class StoreSettingsViewController: UIViewController {
     private func build() {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         stack.addArrangedSubview(proCard())
-        stack.addArrangedSubview(group("资料库", count: 5, rows: [
+        stack.addArrangedSubview(group("资料库", count: 6, rows: [
             choiceRow("arrow.up.arrow.down", "排序方式", "墙面专辑与歌单的排列",
                       options: ["最近添加", "名称", "艺人"],
                       get: { StorePrefs.int("sort", 0) },
@@ -96,13 +96,21 @@ final class StoreSettingsViewController: UIViewController {
                 local.modalPresentationStyle = .fullScreen
                 self?.present(local, animated: true)
             },
+            actionRow("photo.on.rectangle.angled", "封面诊断",
+                      StoreCoverDiag.summary) { [weak self] in
+                self?.alert("封面诊断", StoreCoverDiag.summary
+                    + "\n\n判读：mk=MusicKit 直取、mp=本地媒体库、"
+                    + "cat=Catalog 补图、无=三路皆空；下载败多且"
+                    + "最近失败为 HTTP 即尺寸段被拒（已自动降档"
+                    + "重试）；artwork空多即资料库条目本身无图。")
+            },
             actionRow("music.note", "Apple Music",
                       "连接状态：\(Self.amStateText())") { [weak self] in
                 self?.alert("Apple Music",
                             "状态：\(Self.amStateText())。资料库专辑与歌单会出现在墙面上。")
             },
         ]))
-        stack.addArrangedSubview(group("播放", count: 5, rows: [
+        stack.addArrangedSubview(group("播放", count: 6, rows: [
             actionRow("speaker.wave.2", "播放方式",
                       "Apple Music 走系统播放，与系统音乐 App 同步") { [weak self] in
                 self?.alert("播放方式",
@@ -120,6 +128,11 @@ final class StoreSettingsViewController: UIViewController {
                       options: StorePrefs.styleNames,
                       get: { StorePrefs.deckStyle },
                       set: { StorePrefs.deckStyle = $0 }),
+            choiceRow("circle.dotted", "进度把手",
+                      "花朵 / 星光 / 雪，自动随播放台",
+                      options: StorePrefs.knobNames,
+                      get: { StorePrefs.knobStyle },
+                      set: { StorePrefs.knobStyle = $0 }),
             switchRow("eye.slash", "播放台自动隐藏", "5 秒无操作收成细条",
                       get: { StorePrefs.autoHide },
                       set: { StorePrefs.autoHide = $0 }),

@@ -1641,36 +1641,21 @@ final class HomeWallViewController: UIViewController,
         }
 #endif
 #if STORE_EDITION
-        // 商店版点卡即播：Apple Music 专辑/歌单经系统播放器
-        // 从第一首起播，胶囊播放台同步状态（曲目墙详情后续版）。
-        guard queueIndex < playlistIds.count, queueIndex < entries.count else { return }
+        // v1.6 点卡进歌单页（Virelai 四形态全搬：网格/列表/
+        // 拍立得/海报，顶行歌单名＋首数＋搜索＋视图菜单，
+        // 底细进度条）；页内点曲目起播。功能卡本体不进页。
+        guard queueIndex < playlistIds.count, queueIndex < entries.count
+        else { return }
         let wallId = playlistIds[queueIndex]
-        Breadcrumbs.log("store.wall tap id=\(wallId)")
-        Task { [weak self] in
-            guard let self else { return }
-            if let prepared = await AppleMusicService.shared
-                .preparePlayback(wallId: wallId) {
-                await MainActor.run {
-                    AppleMusicBridge.shared.playCollection(
-                        wallId: wallId,
-                        tracks: prepared.tracks,
-                        songs: prepared.songs)
-                    self.routeAfterPlayback62()
-                }
-            } else {
-                await MainActor.run {
-                    let noSub = !AppleMusicService.shared.catalogPlayable
-                    let alert = UIAlertController(
-                        title: noSub ? "需要 Apple Music 订阅" : "暂时无法播放",
-                        message: noSub
-                            ? "这张卡里的歌需要有效的 Apple Music 订阅才能播放。"
-                            : "没能取到这张卡的曲目，稍后再试。",
-                        preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: "好", style: .default))
-                    self.present(alert, animated: true)
-                }
-            }
-        }
+        guard wallId != StoreFunctionCard.entryId else { return }
+        let entry = entries[queueIndex]
+        Breadcrumbs.log("store.wall tap id=\(wallId) open=playlist16")
+        let page = StorePlaylistPageViewController(
+            wallId: wallId, title: entry.title,
+            subtitle: entry.subtitle, coverUrl: entry.picUrl)
+        page.modalPresentationStyle = .fullScreen
+        page.modalTransitionStyle = .crossDissolve
+        present(page, animated: true)
         return
 #endif
         guard queueIndex < playlistIds.count, queueIndex < entries.count else { return }
@@ -4027,8 +4012,13 @@ extension HomeWallViewController {
 #if STORE_EDITION
         installStoreEmptyWall()
         installStoreDeck14()
-#endif
+        // v1.6：商店版取消中缝列（Miller 批注），缝功能全搬
+        // 墙上功能海报卡；墙布局 seamEnabled85 恒 false，墙面
+        // 补满不留空列。
+        installStoreFunctionCard16()
+#else
         installHomeSeam85()
+#endif
 
 #if !STORE_EDITION
         buildSeamFilterBar(below: toolbar)
@@ -4151,6 +4141,14 @@ extension HomeWallViewController {
                     subtitle: subtitle)
             }
             seamVisibleTracks = []
+#if STORE_EDITION
+            // v1.6 功能海报卡合成条目恒置首（平铺每周期一张，
+            // 与海报卡同尺寸同节奏）；playlistIds 同序对齐。
+            entries.insert(WallPrototypeViewController.Entry(
+                id: StoreFunctionCard.entryId, title: "书库",
+                picUrl: nil, subtitle: "Virelai 功能"), at: 0)
+            playlistIds.insert(StoreFunctionCard.entryId, at: 0)
+#endif
         } else {
             var tracks = seamExploreTracks ?? []
             if !filter.isEmpty {
@@ -4183,6 +4181,15 @@ extension HomeWallViewController {
                 entries = paired.map { $0.0 }
                 playlistIds = paired.map { $0.1 }
             }
+#if STORE_EDITION
+            if let i = entries.firstIndex(where: {
+                $0.id == StoreFunctionCard.entryId }), i != 0 {
+                let e = entries.remove(at: i)
+                let pid = playlistIds.remove(at: i)
+                entries.insert(e, at: 0)
+                playlistIds.insert(pid, at: 0)
+            }
+#endif
             SettingsStore.wallCardOrder = entries.map { $0.id }
             Breadcrumbs.log("wall62.cardOrder memory=1 n=\(entries.count)")
         }
@@ -4206,6 +4213,97 @@ extension HomeWallViewController {
     }
 
 #if STORE_EDITION
+    /// v1.6 功能海报卡动作装配：逐项对原缝回调同一落点。
+    /// 去向：本地→本地面板、日记→日记本、搜索→搜索页、
+    /// 设置→商店版设置页（修正 v1.5 缝内误开旧设置页）、
+    /// 队列→队列拼贴、更多→更多菜单（折叠缝项随缝取消）、
+    /// 控制台→ConsolePanel82、视图四形态→歌单页视图键、
+    /// 上一首/播放/下一首→队列/引擎（与缝底三键同路）。
+    /// 书库标题翻档与折叠缝随缝取消（无缝可翻/可折）。
+    private func installStoreFunctionCard16() {
+        StoreFunctionCard.handler = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case "local":
+                self.presentSeamPanel89(
+                    tab: 0, title: "本地", WorkbenchLocalViewController())
+            case "diary":
+                let diary = DiaryBookViewController99(tagged: nil)
+                diary.modalPresentationStyle = .fullScreen
+                EdgeBack101.install(on: diary, page: "diary") { [weak diary] in
+                    diary?.dismiss(animated: true)
+                }
+                self.present(diary, animated: true)
+            case "search":
+                SearchHostPresenter.presentSearch(from: self)
+            case "settings":
+                let settings = StoreSettingsViewController()
+                settings.modalPresentationStyle = .overFullScreen
+                self.present(settings, animated: true)
+            case "queue":
+                QueueLatticeViewController.present(from: self)
+            case "more":
+                self.presentStoreMore16()
+            case "console":
+                ConsolePanel82.present(from: self)
+            case "layout0", "layout1", "layout2", "layout3":
+                let mode = Int(action.suffix(1)) ?? 0
+                UserDefaults.standard.set(mode,
+                    forKey: "store.playlistViewMode16")
+                if mode < 3 {
+                    UserDefaults.standard.set(mode,
+                        forKey: "foliaPlaylistLayout91")
+                } else {
+                    UserDefaults.standard.set(true,
+                        forKey: "foliaPosterRequest110")
+                }
+                Breadcrumbs.log("store.funccard layout=\(mode)")
+                self.collectionView.reloadData()
+                self.gridCollectionView?.reloadData()
+            case "prev":
+                QueueManager.shared.playPrevious()
+            case "play":
+                PlaybackEngine.shared.togglePlayPause()
+            case "next":
+                QueueManager.shared.playNext(manual: true)
+            default:
+                break
+            }
+        }
+        Breadcrumbs.log("store.funccard installed seam=off")
+    }
+
+    /// 更多菜单（原缝 presentSeamMore85 商店版形态：折叠缝
+    /// 项删除，其余保留）。
+    private func presentStoreMore16() {
+        let sheet = UIAlertController(title: nil, message: nil,
+                                      preferredStyle: .actionSheet)
+        let hidden = HiddenPlaylistsStore.shared.hiddenIds
+        if !hidden.isEmpty {
+            sheet.addAction(UIAlertAction(
+                title: "恢复已隐藏歌单（\(hidden.count)）", style: .default) { _ in
+                    for id in hidden { HiddenPlaylistsStore.shared.unhide(id: id) }
+                })
+        }
+        if PlaybackEngine.shared.currentTrack != nil {
+            sheet.addAction(UIAlertAction(
+                title: "回到播放页", style: .default) { [weak self] _ in
+                    self?.openNativeStageFromHome()
+                })
+        }
+        sheet.addAction(UIAlertAction(
+            title: "重新读取资料库", style: .default) { [weak self] _ in
+                self?.loadStoreEntries(force: true)
+            })
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = view
+            pop.sourceRect = CGRect(x: view.bounds.midX,
+                                    y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
+    }
+
     /// 商店版墙数据（v1.2）：Apple Music 资料库专辑＋歌单喂
     /// 墙。授权/订阅/空库各状态如实落引导卡，不落失败贴纸
     /// （贴纸资产已剥离），不留死胡同。
@@ -4293,8 +4391,10 @@ extension HomeWallViewController {
     }
 
     private func updateStoreEmptyWall() {
-        storeEmptyWallView?.isHidden = !entries.isEmpty
-        if entries.isEmpty {
+        let realCount = entries.filter {
+            $0.id != StoreFunctionCard.entryId }.count
+        storeEmptyWallView?.isHidden = realCount > 0
+        if realCount == 0 {
             storeEmptyWallView?.configure(state: AppleMusicService.shared.state)
         }
     }

@@ -43,6 +43,53 @@ enum StoreMusicState: Equatable {
 /// nil（墙面全占位图根因候选一）；个别条目模板 {w}x{h} 未
 /// 替换时 URL(string:) 直接 nil（候选二）。钳到上限内逐档
 /// 降级取 URL，模板残留手动替换，取不到落面包屑。
+
+/// v1.6 封面诊断单源：设置页可见行直接读这里，Miller 截图
+/// 即可判读断点在哪一环，不用导日志。计数口径：mk/mp/cat/
+/// none＝墙条目封面来源；artNil＝Artwork 本体为空次数；
+/// urlNil＝有 Artwork 但取不到 URL；loadOK/loadFail＝墙面
+/// 加载器下载解码成败；lastFail＝最近一次失败原因＋host。
+enum StoreCoverDiag {
+    private static let lock = NSLock()
+    private static var mk = 0, mp = 0, cat = 0, none = 0
+    private static var artNil = 0, urlNil = 0, maxZero = 0
+    private static var loadOK = 0, loadFail = 0
+    private static var host = "-"
+    private static var lastFail = "无"
+    private static var mpAuth = -1, mpAlbums = -1, mpSongs = -1
+
+    static func resetWall(mk: Int, mp: Int, cat: Int, none: Int) {
+        lock.lock(); defer { lock.unlock() }
+        self.mk = mk; self.mp = mp; self.cat = cat; self.none = none
+    }
+    static func noteArtworkNil() { lock.lock(); artNil += 1; lock.unlock() }
+    static func noteURLNil() { lock.lock(); urlNil += 1; lock.unlock() }
+    static func noteMaxZero() { lock.lock(); maxZero += 1; lock.unlock() }
+    static func noteHost(_ h: String?) {
+        guard let h, !h.isEmpty else { return }
+        lock.lock(); host = h; lock.unlock()
+    }
+    static func noteLoad(ok: Bool, fail: String? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        if ok { loadOK += 1 } else {
+            loadFail += 1
+            if let fail { lastFail = fail }
+        }
+    }
+    static func noteMP(auth: Int, albums: Int, songs: Int) {
+        lock.lock(); defer { lock.unlock() }
+        mpAuth = auth; mpAlbums = albums; mpSongs = songs
+    }
+    static var summary: String {
+        lock.lock(); defer { lock.unlock() }
+        return "来源 mk\(mk)/mp\(mp)/cat\(cat)/无\(none)"
+            + " · artwork空\(artNil) url空\(urlNil) max0=\(maxZero)"
+            + " · 下载成\(loadOK)/败\(loadFail)"
+            + " · host \(host) · MP授权\(mpAuth) 索引\(mpAlbums)/\(mpSongs)"
+            + " · 最近失败：\(lastFail)"
+    }
+}
+
 private var storeArtworkDiagCount = 0
 private let storeArtworkDiagLock = NSLock()
 
@@ -57,12 +104,14 @@ func storeArtworkURL(_ artwork: Artwork?) -> URL? {
     let diag = storeArtworkDiagCount <= 3
     storeArtworkDiagLock.unlock()
     guard let artwork else {
+        StoreCoverDiag.noteArtworkNil()
         if diag { Breadcrumbs.log("am.cover2 diag artwork=nil") }
         return nil
     }
     // maximumWidth/Height 为非可选 Int，未知时为 0。
     let rawMaxW = artwork.maximumWidth
     let rawMaxH = artwork.maximumHeight
+    if rawMaxW <= 0 || rawMaxH <= 0 { StoreCoverDiag.noteMaxZero() }
     let maxW = rawMaxW > 0 ? rawMaxW : 1024
     let maxH = rawMaxH > 0 ? rawMaxH : 1024
     for side in [1024, 600, 512, 300, 200] {
@@ -70,6 +119,7 @@ func storeArtworkURL(_ artwork: Artwork?) -> URL? {
         guard w > 0, h > 0 else { continue }
         if let url = artwork.url(width: w, height: h),
            let fixed = storeFixedArtworkURL(url, width: w, height: h) {
+            StoreCoverDiag.noteHost(fixed.host)
             if diag {
                 let host = fixed.host ?? "?"
                 let tail = String(fixed.path.suffix(48))
@@ -79,6 +129,7 @@ func storeArtworkURL(_ artwork: Artwork?) -> URL? {
             return fixed
         }
     }
+    StoreCoverDiag.noteURLNil()
     Breadcrumbs.log("am.cover2 url-nil maxRaw=\(rawMaxW)x\(rawMaxH)")
     return nil
 }
@@ -105,6 +156,7 @@ enum StoreMediaCover {
         albumIndex = [:]; songIndex = [:]
         let status = MPMediaLibrary.authorizationStatus()
         Breadcrumbs.log("am.cover2 mp-auth=\(status.rawValue)")
+        StoreCoverDiag.noteMP(auth: status.rawValue, albums: -1, songs: -1)
         guard status == .authorized else { return }
         for collection in MPMediaQuery.albums().collections ?? [] {
             guard let item = collection.representativeItem,
@@ -120,6 +172,22 @@ enum StoreMediaCover {
         }
         Breadcrumbs.log("am.cover2 mp-index albums=\(albumIndex?.count ?? 0)"
             + " songs=\(songIndex?.count ?? 0)")
+        StoreCoverDiag.noteMP(auth: status.rawValue,
+                              albums: albumIndex?.count ?? 0,
+                              songs: songIndex?.count ?? 0)
+    }
+
+    /// v1.6：MusicKit 授权不等于 MediaPlayer 授权——此前从未
+    /// 单独请求 MPMediaLibrary，MP 兜底索引恒空。授权后清索引
+    /// 重建（同一 NSAppleMusicUsageDescription 文案）。
+    static func requestAuthorizationIfNeeded() async {
+        guard MPMediaLibrary.authorizationStatus() == .notDetermined
+        else { return }
+        let status = await withCheckedContinuation { cont in
+            MPMediaLibrary.requestAuthorization { cont.resume(returning: $0) }
+        }
+        Breadcrumbs.log("am.cover2 mp-auth-requested=\(status.rawValue)")
+        lock.lock(); albumIndex = nil; songIndex = nil; lock.unlock()
     }
 
     static func image(albumTitle: String, artist: String) -> UIImage? {
@@ -240,7 +308,9 @@ final class AppleMusicService {
             playlistsByWallId = Dictionary(uniqueKeysWithValues:
                 playlists.map { ("am_playlist_\($0.id.rawValue)", $0) })
 
-            var mkCover = 0, mpCover = 0, noCover = 0
+            // v1.6：先补 MediaPlayer 授权，MP 兜底才有索引。
+            await StoreMediaCover.requestAuthorizationIfNeeded()
+            var mkCover = 0, mpCover = 0, noCover = 0, catCover = 0
             func coverString(musicKit: URL?, mediaImage: @autoclosure () -> UIImage?,
                              cacheKey: String) -> String? {
                 if let musicKit { mkCover += 1; return musicKit.absoluteString }
@@ -282,12 +352,46 @@ final class AppleMusicService {
                     creatorId: nil,
                     creatorName: playlist.curatorName)
             }
+            // v1.6 Catalog 补图：Artwork 空且 MP 也 miss 的条目，
+            // 按专辑名＋艺人搜 Catalog 取封面（上限 40 条、只在
+            // 有订阅时；失败如实留 none，诊断行可见）。
+            if canPlayCatalog, noCover > 0 {
+                var filled = 0
+                for i in summaries.indices where summaries[i].coverUrl == nil {
+                    if filled >= 40 { break }
+                    let item = summaries[i]
+                    let term = item.name + " " + (item.creatorName ?? "")
+                    var req = MusicCatalogSearchRequest(term: term,
+                                                        types: [Album.self])
+                    req.limit = 5
+                    guard let resp = try? await req.response() else { continue }
+                    let hit = resp.albums.first {
+                        $0.title.localizedCaseInsensitiveContains(item.name)
+                            || item.name.localizedCaseInsensitiveContains($0.title)
+                    } ?? resp.albums.first
+                    guard let url = storeArtworkURL(hit?.artwork) else { continue }
+                    summaries[i] = NativePlaylistSummary(
+                        id: item.id, name: item.name,
+                        coverUrl: url.absoluteString,
+                        trackCount: item.trackCount,
+                        playCount: item.playCount,
+                        specialType: item.specialType,
+                        creatorId: item.creatorId,
+                        creatorName: item.creatorName)
+                    filled += 1
+                }
+                catCover = filled
+                noCover -= filled
+                Breadcrumbs.log("am.cover2 catalog filled=\(filled)")
+            }
+            StoreCoverDiag.resetWall(mk: mkCover, mp: mpCover,
+                                     cat: catCover, none: noCover)
             let withCover = summaries.filter { $0.coverUrl != nil }.count
             Breadcrumbs.log("am.artwork summaries=\(summaries.count)"
                 + " withCover=\(withCover) sampleHost="
                 + "\(summaries.first?.coverUrl.flatMap { URL(string: $0)?.host } ?? "nil")")
             Breadcrumbs.log("am.cover2 wall mk=\(mkCover) mp=\(mpCover)"
-                + " none=\(noCover)")
+                + " cat=\(catCover) none=\(noCover)")
             cachedSummaries = summaries
             lastRefreshAt = Date()
 
@@ -310,6 +414,7 @@ final class AppleMusicService {
     func requestAuthorization() async -> MusicAuthorization.Status {
         let status = await MusicAuthorization.request()
         Breadcrumbs.log("am.auth requested status=\(status)")
+        await StoreMediaCover.requestAuthorizationIfNeeded()
         return status
     }
 
@@ -397,11 +502,14 @@ final class AppleMusicBridge {
 
     /// 点卡起播：备队列 → QueueManager.setQueue（胶囊/队列页
     /// 数据面）→ loadTrackAtCurrentIndex 回调 handleLoad 真起播。
-    func playCollection(wallId: String, tracks: [FoliaTrack], songs: [Song]) {
+    func playCollection(wallId: String, tracks: [FoliaTrack],
+                        songs: [Song], startingAt: Int = 0) {
         preparedSongs = songs
         preparedCollectionId = wallId
-        Breadcrumbs.log("am.bridge playCollection id=\(wallId) n=\(songs.count)")
-        QueueManager.shared.setQueue(tracks, startingAt: 0, source: "apple-music")
+        let start = min(max(startingAt, 0), max(tracks.count - 1, 0))
+        Breadcrumbs.log("am.bridge playCollection id=\(wallId) n=\(songs.count) start=\(start)")
+        QueueManager.shared.setQueue(tracks, startingAt: start,
+                                     source: "apple-music")
     }
 
     /// QueueManager 装载 Apple Music 曲目时的落点（主线程）。

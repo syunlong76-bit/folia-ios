@@ -6118,6 +6118,10 @@ final class WallPosterCell: UICollectionViewCell {
     private var lightZoomed83 = false
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
+#if STORE_EDITION
+    /// v1.6 功能海报卡面板（合成条目特判，见 configure）。
+    private var storeFunctionView: StoreFunctionCardView?
+#endif
     private var loadTask: Task<Void, Never>?
     /// (79) 第 3 条：URL 早退后的重配置重试计数（每次
     /// configure 成功走通即清零，见 configure）。
@@ -6551,6 +6555,9 @@ final class WallPosterCell: UICollectionViewCell {
             imageView.transform = zoom
         }
         lightDimView82.frame = shadowView.bounds
+#if STORE_EDITION
+        storeFunctionView?.frame = shadowView.bounds
+#endif
         // port90（任务 23）：➕ 钮恒贴封面右上（距右/上 6）。
         diaryButton90.frame = CGRect(x: contentView.bounds.width - 30, y: 6,
                                      width: 24, height: 24)
@@ -6700,6 +6707,33 @@ final class WallPosterCell: UICollectionViewCell {
         subtitleLabel.text = entry.subtitle
         setNeedsLayout()
         loadTask?.cancel()
+#if STORE_EDITION
+        // v1.6 功能海报卡：合成条目整卡换功能面板，标题/爱心/
+        // 日记钮全隐，按钮真功能经 StoreFunctionCard.handler。
+        if entry.id == StoreFunctionCard.entryId {
+            if storeFunctionView == nil {
+                let panel = StoreFunctionCardView()
+                contentView.addSubview(panel)
+                storeFunctionView = panel
+            }
+            storeFunctionView?.isHidden = false
+            storeFunctionView?.refreshLayoutSelection()
+            titleLabel.isHidden = true
+            subtitleLabel.isHidden = true
+            diaryButton90.isHidden = true
+            heartButton91.isHidden = true
+            heartDisc91.isHidden = true
+            currentUrl = nil
+            coverPlaceholder = false
+            setNeedsLayout()
+            return
+        }
+        storeFunctionView?.isHidden = true
+        titleLabel.isHidden = false
+        subtitleLabel.isHidden = false
+        heartButton91.isHidden = false
+        heartDisc91.isHidden = false
+#endif
         guard let pic = entry.picUrl,
               let urlString = NativeCoverLoader.shared.proxiedURLString(pic, tier: tier) else {
             // (79) 第 3 条：早退分支原渲染纯黑（image=nil
@@ -6788,6 +6822,24 @@ final class WallPosterCell: UICollectionViewCell {
                     self.imageView.backgroundColor = .clear
                     self.imageView.image = image
                 }
+#if STORE_EDITION
+                else {
+                    // v1.6 下载失败二次兜底：MediaPlayer 本地封面
+                    // 按专辑/歌名＋艺人直取上图（副行「专辑 ·
+                    // 艺人」解析艺人），不再留占位等下轮。
+                    let artist = entry.subtitle?
+                        .components(separatedBy: " · ").last ?? ""
+                    if let mp = StoreMediaCover.image(
+                            albumTitle: entry.title, artist: artist)
+                        ?? StoreMediaCover.image(
+                            songTitle: entry.title, artist: artist) {
+                        self.coverPlaceholder = false
+                        self.imageView.backgroundColor = .clear
+                        self.imageView.image = mp
+                        Breadcrumbs.log("store.cover mp-cell-fallback ok")
+                    }
+                }
+#endif
             }
         }
     }

@@ -705,7 +705,11 @@ final class NativeCoverLoader {
                                        expectedContentLength: data.count,
                                        textEncodingName: nil)
             } else {
+#if STORE_EDITION
+                (data, response) = try await fetchStoreCover(url)
+#else
                 (data, response) = try await fetchDataWithConnectRetry(url)
+#endif
             }
         } catch {
             await scheduler.release()
@@ -714,6 +718,8 @@ final class NativeCoverLoader {
 #if STORE_EDITION
             Breadcrumbs.log("store.cover fail host=\(url.host ?? "?")"
                 + " code=\((error as NSError).code)")
+            StoreCoverDiag.noteLoad(ok: false,
+                fail: "网络 \((error as NSError).code) @\(url.host ?? "?")")
 #endif
             return nil
         }
@@ -728,6 +734,8 @@ final class NativeCoverLoader {
             Breadcrumbs.log("store.cover bad-status host=\(url.host ?? "?")"
                 + " status=\((response as? HTTPURLResponse)?.statusCode ?? -1)"
                 + " bytes=\(data.count)")
+            StoreCoverDiag.noteLoad(ok: false,
+                fail: "HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1) @\(url.host ?? "?")")
 #endif
             return nil
         }
@@ -758,6 +766,7 @@ final class NativeCoverLoader {
             cache.setObject(image, forKey: key, cost: max(data.count, pixelBytes))
 #if STORE_EDITION
             Breadcrumbs.log("store.cover ok host=\(url.host ?? "?") bytes=\(data.count)")
+            StoreCoverDiag.noteLoad(ok: true)
 #endif
             if let color = decoded.color {
                 colorCache.setObject(color, forKey: key)
@@ -767,6 +776,8 @@ final class NativeCoverLoader {
 #if STORE_EDITION
             Breadcrumbs.log("store.cover decode-fail host=\(url.host ?? "?")"
                 + " bytes=\(data.count)")
+            StoreCoverDiag.noteLoad(ok: false,
+                fail: "解码失败 \(data.count)B @\(url.host ?? "?")")
 #endif
         }
         return decoded.image
@@ -777,6 +788,49 @@ final class NativeCoverLoader {
     /// 等新监听真 ready 再重发一次（(72) 的 start()+
     /// waitUntilAlive 在挂起静默死亡时整体失效，见
     /// NativeDataClient 同名注释）。
+
+#if STORE_EDITION
+    /// v1.6 商店版封面下载：mzstatic 地址带尺寸段（1024x1024bb
+    /// 等），原尺寸被拒（HTTP 非 2xx 或网络错）时逐档降尺寸
+    /// 重试 600/300/200——maximumWidth=0 时回退 1024 可能超
+    /// 原图上限被服务端拒，这是 v1.5 全墙占位的头号嫌疑；
+    /// 降档成功即上图，诊断行记最终失败原因。
+    private func fetchStoreCover(_ url: URL) async throws -> (Data, URLResponse) {
+        var candidates = [url]
+        let str = url.absoluteString
+        if let range = str.range(of: #"[0-9]+x[0-9]+bb"#, options: .regularExpression) {
+            for side in [600, 300, 200] {
+                let rewritten = str.replacingCharacters(
+                    in: range, with: "\(side)x\(side)bb")
+                if rewritten != str, let u = URL(string: rewritten) {
+                    candidates.append(u)
+                }
+            }
+        }
+        var lastError: Error?
+        var lastResponse: (Data, URLResponse)?
+        for candidate in candidates {
+            do {
+                let result = try await session.data(from: candidate)
+                if let http = result.1 as? HTTPURLResponse,
+                   !(200...299).contains(http.statusCode) {
+                    lastResponse = result
+                    Breadcrumbs.log("store.cover retry status=\(http.statusCode)"
+                        + " url=\(candidate.lastPathComponent)")
+                    continue
+                }
+                return result
+            } catch {
+                lastError = error
+                Breadcrumbs.log("store.cover retry err=\((error as NSError).code)"
+                    + " url=\(candidate.lastPathComponent)")
+            }
+        }
+        if let lastResponse { return lastResponse }
+        throw lastError ?? URLError(.unknown)
+    }
+#endif
+
     private func fetchDataWithConnectRetry(_ url: URL) async throws -> (Data, URLResponse) {
         do {
             return try await session.data(from: url)

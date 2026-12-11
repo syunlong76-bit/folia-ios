@@ -35,6 +35,26 @@ enum StorePrefs {
     static func setInt(_ key: String, _ v: Int) {
         UserDefaults.standard.set(v, forKey: "store." + key); post()
     }
+    /// v1.6 进度把手形态：0 自动（随播放台）/1 花朵/2 星光/
+    /// 3 雪/4 圆点。自动对应：01 黑胶玻璃→花朵、02 深色
+    /// 频谱→星光、03 流体蓝玻璃→雪、04 轨道圆封面→星光。
+    /// 皮肤复用 Virelai 原有 MiniPlayerThemeLayer.knobSkinView
+    /// （花海雏菊/星空金星点/雪景雪花，程序绘制同源）。
+    static var knobStyle: Int {
+        get { min(max(int("knobStyle", 0), 0), 4) }
+        set { setInt("knobStyle", min(max(newValue, 0), 4)) }
+    }
+    static func knobTheme(deckStyle: Int) -> MiniPlayerTheme? {
+        switch knobStyle {
+        case 1: return .meadow
+        case 2: return .star
+        case 3: return .snow
+        case 4: return nil
+        default:
+            return [.meadow, .star, .snow, .star][min(max(deckStyle, 0), 3)]
+        }
+    }
+    static let knobNames = ["自动（随播放台）", "花朵", "星光", "雪", "圆点"]
     static let styleNames = ["黑胶玻璃", "深色频谱", "流体蓝玻璃", "轨道圆封面"]
     static let styleDescs = ["黑胶盘面旋转，唱臂落针",
                              "层叠封面，细柱频谱律动",
@@ -96,6 +116,8 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     private var spheres: [UIView] = []
     private var orbitZone: UIView?
     private var thinFillWidth: NSLayoutConstraint?
+    private var thinKnob: UIView?
+    private var thinKnobCenterX: NSLayoutConstraint?
     private var lastTrackId: String?
     private var coverFlipped = false
 
@@ -356,6 +378,7 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         repeatButton = nil; progress = nil; spectrum = nil
         discGrooves = nil; tonearm = nil; ribbonLayers = []
         spheres = []; orbitZone = nil; thinFillWidth = nil
+        thinKnob = nil; thinKnobCenterX = nil
         coverFlipped = false
         blur.isHidden = form == .thin
         layer.shadowOpacity = form == .thin ? 0 : 0.45
@@ -377,10 +400,14 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    /// v1.6 收起态改 Virelai 海报页式底部细进度条（Miller
+    /// 图二）：细轨 134×3 灰底＋白色进度填充＋14pt 把手
+    /// （花朵/星光/雪皮肤复用 MiniPlayerThemeLayer 原有
+    /// knobSkinView，圆点为白圆发光），点按展开四款不变。
     private func buildThin() {
         let track = UIView()
-        track.backgroundColor = UIColor.white.withAlphaComponent(0.35)
-        track.layer.cornerRadius = 2.5
+        track.backgroundColor = UIColor.white.withAlphaComponent(0.32)
+        track.layer.cornerRadius = 1.5
         track.layer.shadowColor = UIColor.black.cgColor
         track.layer.shadowOpacity = 0.35
         track.layer.shadowRadius = 5
@@ -389,19 +416,51 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         content.addSubview(track)
         let fill = UIView()
         fill.backgroundColor = .white
-        fill.layer.cornerRadius = 2.5
+        fill.layer.cornerRadius = 1.5
         fill.translatesAutoresizingMaskIntoConstraints = false
         track.addSubview(fill)
         thinFillWidth = fill.widthAnchor.constraint(equalToConstant: 0)
+        // 把手：白圆底＋皮肤图居中（皮肤 16pt 微溢出，与
+        // Virelai 台面 knob 同口径）；圆点形态只有白圆发光。
+        let knob = UIView()
+        knob.backgroundColor = .white
+        knob.layer.cornerRadius = 7
+        knob.layer.shadowColor = UIColor.white.cgColor
+        knob.layer.shadowOpacity = 0.9
+        knob.layer.shadowRadius = 4
+        knob.layer.shadowOffset = .zero
+        knob.isUserInteractionEnabled = false
+        knob.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(knob)
+        if let theme = StorePrefs.knobTheme(deckStyle: style),
+           let skin = MiniPlayerThemeLayer.knobSkinView(for: theme) {
+            knob.backgroundColor = .clear
+            knob.layer.shadowOpacity = 0
+            skin.translatesAutoresizingMaskIntoConstraints = false
+            knob.addSubview(skin)
+            NSLayoutConstraint.activate([
+                skin.centerXAnchor.constraint(equalTo: knob.centerXAnchor),
+                skin.centerYAnchor.constraint(equalTo: knob.centerYAnchor),
+                skin.widthAnchor.constraint(equalToConstant: 18),
+                skin.heightAnchor.constraint(equalToConstant: 18),
+            ])
+        }
+        thinKnob = knob
+        thinKnobCenterX = knob.centerXAnchor.constraint(
+            equalTo: track.leadingAnchor, constant: 0)
         NSLayoutConstraint.activate([
             track.centerXAnchor.constraint(equalTo: content.centerXAnchor),
             track.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             track.widthAnchor.constraint(equalToConstant: 134),
-            track.heightAnchor.constraint(equalToConstant: 5),
+            track.heightAnchor.constraint(equalToConstant: 3),
             fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
             fill.topAnchor.constraint(equalTo: track.topAnchor),
             fill.bottomAnchor.constraint(equalTo: track.bottomAnchor),
             thinFillWidth!,
+            knob.widthAnchor.constraint(equalToConstant: 14),
+            knob.heightAnchor.constraint(equalToConstant: 14),
+            knob.centerYAnchor.constraint(equalTo: track.centerYAnchor),
+            thinKnobCenterX!,
         ])
     }
 
@@ -970,7 +1029,9 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         let fraction = e.duration > 0 ? e.currentTime / e.duration : 0
         progress?.setFraction(fraction, current: e.currentTime,
                               total: e.duration)
-        thinFillWidth?.constant = 134 * CGFloat(min(max(fraction, 0), 1))
+        let clamped = CGFloat(min(max(fraction, 0), 1))
+        thinFillWidth?.constant = 134 * clamped
+        thinKnobCenterX?.constant = 134 * clamped
     }
 
     // MARK: 动作（全真）
@@ -1301,6 +1362,14 @@ final class StoreProgressView: UIView {
         fillView.layer.shadowOffset = .zero
         knob.backgroundColor = .white
         knob.layer.cornerRadius = 5.5
+        // v1.6 展开态进度把手同皮肤（花朵/星光/雪）。
+        if let theme = StorePrefs.knobTheme(
+                deckStyle: StorePrefs.deckStyle),
+           let skin = MiniPlayerThemeLayer.knobSkinView(for: theme) {
+            knob.backgroundColor = .clear
+            skin.frame = CGRect(x: -3.5, y: -3.5, width: 18, height: 18)
+            knob.addSubview(skin)
+        }
         knob.layer.shadowColor = UIColor(red: 200 / 255, green: 210 / 255,
                                          blue: 1, alpha: 1).cgColor
         knob.layer.shadowOpacity = 0.9
