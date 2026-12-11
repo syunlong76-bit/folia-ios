@@ -39,6 +39,20 @@ enum StoreLog {
             Breadcrumbs.log("store.cover cache-hit n=\(n)")
         }
     }
+
+    // 下载请求真发出自证：前 5 次落 fetch-start，日志里有
+    // start 无 ok/fail＝请求发出后挂住；连 start 都没有＝
+    // 请求根本没发（查 cell 配置/调度）。
+    private static var coverFetchCount = 0
+    static func coverFetchStart(host: String) {
+        coverHitLock.lock()
+        coverFetchCount += 1
+        let n = coverFetchCount
+        coverHitLock.unlock()
+        if n <= 5 {
+            Breadcrumbs.log("store.cover fetch-start n=\(n) host=\(host)")
+        }
+    }
 }
 
 /// 桥日志查看器：尾巴＋最近 2000 行滚动查看，顶部分类

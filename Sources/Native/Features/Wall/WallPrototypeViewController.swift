@@ -6121,6 +6121,9 @@ final class WallPosterCell: UICollectionViewCell {
 #if STORE_EDITION
     /// v1.6 功能海报卡面板（合成条目特判，见 configure）。
     private var storeFunctionView: StoreFunctionCardView?
+    /// v1.7：本砖当前是否功能卡（layoutSubviews 据此持续隐藏
+    /// 标题/爱心/日记钮，不被通用布局复活盖住面板）。
+    private var isStoreFunctionCard = false
 #endif
     private var loadTask: Task<Void, Never>?
     /// (79) 第 3 条：URL 早退后的重配置重试计数（每次
@@ -6654,6 +6657,18 @@ final class WallPosterCell: UICollectionViewCell {
                 width: 64, height: 64)
         }
         playingBadge.frame = CGRect(x: bounds.width - 30, y: 4, width: 24, height: 24)
+#if STORE_EDITION
+        if isStoreFunctionCard {
+            // v1.7：功能卡砖标题/副行/爱心/日记钮持续隐藏，
+            // 末尾统一压住，不被上方通用布局赋值复活盖面板。
+            titleLabel.isHidden = true
+            subtitleLabel.isHidden = true
+            diaryButton90.isHidden = true
+            heartButton91.isHidden = true
+            heartDisc91.isHidden = true
+            playingBadge.isHidden = true
+        }
+#endif
     }
 
     /// 按压反馈（(60) 第 3 条①，两面墙共用本 cell）：touch-down
@@ -6711,13 +6726,23 @@ final class WallPosterCell: UICollectionViewCell {
         // v1.6 功能海报卡：合成条目整卡换功能面板，标题/爱心/
         // 日记钮全隐，按钮真功能经 StoreFunctionCard.handler。
         if entry.id == StoreFunctionCard.entryId {
+            isStoreFunctionCard = true
             if storeFunctionView == nil {
                 let panel = StoreFunctionCardView()
                 contentView.addSubview(panel)
                 storeFunctionView = panel
             }
             storeFunctionView?.isHidden = false
+            // v1.7 点按自证：面板恒置顶于 contentView，按钮
+            // 帧由面板手动布局给满（旧版 stack 压行致帧细条
+            // 化、点按落背景被墙吞）。handler 是否注入一并
+            // 落痕，日志可判接线。
+            if let panel = storeFunctionView {
+                contentView.bringSubviewToFront(panel)
+            }
             storeFunctionView?.refreshLayoutSelection()
+            Breadcrumbs.log("store.funccard configure handler="
+                + "\(StoreFunctionCard.handler != nil ? 1 : 0)")
             titleLabel.isHidden = true
             subtitleLabel.isHidden = true
             diaryButton90.isHidden = true
@@ -6728,6 +6753,7 @@ final class WallPosterCell: UICollectionViewCell {
             setNeedsLayout()
             return
         }
+        isStoreFunctionCard = false
         storeFunctionView?.isHidden = true
         titleLabel.isHidden = false
         subtitleLabel.isHidden = false

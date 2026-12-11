@@ -688,6 +688,9 @@ final class NativeCoverLoader {
             return nil
         }
         noteStat(hit: false)
+        #if STORE_EDITION
+        StoreLog.coverFetchStart(host: url.host ?? "?")
+        #endif
         let started = Date()
         // (78) 第 6 条：队列等待单独计时（acquire 前后）。
         let waitStart = Date()

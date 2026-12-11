@@ -392,6 +392,31 @@ final class AppleMusicService {
                 + "\(summaries.first?.coverUrl.flatMap { URL(string: $0)?.host } ?? "nil")")
             Breadcrumbs.log("am.cover2 wall mk=\(mkCover) mp=\(mpCover)"
                 + " cat=\(catCover) none=\(noCover)")
+            // v1.7 封面探针（第四轮定断点）：绕开墙面加载器，
+            // 裸 URLSession 直取第一张封面，状态/字节/类型落
+            // 日志。探针通而墙占位＝加载器/cell 段问题；探针
+            // 也不通＝URL/网络/服务端问题。一锤定音不靠猜。
+            if let probe = summaries.first(where: {
+                    $0.coverUrl?.hasPrefix("https://") == true })?.coverUrl,
+               let probeURL = URL(string: probe) {
+                Task.detached(priority: .utility) {
+                    do {
+                        let (data, resp) = try await URLSession.shared
+                            .data(from: probeURL)
+                        let http = resp as? HTTPURLResponse
+                        Breadcrumbs.log("store.cover probe status="
+                            + "\(http?.statusCode ?? -1) bytes=\(data.count)"
+                            + " type=\(http?.mimeType ?? "?")"
+                            + " host=\(probeURL.host ?? "?")")
+                    } catch {
+                        Breadcrumbs.log("store.cover probe error="
+                            + "\((error as NSError).code) "
+                            + "\(error.localizedDescription)")
+                    }
+                }
+            } else {
+                Breadcrumbs.log("store.cover probe skipped no-https-cover")
+            }
             cachedSummaries = summaries
             lastRefreshAt = Date()
 
