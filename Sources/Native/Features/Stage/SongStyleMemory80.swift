@@ -54,6 +54,15 @@ final class SongStyleMemory80 {
         if !manualIds.contains(trackId), !SettingsStore.directorEnabled81 {
             return nil
         }
+#if STORE_EDITION
+        // 商店版逐歌记忆里的非白名单网页样式不套用
+        // （拆分包不带，套了是空白面）；存量保留不清，
+        // 白名单扩容后自动恢复。全局已保存样式的回退
+        // still 在 StageStyleStore.currentStyleId。
+        if !LyricStageRegistry.isAvailableInCurrentEdition(styleId) {
+            return nil
+        }
+#endif
         return styleId
     }
 

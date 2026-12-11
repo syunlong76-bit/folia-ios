@@ -1578,11 +1578,11 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
     // MARK: - 加载
 
     private func loadLocalEffectBundle() {
-#if STORE_EDITION
-        // 商店版 WebEffect 资源包整包不进：直接走无特效兜底，
-        // 不定位资源、不起本地服务、不触发缺包断言。
-        return
-#endif
+        // 商店版 v1.3 起与内测版同一加载通路：拆分包由
+        // project.yml 以 Resources/Store/WebEffect folder
+        // reference 入包、包内目录名同为 WebEffect，下方
+        // Bundle 直查与 LocalServer 静态服务（/api、/img
+        // 代理段商店版已栅栏，静态段保留）原样适用。
         guard Bundle.main.url(
             forResource: "index", withExtension: "html", subdirectory: "WebEffect") != nil else {
             // 包缺失必须暴露，不许静默白屏。
@@ -1788,7 +1788,7 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
                     album: $0.album,
                     duration: $0.duration,
                     isLiked: isLikedProvider?($0.id) ?? false,
-                    artworkRef: $0.artworkURL?.absoluteString,
+                    artworkRef: self.artworkRef62(for: $0),
                     provider: $0.sourceType.rawValue)
             },
             lrc: track.flatMap { lyricsProvider?($0) ?? lyricsCache[$0.id] } ?? "",
@@ -1813,9 +1813,12 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
         dispatchToJS(.snapshot, payload: object)
     }
 
-    /// 歌词后到：切歌时若缓存无歌词，向网易云接口现取（仅 netease；
-    /// QQ/酷狗/本地暂无歌词源，记 "" 不再请求），到后经 pushLyricsEvent 补发。
-    /// 外部已注入 lyricsProvider 时不自己取。失败只打 warn，不阻断播放。
+    /// 歌词后到：切歌时若缓存无歌词现取（内测版仅 netease；
+    /// QQ/酷狗/本地记 "" 不再请求；商店版 .appleMusic/.local
+    /// 经 LyricRepository 商店分发走本地伴随词→LRCLIB），
+    /// 到后经 pushLyricsEvent 补发（wlines 无 words 字段走
+    /// 网页 buildTimedWords 合成）。外部已注入 lyricsProvider
+    /// 时不自己取。失败只打 warn，不阻断播放。
     private func fetchLyricsIfNeeded(for track: FoliaTrack) {
         if lyricsProvider != nil { return }
         if lyricsCache[track.id] != nil { return }
@@ -1832,7 +1835,16 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
             // lrcText 为空串，与旧失败口径一致落 ""。
             let entry = await LyricRepository.shared.entry(for: track.id)
             DispatchQueue.main.async {
+#if STORE_EDITION
+                // 商店版空结果不钉进桥缓存：LRCLIB 网络抖动
+                // 后重进本曲可再取（仓库负缓存 TTL 防反复
+                // 打接口）；有词才落缓存。
+                if !entry.lrcText.isEmpty {
+                    self.lyricsCache[track.id] = entry.lrcText
+                }
+#else
                 self.lyricsCache[track.id] = entry.lrcText
+#endif
                 // 逐字载荷（3.7 (67) A5）：同一 Entry 的合并行表
                 // 转桥 DTO；wordSrc 口径与仓库判读一致（全行有
                 // 戳=yrc、无戳=uniform、混合=mixed）。
@@ -1869,8 +1881,29 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
         guard let track = PlaybackEngine.shared.currentTrack else { return}
         dispatchToJS(.artwork, payload: [
                 "trackId": track.id,
-                "ref": track.artworkURL?.absoluteString ?? "",
+                "ref": artworkRef62(for: track) ?? "",
         ])
+    }
+
+    /// artworkRef 口径：内测版给封面 URL 原样（网页经
+    /// /img 代理取图）；商店版无代理，封面先落盘为本地
+    /// 文件再给同源引用 /store-artwork/<hash>.jpg
+    /// （StoreWebArtwork62＋LocalServer 商店段），未落盘
+    /// 时先给 nil、备好后补发 artwork 事件。Apple Music
+    /// 远程封面与本地曲目库内封面同走此路。
+    private func artworkRef62(for track: FoliaTrack) -> String? {
+#if STORE_EDITION
+        if let ref = StoreWebArtwork62.ref(for: track, onReady: { [weak self] in
+            guard PlaybackEngine.shared.currentTrack?.id == track.id
+            else { return }
+            self?.pushArtworkEvent()
+        }) {
+            return ref
+        }
+        return nil
+#else
+        return track.artworkURL?.absoluteString
+#endif
     }
 
     /// Entry 合并行表 → 桥逐字载荷：行尾取下一行行首；末行取
@@ -2246,6 +2279,17 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
             // 外观状态以特效面 store 为唯一真源（它自带持久化），原生仅记录、
             // 不回改、不回推 visual 事件，防两边互相覆盖。
             logStore.write(level: "info", module: "bridge", message: "visualChanged (record only)")
+        case "perfDegraded":
+            // 网页帧率降级上报（v1.3 新增，只增不改）：
+            // {fps, avgFrameMs}。原生侧无 DPR/渲染质量
+            // 降级机制可接——contentsScale 纪律明令不许
+            // 降分辨率（p94Web 段），故只落面包屑供逐条
+            // 真机验收判读，不自动改任何渲染参数。
+            let fps = (body["fps"] as? NSNumber)?.doubleValue ?? -1
+            let avgMs = (body["avgFrameMs"] as? NSNumber)?.doubleValue ?? -1
+            Breadcrumbs.log("webfx.perfDegraded fps=\(String(format: "%.1f", fps))"
+                + " avgFrameMs=\(String(format: "%.1f", avgMs))"
+                + " style=\(lastDesignatedWebStyle ?? "-")")
         case "styleFrame":
             // 样式首帧回执（3.7 (67) A4）：指定样式已画出第一帧，
             // 原生据此放行台面淡换；dt 为 visual 下发→回执端到端。

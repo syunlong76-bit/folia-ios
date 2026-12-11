@@ -248,6 +248,12 @@ targets:
         type: folder
       - path: Resources/ChristmasWeb
         type: folder
+      # 商店版网页特效包（v1.3 拆分包，由网页线组装到
+      # Resources/Store/WebEffect；folder reference 入包后
+      # 目录名为 WebEffect，与 WebEffectBridge / LocalServer
+      # 既有 Bundle.main "WebEffect" 查找一致）
+      - path: Resources/Store/WebEffect
+        type: folder
       - path: Resources/DiaryFonts/MaShanZheng-Regular.ttf
       - path: Resources/DiaryFonts/ZhiMangXing-Regular.ttf
       - path: Resources/DiaryFonts/LongCang-Regular.ttf

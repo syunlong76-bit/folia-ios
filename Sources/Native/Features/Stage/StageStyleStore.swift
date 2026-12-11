@@ -16,7 +16,17 @@ enum StageStyleStore {
     static var currentStyleId: String {
         get {
             let stored = UserDefaults.standard.string(forKey: currentKey)
-            if let stored, LyricStageRegistry.info(for: stored) != nil { return stored }
+            if let stored, LyricStageRegistry.info(for: stored) != nil {
+#if STORE_EDITION
+                // 商店版已保存的非白名单网页样式（拆分包
+                // 不带）回退 still 保底样式；不改写持久
+                // 值，白名单日后扩容时原选择自动恢复。
+                if !LyricStageRegistry.isAvailableInCurrentEdition(stored) {
+                    return "still"
+                }
+#endif
+                return stored
+            }
             return LyricStageRegistry.defaultStyleId
         }
         set { UserDefaults.standard.set(newValue, forKey: currentKey) }

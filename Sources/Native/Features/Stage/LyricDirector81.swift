@@ -37,7 +37,7 @@ final class LyricDirector81 {
 
     /// 候选样式（id＋中文名），导演两模式共用同一池。
     static var candidates: [(id: String, name: String)] {
-        LyricStageRegistry.allStyles
+        LyricStageRegistry.visibleStyles
             .filter { $0.id != "petconcert" && !LyricStageRegistry.isLocked($0.id) }
             .map { ($0.id, $0.displayName) }
     }

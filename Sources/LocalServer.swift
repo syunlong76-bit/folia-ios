@@ -356,6 +356,32 @@ final class LocalServer {
         }
         #endif
 
+        #if STORE_EDITION
+        // 商店版网页特效封面（v1.3）：artworkRef 落盘文件
+        // 的同源静态服务。文件名恒为 StoreWebArtwork62
+        // 写的 <sha256>.jpg，形状校验即防目录穿越；其余
+        // 静态段（WebEffect 包）走下方 serveStatic 原路。
+        if rawPath.hasPrefix("/store-artwork/") {
+            let name = String(rawPath.dropFirst("/store-artwork/".count))
+            let isArtworkName = name.count == 68
+                && name.hasSuffix(".jpg")
+                && name.dropLast(4).allSatisfy {
+                    $0.isHexDigit && !$0.isUppercase
+                }
+            let url = StoreWebArtwork62.directory
+                .appendingPathComponent(name)
+            if isArtworkName,
+               FileManager.default.fileExists(atPath: url.path) {
+                sendFile(url: url, request: request, handler: handler)
+            } else {
+                handler.respond(status: 404, reason: "Not Found",
+                                headers: [("Content-Type", "text/plain; charset=utf-8")],
+                                body: Data("Not Found".utf8))
+            }
+            return
+        }
+        #endif
+
         // OBS 浏览器源（3.7 (62) WC 簇 §4.9/§8）：正在播放的纯
         // HTML 海报＋歌词页，OBS 浏览器源直读，5 秒自动刷新。
         if rawPath == "/obs" {

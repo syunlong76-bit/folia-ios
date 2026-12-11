@@ -73,7 +73,10 @@ final class StageStyleCycleBag {
     /// machi 解除锁定后注册表已无锁定样式，全集 = 21 只，
     /// 町景与三击/长按轮换同源入袋。
     static var selectableStyleIds: [String] {
-        LyricStageRegistry.allStyles
+        // 商店版经 visibleStyles 收口到白名单网页样式＋
+        // 原生样式（随机池 universe 同源随之收口）；
+        // 内测版 visibleStyles == allStyles，行为不变。
+        LyricStageRegistry.visibleStyles
             .filter { !$0.isLocked }
             .sorted { $0.order < $1.order }.map { $0.id }
     }

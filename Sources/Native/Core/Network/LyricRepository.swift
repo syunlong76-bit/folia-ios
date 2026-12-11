@@ -147,6 +147,13 @@ final class LyricRepository {
     /// （QQ/酷狗来源 100% 无歌词）、local_ 先白发两轮远端请
     /// 求才轮到本地兜底。ncm_ 与裸 id 走网易云链。
     private func fetch(songId: String) async -> Entry {
+#if STORE_EDITION
+        // 商店版取词（v1.3）：本地伴随/内嵌歌词优先 →
+        // LRCLIB → 无词降级（fetchStoreEntry）。三平台
+        // 远端链在商店版不存在（EdgeOne 客户端为桩），
+        // 不许 am_/navi_ 曲目落进 fetchRemoteEntry 白跑。
+        return await fetchStoreEntry(songId: songId)
+#endif
         // (110) F：kg_/qq_ 前缀在分发层就短路——这两家没有
         // /lyric/new 逐字通路（客户端只接了行级腿），「逐字
         // 没走」对它们是结构事实而非故障，落痕明示防误判。
@@ -688,6 +695,76 @@ final class LyricRepository {
                      fetchedAt: Date(),
                      estimatedBytes: Self.estimateBytes(lines: parsed, lrcText: lrcText))
     }
+
+#if STORE_EDITION
+    /// 商店版取词（v1.3）：local_ 先走既有本地通路
+    /// （伴随 .lrc/.txt/.yrc＋内嵌歌词回填，fetchLocal-
+    /// Entry 原样复用）；本地无词或 Apple Music / Navidrome
+    /// 曲目走 LRCLIB（LRCLIB62，逐行 LRC、words 恒 nil，
+    /// 网页侧 buildTimedWords 合成、原生舞台行级均分）。
+    /// 元数据按 songId 从引擎当前曲/队列/本地库解析——
+    /// 本仓库入口只有 id，解析不到即负结果不猜。
+    private func fetchStoreEntry(songId: String) async -> Entry {
+        if songId.hasPrefix("local_") {
+            let local = fetchLocalEntry(songId: songId)
+            if !local.isNegative { return local }
+        }
+        guard let track = await Self.storeTrack(songId: songId) else {
+            Breadcrumbs.log("lrclib.skip track=\(songId) reason=no-metadata")
+            return Self.storeNegativeEntry(transient: false)
+        }
+        switch await LRCLIB62.syncedLyrics(track: track) {
+        case .hit(let text):
+            var parsed = LyricParsing.parseLRC(text)
+            parsed = LyricFilter62.apply66(to: parsed)
+            parsed = Self.applyGarbageFilter110(parsed, songId: songId)
+            let ratio = SingingRatioPool.median() ?? 0.8
+            Breadcrumbs.log("lrc source track=\(songId)"
+                + " lines=\(parsed.count) src=lrclib flip=lrc")
+            return Entry(lines: parsed, lrcText: text, source: "lrclib",
+                         flip: "lrc", singingRatio: ratio,
+                         isNegative: parsed.isEmpty,
+                         isInstrumental: false,
+                         platformPending: false,
+                         transientFailure: false,
+                         fetchedAt: Date(),
+                         estimatedBytes: Self.estimateBytes(
+                            lines: parsed, lrcText: text))
+        case .miss:
+            return Self.storeNegativeEntry(transient: false)
+        case .error:
+            // 网络失败型负结果：仓库短 TTL（30 秒）后可
+            // 重试，不把一次抖动钉成长期无词。
+            return Self.storeNegativeEntry(transient: true)
+        }
+    }
+
+    private static func storeNegativeEntry(transient: Bool) -> Entry {
+        Entry(lines: [], lrcText: "", source: "none",
+              flip: "lrc", singingRatio: 0.8, isNegative: true,
+              isInstrumental: false, platformPending: false,
+              transientFailure: transient,
+              fetchedAt: Date(), estimatedBytes: 0)
+    }
+
+    /// songId → 曲目元数据（LRCLIB 查询键来源）：当前曲
+    /// → 队列（下一首预拉/预备管线在此）→ 本地库。
+    /// 三处均为 @Published 面，统一回主线程读。
+    private static func storeTrack(songId: String) async -> FoliaTrack? {
+        await MainActor.run {
+            if let current = PlaybackEngine.shared.currentTrack,
+               current.id == songId {
+                return current
+            }
+            if let queued = QueueManager.shared.queue
+                .first(where: { $0.id == songId }) {
+                return queued
+            }
+            return LocalLibrary62.shared.tracks
+                .first(where: { $0.id == songId })
+        }
+    }
+#endif
 
     // MARK: - (62) WB 取词链扩展
 

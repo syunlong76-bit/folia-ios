@@ -22,7 +22,9 @@ final class StageStylePickerViewController: UIViewController, UITableViewDataSou
 
     private let activeStyleId: String
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
-    private let styles = LyricStageRegistry.allStyles.sorted { $0.order < $1.order }
+    // 商店版只列白名单网页样式＋原生样式（visibleStyles
+    // 一处收口）；内测版 visibleStyles == allStyles。
+    private let styles = LyricStageRegistry.visibleStyles.sorted { $0.order < $1.order }
 
     init(activeStyleId: String) {
         self.activeStyleId = activeStyleId
@@ -40,7 +42,11 @@ final class StageStylePickerViewController: UIViewController, UITableViewDataSou
         header.font = .systemFont(ofSize: 17, weight: .semibold)
         header.textColor = .white
         let note = UILabel()
+#if STORE_EDITION
+        note.text = "网页样式在原生台面内嵌网页特效运行（标「网页运行」），自有样式为原生渲染（标「原生」）；点样式名即打开。"
+#else
         note.text = "网页 17 式在原生台面内嵌网页原版特效运行（标「网页运行」），自有样式为原生渲染（标「原生」）；点样式名即打开。"
+#endif
         note.font = .systemFont(ofSize: 12)
         note.textColor = UIColor.white.withAlphaComponent(0.55)
         note.numberOfLines = 0

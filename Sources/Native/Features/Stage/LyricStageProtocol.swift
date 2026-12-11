@@ -439,6 +439,38 @@ enum LyricStageRegistry {
         allStyles.first { $0.id == styleId }
     }
 
+    /// 商店版网页样式白名单（v1.3 第一批 6 款，审计
+    /// webeffect-split-audit §7 最小可行子集）：商店包的
+    /// WebEffect 拆分包只带这 6 款，其余 11 款网页样式
+    /// 在商店版不出现、不入洗牌袋、已保存值回退 still
+    /// （StageStyleStore）。原生原创样式（调频/深廊/残光/
+    /// 汪汪队/圣诞树，hasWebRuntime=false）不受此限。
+    /// 内测版不读本表（isAvailableInCurrentEdition 内测
+    /// 恒真），行为零变化。
+    static let storeWebStyleWhitelist: Set<String> = [
+        "still", "classic", "hanabi", "lumiere", "monet", "pendolo",
+    ]
+
+    /// 本版（内测/商店）该样式是否可用：内测版注册表内
+    /// 恒可用；商店版网页样式只认白名单，原生样式全开。
+    /// 未登记 id 两版都不可用。
+    static func isAvailableInCurrentEdition(_ styleId: String) -> Bool {
+        guard let info = info(for: styleId) else { return false }
+#if STORE_EDITION
+        return !info.hasWebRuntime
+            || storeWebStyleWhitelist.contains(styleId)
+#else
+        _ = info
+        return true
+#endif
+    }
+
+    /// 本版可见样式全集（选择器/洗牌袋/导演候选/主题
+    /// 公园列表共用此一处收口，顺序与 allStyles 一致）。
+    static var visibleStyles: [LyricStageStyleInfo] {
+        allStyles.filter { isAvailableInCurrentEdition($0.id) }
+    }
+
     static var nativeStyleIds: [String] {
         allStyles.filter { $0.isNativeAvailable }.map { $0.id }
     }

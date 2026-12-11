@@ -288,7 +288,7 @@ final class VisPlaygroundViewController: UIViewController {
             listStack.removeArrangedSubview(v)
             v.removeFromSuperview()
         }
-        for info in LyricStageRegistry.allStyles {
+        for info in LyricStageRegistry.visibleStyles {
             let row = UIStackView()
             row.axis = .horizontal
             row.spacing = 10
