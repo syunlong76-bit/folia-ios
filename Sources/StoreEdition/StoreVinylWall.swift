@@ -2,7 +2,7 @@
 import UIKit
 import Combine
 
-/// 黑胶墙主题（v1.11，蓝本 virelai-shelf-v15 验收版）：
+/// 黑胶墙主题（v1.11，蓝本 virelai-shelf-v16 验收版）：
 /// 上半播放台（封套＋真黑胶盘面＋唱臂，歌名艺人保留），
 /// 下半实体店唱片箱横滑翻盒、吸附选中、上下同步；点选
 /// 或上滑飞台起播（宿主 seamOpenEntry 同通路）。喜欢/加号
@@ -234,7 +234,6 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
         } else {
             selected = i
             scrollToSelected(animated: true)
-            syncStage()
         }
     }
 
@@ -270,8 +269,8 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
         targetContentOffset.pointee.x =
             cards[best].frame.midX - scrollView.bounds.width / 2
         if best != selected {
+            // v16：横滑上面永不变，舞台只在起播时同步。
             selected = best
-            syncStage()
             Breadcrumbs.log("store.vinylwall select=\(best)")
         }
     }
