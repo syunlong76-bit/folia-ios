@@ -30,6 +30,10 @@ final class PolaroidZone90View: UIView {
     private var printBatch93 = 0
     private var printGen93 = 0
     private var printStart93: CFTimeInterval = 0
+#if STORE_EDITION
+    private var storeOffset12: CGFloat = 0
+    private var storePanStart12: CGFloat = 0
+#endif
 
     /// 舞台区高度（头部行之外）：竖屏 232/横屏 150 由宿主约束
     /// 给定总高，本视图内部按 head 40 + 其余为舞台排布。
@@ -84,6 +88,13 @@ final class PolaroidZone90View: UIView {
         // 打印机帧由本视图 layoutSubviews 直接管理（打印动画需
         // 逐帧控制），不挂 Auto Layout 约束。
         stageView.addSubview(printer)
+#if STORE_EDITION
+        // v1.12：整张斜叠滑动——打印机退场，横拖整叠。
+        printer.isHidden = true
+        let pan = UIPanGestureRecognizer(
+            target: self, action: #selector(storePanned12(_:)))
+        stageView.addGestureRecognizer(pan)
+#endif
 
         NSLayoutConstraint.activate([
             headView.topAnchor.constraint(equalTo: topAnchor),
@@ -109,8 +120,31 @@ final class PolaroidZone90View: UIView {
     /// 控制台呈现后调用：备池并（首次）打印。
     func beginIfNeeded() {
         if pool.isEmpty { reloadPool() }
+#if STORE_EDITION
+        printed = true
+        setNeedsLayout()
+#else
         if !printed { startPrinting() }
+#endif
     }
+#if STORE_EDITION
+    @objc private func storePanned12(_ g: UIPanGestureRecognizer) {
+        switch g.state {
+        case .began: storePanStart12 = storeOffset12
+        case .changed, .ended, .cancelled:
+            let stage = stageView.bounds
+            let cardW = stage.height * 0.72
+            let step = cardW * 0.58
+            let maxOff = max(CGFloat(max(cards.count - 1, 0)) * step
+                             - stage.width + cardW + 24, 0)
+            storeOffset12 = min(max(
+                storePanStart12 - g.translation(in: stageView).x, 0), maxOff)
+            setNeedsLayout()
+            layoutIfNeeded()
+        default: break
+        }
+    }
+#endif
 
     private func reloadPool() {
         var seen = Set<String>()
@@ -179,6 +213,22 @@ final class PolaroidZone90View: UIView {
                                height: min(224, stage.width * 0.58) * 0.55)
         // 打印动画进行中不碰卡帧（动画自有帧序列，布局回写会打断）。
         guard !printing else { return }
+#if STORE_EDITION
+        // 整张斜叠：大卡整张照片、交叠倾斜、横滑整叠。
+        let cardH = stage.height - 8
+        let cardW = cardH * 0.72
+        let step = cardW * 0.58
+        for (index, card) in cards.enumerated() {
+            card.frame = CGRect(
+                x: 14 + CGFloat(index) * step - storeOffset12,
+                y: 4, width: cardW, height: cardH)
+            let rot: CGFloat = index % 2 == 0 ? -3.5 : 3
+            card.transform = CGAffineTransform(
+                rotationAngle: rot * .pi / 180)
+            card.layer.zPosition = CGFloat(index)
+        }
+        return
+#endif
         for (index, card) in cards.enumerated() {
             card.frame = frameForSlot(index, stage: stage)
             if printed {
@@ -417,6 +467,27 @@ final class PolaroidCard90: UIControl {
         // 卡外与邻卡叠字；照片区让出题注固定带与顶部钉带：
         // 照片顶边下移 12 给 ➕ 留卡纸边缘位，➕ 钉卡纸右上
         // 角（2,2），只压卡纸不压照片主体。
+#if STORE_EDITION
+        // v1.12 整张铺满：照片满卡，题注压照片底部。
+        imageView.frame = bounds.insetBy(dx: 3, dy: 3)
+        imageView.layer.cornerRadius = 6
+        addButton.frame = CGRect(x: bounds.width - 28, y: 6,
+                                 width: 24, height: 24)
+        bookButton.frame = CGRect(x: bounds.width - 30,
+                                  y: bounds.height - 30,
+                                  width: 22, height: 22)
+        titleLabel.textColor = .white
+        artistLabel.textColor = UIColor.white.withAlphaComponent(0.85)
+        titleLabel.shadowColor = UIColor.black.withAlphaComponent(0.6)
+        titleLabel.shadowOffset = CGSize(width: 0, height: 1)
+        artistLabel.shadowColor = UIColor.black.withAlphaComponent(0.6)
+        artistLabel.shadowOffset = CGSize(width: 0, height: 1)
+        titleLabel.frame = CGRect(x: 10, y: bounds.height - 44,
+                                  width: bounds.width - 48, height: 15)
+        artistLabel.frame = CGRect(x: 10, y: bounds.height - 28,
+                                   width: bounds.width - 48, height: 13)
+        return
+#endif
         let pad = bounds.width * 0.075
         let captionH: CGFloat = 30
         let imgTop = pad + 12
@@ -441,7 +512,23 @@ final class PolaroidCard90: UIControl {
         refreshAddState()
         coverTask?.cancel()
         imageView.image = nil
+#if STORE_EDITION
+        // v1.12 拍立得黑图根因：AM 曲 artwork scheme 地址
+        // 加载器取不到；先 MediaPlayer 本地图，再 https/file。
+        if let img = StoreMediaCover.image(
+            songTitle: track.title, artist: track.artist)
+            ?? StoreMediaCover.image(
+                albumTitle: track.album, artist: track.artist) {
+            imageView.image = img
+            return
+        }
+#endif
         guard let raw = track.artworkURL?.absoluteString else { return }
+#if STORE_EDITION
+        if !(raw.hasPrefix("https://") || raw.hasPrefix("file://")) {
+            return
+        }
+#endif
         let loader = NativeCoverLoader.shared
         let proxy = loader.proxiedURLString(raw, tier: 256)
         if let key = proxy, let cached = loader.cachedImage(for: key) {

@@ -216,7 +216,9 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
             ? CGFloat(min(max(e.currentTime / e.duration, 0), 1)) : 0
         let barY = bounds.height - 5
         thinFill.frame = CGRect(x: 0, y: barY, width: 134 * f, height: 5)
-        thinKnob.frame = CGRect(x: 134 * f - 10, y: barY + 2.5 - 10,
+        // v1.12：把手钳在细条内整只展示，不被两端裁掉。
+        thinKnob.frame = CGRect(x: min(max(134 * f - 10, 0), 114),
+                                 y: barY + 2.5 - 10,
                                  width: 20, height: 20)
     }
 
@@ -225,7 +227,7 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     private func targetSize() -> (CGFloat, CGFloat) {
         let hostW = superview?.bounds.width ?? 390
         if form == .thin { return (134, 24) }
-        let wide = landscape ? min(max(hostW - 32, 280), 560)
+        let wide = landscape ? min(max(hostW - 48, 280), 520)
                              : min(max(hostW - 32, 280), 366)
         return (wide, 68)
     }
@@ -253,6 +255,9 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         let thin = form == .thin
         blur.effect = thin ? nil
             : UIBlurEffect(style: .systemThinMaterial)
+        blur.clipsToBounds = !thin
+        content.clipsToBounds = false
+        if !thin { content.bringSubviewToFront(nextButton) }
         tint.isHidden = thin
         rim.isHidden = thin
         layer.shadowOpacity = thin ? 0 : 0.18
@@ -441,6 +446,7 @@ final class StoreDeckIconButton: UIControl {
             tri.close()
             tri.lineWidth = 2.2
             tri.lineJoinStyle = .round
+            if kind == .next { ink.setFill(); tri.fill() }
             tri.stroke()
             if kind == .next {
                 let p = UIBezierPath()

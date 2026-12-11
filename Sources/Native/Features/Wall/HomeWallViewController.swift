@@ -234,7 +234,8 @@ final class HomeWallViewController: UIViewController,
     private var storeDeck: StorePlayerDeckView?
     private var storeWheel: StoreSoftWheelView?
     private var storeVinylWall: StoreVinylWallView?
-    private var storeThemeSeg: UISegmentedControl?
+    private var storeThemeButton: UIButton?
+    private var storeVinylOn = false
 #endif
     /// (85) 第 1 条：主页世界缝（HomeSeam85View）＋侧边竖
     /// 标签＋开合补间。（84）左缘固定条 HomeSidebar84View
@@ -4561,7 +4562,7 @@ extension HomeWallViewController {
         vinyl.translatesAutoresizingMaskIntoConstraints = false
         vinyl.isHidden = true
         vinyl.onPlay = { [weak self] index in
-            self?.seamOpenEntry(at: index)
+            self?.storeVinylPlay12(at: index)
         }
         view.addSubview(vinyl)
         NSLayoutConstraint.activate([
@@ -4584,39 +4585,114 @@ extension HomeWallViewController {
         wheel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(wheel)
         NSLayoutConstraint.activate([
-            wheel.widthAnchor.constraint(equalToConstant: 44),
-            wheel.heightAnchor.constraint(equalToConstant: 44),
+            wheel.widthAnchor.constraint(equalToConstant: 36),
+            wheel.heightAnchor.constraint(equalToConstant: 36),
             wheel.trailingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10),
             wheel.topAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 14),
+                equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
         ])
         storeWheel = wheel
-        let seg = UISegmentedControl(items: ["照片墙", "黑胶墙"])
-        seg.selectedSegmentIndex = 0
-        seg.translatesAutoresizingMaskIntoConstraints = false
-        seg.addTarget(self, action: #selector(storeThemeChanged11),
-                      for: .valueChanged)
-        view.addSubview(seg)
+        // v1.12：照片墙/黑胶墙统一极简图标钮（与轮盘主钮
+        // 同尺寸同玻璃面），按一下切换，旧文字段控删除。
+        let theme = UIButton(type: .system)
+        theme.backgroundColor = UIColor.white.withAlphaComponent(0.55)
+        theme.layer.cornerRadius = 18
+        theme.layer.borderWidth = 1
+        theme.layer.borderColor = UIColor.white.withAlphaComponent(0.8).cgColor
+        theme.layer.shadowColor = UIColor.black.cgColor
+        theme.layer.shadowOpacity = 0.14
+        theme.layer.shadowRadius = 10
+        theme.layer.shadowOffset = CGSize(width: 0, height: 4)
+        theme.tintColor = UIColor(red: 0.15, green: 0.15, blue: 0.17, alpha: 0.92)
+        theme.setImage(UIImage(systemName: "photo.on.rectangle",
+            withConfiguration: UIImage.SymbolConfiguration(
+                pointSize: 15, weight: .light)), for: .normal)
+        theme.accessibilityLabel = "切换墙面"
+        theme.translatesAutoresizingMaskIntoConstraints = false
+        theme.addTarget(self, action: #selector(storeThemeChanged11),
+                        for: .touchUpInside)
+        view.addSubview(theme)
         NSLayoutConstraint.activate([
-            seg.leadingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-            seg.topAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 18),
+            theme.widthAnchor.constraint(equalToConstant: 36),
+            theme.heightAnchor.constraint(equalToConstant: 36),
+            theme.leadingAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 10),
+            theme.topAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
         ])
-        storeThemeSeg = seg
+        storeThemeButton = theme
     }
 
     @objc private func storeThemeChanged11() {
-        let vinylOn = storeThemeSeg?.selectedSegmentIndex == 1
+        storeVinylOn.toggle()
+        let vinylOn = storeVinylOn
         storeVinylWall?.isHidden = !vinylOn
+        // 黑胶墙自带播放条，液态播放台在黑胶态收起不打架。
+        storeDeck?.isHidden = vinylOn
+        storeThemeButton?.setImage(UIImage(
+            systemName: vinylOn ? "record.circle" : "photo.on.rectangle",
+            withConfiguration: UIImage.SymbolConfiguration(
+                pointSize: 15, weight: .light)), for: .normal)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if vinylOn {
             view.bringSubviewToFront(storeVinylWall!)
-            if let deck = storeDeck { view.bringSubviewToFront(deck) }
             if let wheel = storeWheel { view.bringSubviewToFront(wheel) }
-            if let seg = storeThemeSeg { view.bringSubviewToFront(seg) }
+            if let theme = storeThemeButton { view.bringSubviewToFront(theme) }
         }
         Breadcrumbs.log("store.theme vinyl=\(vinylOn ? 1 : 0)")
+    }
+
+    /// v1.12 黑胶墙点选直拆封播放：单曲/专辑/歌单都不进
+    /// 歌单页，取曲起播＋手撕仪式（与封面墙分工不打架）。
+    private func storeVinylPlay12(at queueIndex: Int) {
+        guard queueIndex < playlistIds.count, queueIndex < entries.count
+        else { return }
+        let wallId = playlistIds[queueIndex]
+        let entry = entries[queueIndex]
+        Breadcrumbs.log("store.vinylwall direct-play id=\(wallId)")
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var track: FoliaTrack?
+            if wallId.hasPrefix("am_song_") {
+                track = AppleMusicService.shared.playWallSong(wallId: wallId)
+            } else if let prepared = await AppleMusicService.shared
+                .preparePlayback(wallId: wallId),
+                      let first = prepared.tracks.first {
+                AppleMusicBridge.shared.playCollection(
+                    wallId: wallId, tracks: prepared.tracks,
+                    songs: prepared.songs, startingAt: 0)
+                track = first
+            }
+            guard let track else {
+                Breadcrumbs.log("store.vinylwall direct-play empty id=\(wallId)")
+                return
+            }
+            var image: UIImage?
+            if let pic = entry.picUrl, let url = URL(string: pic),
+               url.isFileURL || url.scheme == "https" {
+                if let (data, _) = try? await URLSession.shared.data(from: url) {
+                    image = UIImage(data: data)
+                }
+            }
+            if image == nil {
+                image = StoreMediaCover.image(
+                    albumTitle: entry.title, artist: entry.subtitle ?? "")
+                    ?? StoreMediaCover.image(
+                        songTitle: track.title, artist: track.artist)
+            }
+            let key = "store.vinyl.unsealed.\(track.id)"
+            let dock = CGRect(x: view.bounds.width / 2 - 90,
+                              y: view.bounds.height - 120,
+                              width: 180, height: 56)
+            StoreVinylTearView.present(
+                coverImage: image, title: track.title,
+                alreadyUnsealed: UserDefaults.standard.bool(forKey: key),
+                in: view, dockRect: dock) {
+                UserDefaults.standard.set(true, forKey: key)
+                Breadcrumbs.log("store.vinylwall tear-done id=\(wallId)")
+            }
+        }
     }
 #endif
 

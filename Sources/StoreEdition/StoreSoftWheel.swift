@@ -2,7 +2,7 @@
 import UIKit
 
 /// 软轮盘（v1.11，蓝本 soft-wheel-sample 验收版）：右上角
-/// 44 小主钮（两线两圆极简滑杆，清透液态玻璃），点按扇形
+/// 36 小主钮（v1.12 缩小腾空间贴角落）（两线两圆极简滑杆，清透液态玻璃），点按扇形
 /// 展开八功能钮向左下（双环错角），设置项极简齿轮；再点
 /// 主钮或点钮后收回。动作走 StoreFunctionCard.handler 同
 /// 落点（本地/日记/搜索/设置/队列/更多/控制台/视图）。
@@ -25,7 +25,7 @@ final class StoreSoftWheelView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
-        hub.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
+        hub.frame = CGRect(x: 0, y: 0, width: 36, height: 36)
         styleGlass(hub)
         hub.setImage(Self.hubIcon(), for: .normal)
         hub.tintColor = UIColor(red: 0.15, green: 0.15, blue: 0.17, alpha: 0.92)
@@ -34,11 +34,11 @@ final class StoreSoftWheelView: UIView {
         addSubview(hub)
         for item in Self.items {
             let b = UIButton(type: .system)
-            b.frame = CGRect(x: 2, y: 2, width: 40, height: 40)
+            b.frame = CGRect(x: 2, y: 2, width: 32, height: 32)
             styleGlass(b)
             b.setImage(UIImage(systemName: item.icon,
                 withConfiguration: UIImage.SymbolConfiguration(
-                    pointSize: 17, weight: .light)), for: .normal)
+                    pointSize: 14, weight: .light)), for: .normal)
             b.tintColor = UIColor(red: 0.15, green: 0.15, blue: 0.17, alpha: 0.92)
             b.accessibilityLabel = item.name
             b.alpha = 0
@@ -96,15 +96,15 @@ final class StoreSoftWheelView: UIView {
         Breadcrumbs.log("store.wheel open=\(open ? 1 : 0)")
         // 双环扇形：内环半径 78、外环 132，自正下向左展开。
         let angles: [CGFloat] = [86, 58, 30, 2, 86, 62, 38, 14]
-        let radii: [CGFloat] = [78, 78, 78, 78, 132, 132, 132, 132]
+        let radii: [CGFloat] = [60, 60, 60, 60, 102, 102, 102, 102]
         for (i, b) in buttons.enumerated() {
             let target: CGPoint
             if open {
                 let rad = angles[i] * .pi / 180
-                target = CGPoint(x: 22 - cos(rad) * radii[i],
-                                 y: 22 + sin(rad) * radii[i])
+                target = CGPoint(x: 18 - cos(rad) * radii[i],
+                                 y: 18 + sin(rad) * radii[i])
             } else {
-                target = CGPoint(x: 22, y: 22)
+                target = CGPoint(x: 18, y: 18)
             }
             b.isUserInteractionEnabled = open
             UIView.animate(withDuration: 0.5,

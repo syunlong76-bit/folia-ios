@@ -99,7 +99,12 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
         cards = items.enumerated().map { i, item in
             let card = StoreVinylCardView()
             card.configure(title: item.title, seed: item.index)
-            loadImage(item.picUrl) { [weak card] img in card?.setImage(img) }
+            loadImage(item.picUrl) { [weak card] img in
+                card?.setImage(img ?? StoreMediaCover.image(
+                    albumTitle: item.title, artist: item.artist)
+                    ?? StoreMediaCover.image(
+                        songTitle: item.title, artist: item.artist))
+            }
             card.onTap = { [weak self] in self?.cardTapped(i) }
             card.onSwipeUp = { [weak self] in self?.fly(i) }
             crate.addSubview(card)
@@ -116,35 +121,57 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         bg.frame = bounds
-        let top = safeAreaInsets.top + 52
-        artistLabel.frame = CGRect(x: 20, y: top, width: bounds.width - 40, height: 18)
-        titleLabel.frame = CGRect(x: 20, y: top + 18, width: bounds.width - 40, height: 40)
-        let stageY = top + 66
-        let sleeveSide = min(bounds.width * 0.62, 246)
+        let landscape = bounds.width > bounds.height
+        // v1.12 横屏适配：舞台收小左置、唱片箱底栏横滑，
+        // 播放条不越界；竖屏同 v16 账、顶部让图标钮。
+        let top = safeAreaInsets.top + (landscape ? 8 : 52)
+        let titleX: CGFloat = landscape ? 64 : 20
+        artistLabel.frame = CGRect(x: titleX, y: top,
+                                   width: bounds.width - titleX - 70, height: 18)
+        titleLabel.frame = CGRect(x: titleX, y: top + 18,
+                                  width: bounds.width - titleX - 70, height: 40)
+        let stageY = top + (landscape ? 58 : 66)
+        let sleeveSide = landscape
+            ? min(bounds.height * 0.44, 210)
+            : min(bounds.width * 0.62, 246)
         let discSide = sleeveSide * 0.94
-        disc.frame = CGRect(x: bounds.width - discSide - 14, y: stageY + 8,
-                            width: discSide, height: discSide)
-        sleeve.frame = CGRect(x: 20, y: stageY, width: sleeveSide, height: sleeveSide)
-        sleeveSpine.frame = CGRect(x: 20 + sleeveSide - 8, y: stageY,
+        if landscape {
+            sleeve.frame = CGRect(x: 24, y: stageY,
+                                  width: sleeveSide, height: sleeveSide)
+            disc.frame = CGRect(x: 24 + sleeveSide * 0.72, y: stageY + 8,
+                                width: discSide, height: discSide)
+            arm.frame = CGRect(x: 24 + sleeveSide * 0.72 + discSide - 60,
+                               y: stageY - 4, width: 64, height: 102)
+        } else {
+            disc.frame = CGRect(x: bounds.width - discSide - 14,
+                                y: stageY + 8,
+                                width: discSide, height: discSide)
+            sleeve.frame = CGRect(x: 20, y: stageY,
+                                  width: sleeveSide, height: sleeveSide)
+            arm.frame = CGRect(x: bounds.width - 86, y: stageY - 6,
+                               width: 74, height: 118)
+        }
+        sleeveSpine.frame = CGRect(x: sleeve.frame.maxX - 8, y: stageY,
                                    width: 8, height: sleeveSide)
-        arm.frame = CGRect(x: bounds.width - 86, y: stageY - 6,
-                           width: 74, height: 118)
-        let barY = stageY + sleeveSide + 14
+        let barY = stageY + sleeveSide + (landscape ? 8 : 14)
         playButton.frame = CGRect(x: 16, y: barY, width: 52, height: 52)
+        let barRight = landscape ? bounds.width * 0.58 : bounds.width - 16
         barTitle.frame = CGRect(x: 82, y: barY + 4,
-                                width: bounds.width - 98, height: 22)
+                                width: max(barRight - 82, 80), height: 22)
         barTime.frame = CGRect(x: 82, y: barY + 28, width: 110, height: 16)
         barTrack.frame = CGRect(x: 150, y: barY + 35,
-                                width: max(bounds.width - 166, 40), height: 2.5)
+                                width: max(barRight - 150, 40), height: 2.5)
         syncBar()
-        let crateY = barY + 62
+        let crateY = landscape ? barY + 58 : barY + 62
         crate.frame = CGRect(x: 0, y: crateY, width: bounds.width,
-                             height: max(bounds.height - crateY, 120))
-        let cardW: CGFloat = 252, cardH: CGFloat = 252, step: CGFloat = 196
+                             height: max(bounds.height - crateY, 90))
+        let cardW: CGFloat = landscape ? 150 : 252
+        let step: CGFloat = landscape ? 118 : 196
         let inset = max((bounds.width - cardW) / 2, 0)
         for (i, card) in cards.enumerated() {
             card.frame = CGRect(x: inset + CGFloat(i) * step, y: 6,
-                                width: cardW, height: min(cardH, crate.bounds.height - 12))
+                                width: cardW,
+                                height: min(cardW, max(crate.bounds.height - 12, 60)))
         }
         crate.contentSize = CGSize(
             width: inset * 2 + CGFloat(max(cards.count - 1, 0)) * step + cardW,
@@ -154,8 +181,11 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
 
     private func loadImage(_ urlString: String?,
                            done: @escaping (UIImage?) -> Void) {
+        // v1.12：本地 file:// 封面同放行（旧版只放 http(s)
+        // 致黑胶墙整面粉彩占位）；无地址走 MediaPlayer 兜底
+        // 由调用方按标题补。
         guard let urlString, let url = URL(string: urlString),
-              url.scheme == "https" || url.scheme == "http" else {
+              url.isFileURL || url.scheme == "https" else {
             done(nil); return
         }
         if let cached = Self.imageCache[urlString] { done(cached); return }
@@ -178,8 +208,12 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
         loadImage(item.picUrl) { [weak self] img in
             guard let self, self.items.indices.contains(self.selected),
                   self.items[self.selected].index == item.index else { return }
-            self.sleeve.image = img
-            self.disc.centerImage = img
+            let image = img ?? StoreMediaCover.image(
+                albumTitle: item.title, artist: item.artist)
+                ?? StoreMediaCover.image(
+                    songTitle: item.title, artist: item.artist)
+            self.sleeve.image = image
+            self.disc.centerImage = image
         }
         syncBar()
     }
@@ -229,12 +263,8 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
     }
 
     private func cardTapped(_ i: Int) {
-        if i == selected {
-            fly(i)
-        } else {
-            selected = i
-            scrollToSelected(animated: true)
-        }
+        // v1.12：点选即拆封播放，不先进歌单/不只选中。
+        fly(i)
     }
 
     private func fly(_ i: Int) {

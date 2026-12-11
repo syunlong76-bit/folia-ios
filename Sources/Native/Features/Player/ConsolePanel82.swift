@@ -1,4 +1,14 @@
 import UIKit
+
+#if STORE_EDITION
+private let storeStripH12: CGFloat = 0
+private let storeStripHL12: CGFloat = 0
+private let storeFxH12: CGFloat = 0
+#else
+private let storeStripH12: CGFloat = 86
+private let storeStripHL12: CGFloat = 82
+private let storeFxH12: CGFloat = 30
+#endif
 import Combine
 
 extension Notification.Name {
@@ -403,6 +413,12 @@ final class ConsolePanel82: UIViewController,
             self.present(diary, animated: true)
         }
         mainView87.addSubview(polaroidZone90)
+#if STORE_EDITION
+        // v1.12（图五标注）：下方正在播放条带去掉、底部
+        // 特效行删除，高度归零不留空档。
+        stripScroll87.isHidden = true
+        clearButton.isHidden = true
+#endif
 
         stripScroll87.showsHorizontalScrollIndicator = false
         stripScroll87.translatesAutoresizingMaskIntoConstraints = false
@@ -581,6 +597,9 @@ final class ConsolePanel82: UIViewController,
         fxRow90.distribution = .equalSpacing
         fxRow90.translatesAutoresizingMaskIntoConstraints = false
         mainView87.addSubview(fxRow90)
+#if STORE_EDITION
+        fxRow90.isHidden = true
+#endif
 
         // 底部行：灯钮＋帮助钮。
         lightSwitch.translatesAutoresizingMaskIntoConstraints = false
@@ -709,7 +728,7 @@ final class ConsolePanel82: UIViewController,
             stripScroll87.topAnchor.constraint(equalTo: polaroidZone90.bottomAnchor, constant: 10),
             stripScroll87.leadingAnchor.constraint(equalTo: mainView87.frameLayoutGuide.leadingAnchor, constant: 12),
             stripScroll87.trailingAnchor.constraint(equalTo: clearButton.leadingAnchor, constant: -8),
-            stripScroll87.heightAnchor.constraint(equalToConstant: 86),
+            stripScroll87.heightAnchor.constraint(equalToConstant: storeStripH12),
 
             transRow87.topAnchor.constraint(equalTo: stripScroll87.bottomAnchor, constant: 10),
             transRow87.centerXAnchor.constraint(equalTo: mainView87.frameLayoutGuide.centerXAnchor),
@@ -737,7 +756,7 @@ final class ConsolePanel82: UIViewController,
             fxRow90.topAnchor.constraint(equalTo: speaker.bottomAnchor, constant: 14),
             fxRow90.leadingAnchor.constraint(equalTo: mainView87.frameLayoutGuide.leadingAnchor, constant: 12),
             fxRow90.trailingAnchor.constraint(equalTo: mainView87.frameLayoutGuide.trailingAnchor, constant: -12),
-            fxRow90.heightAnchor.constraint(equalToConstant: 30),
+            fxRow90.heightAnchor.constraint(equalToConstant: storeFxH12),
 
             lightSwitch.topAnchor.constraint(equalTo: fxRow90.bottomAnchor, constant: 14),
             lightSwitch.leadingAnchor.constraint(equalTo: mainView87.frameLayoutGuide.leadingAnchor, constant: 12),
@@ -763,7 +782,7 @@ final class ConsolePanel82: UIViewController,
             stripScroll87.topAnchor.constraint(equalTo: polaroidZone90.bottomAnchor, constant: 8),
             stripScroll87.leadingAnchor.constraint(equalTo: mainView87.frameLayoutGuide.leadingAnchor, constant: 12),
             stripScroll87.widthAnchor.constraint(equalTo: mainView87.frameLayoutGuide.widthAnchor, multiplier: 0.44),
-            stripScroll87.heightAnchor.constraint(equalToConstant: 82),
+            stripScroll87.heightAnchor.constraint(equalToConstant: storeStripHL12),
 
             transRow87.topAnchor.constraint(equalTo: stripScroll87.bottomAnchor, constant: 8),
             transRow87.centerXAnchor.constraint(equalTo: stripScroll87.centerXAnchor),
@@ -791,7 +810,7 @@ final class ConsolePanel82: UIViewController,
             fxRow90.topAnchor.constraint(equalTo: speaker.bottomAnchor, constant: 14),
             fxRow90.leadingAnchor.constraint(equalTo: speaker.leadingAnchor),
             fxRow90.trailingAnchor.constraint(equalTo: mainView87.frameLayoutGuide.trailingAnchor, constant: -12),
-            fxRow90.heightAnchor.constraint(equalToConstant: 30),
+            fxRow90.heightAnchor.constraint(equalToConstant: storeFxH12),
 
             lightSwitch.topAnchor.constraint(equalTo: fxRow90.bottomAnchor, constant: 14),
             lightSwitch.leadingAnchor.constraint(equalTo: speaker.leadingAnchor),
