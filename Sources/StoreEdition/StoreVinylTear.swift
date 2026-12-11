@@ -592,12 +592,15 @@ final class StoreVinylTearView: UIView, UIGestureRecognizerDelegate {
             filmView.progress = tearP
             sleeveView.setHypeAlpha(1 - tearP)
             if filmOffT >= 0 {
-                let u = min(max(CGFloat(filmOffT / 0.55), 0), 1)
-                let e = u * u * (3 - 2 * u)
+                let u = min(max(CGFloat(filmOffT / 0.7), 0), 1)
+                let fall = u * u          // 重力加速下落
+                let sway = CGFloat(sin(Double(u) * 5.2)) * 7 * f * u
                 filmView.transform = CGAffineTransform(
-                    translationX: e * 16 * f, y: e * 34 * f)
-                    .rotated(by: e * 5 * .pi / 180)
-                filmView.alpha = 1 - e
+                    translationX: fall * 22 * f + sway,
+                    y: fall * 92 * f)
+                    .rotated(by: (u * 11 - 3) * .pi / 180)
+                    .scaledBy(x: 1 - u * 0.05, y: 1 - u * 0.09)
+                filmView.alpha = 1 - u * u
                 fingerO = min(max(1 - u * 1.6, 0), 1)
             }
             renderFinger()
@@ -1027,8 +1030,20 @@ private final class VinylFilmView: UIView {
                 y: yy - curl * (CGFloat(i) / 6) * 0.4))
         }
         flap.close()
-        UIColor.white.withAlphaComponent(0.24).setFill()
-        flap.fill()
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 3 * u),
+                      blur: 5 * u,
+                      color: UIColor.black.withAlphaComponent(0.35).cgColor)
+        flap.addClip()
+        if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [UIColor.white.withAlphaComponent(0.42).cgColor,
+                     UIColor.white.withAlphaComponent(0.10).cgColor,
+                     UIColor.white.withAlphaComponent(0.30).cgColor] as CFArray,
+            locations: [0, 0.55, 1]) {
+            ctx.drawLinearGradient(g, start: CGPoint(x: tx, y: m),
+                end: CGPoint(x: m + s, y: y1), options: [])
+        }
+        ctx.restoreGState()
         UIColor.white.withAlphaComponent(0.65).setStroke()
         flap.lineWidth = max(0.5 * u, 0.5)
         flap.stroke()
@@ -1053,8 +1068,20 @@ private final class VinylFilmView: UIView {
             ribbon.addLine(to: CGPoint(x: pt.0, y: pt.1 + pt.2))
         }
         ribbon.close()
-        UIColor.white.withAlphaComponent(0.34).setFill()
-        ribbon.fill()
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 2.5 * u),
+                      blur: 4 * u,
+                      color: UIColor.black.withAlphaComponent(0.30).cgColor)
+        ribbon.addClip()
+        if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [UIColor.white.withAlphaComponent(0.50).cgColor,
+                     UIColor.white.withAlphaComponent(0.14).cgColor,
+                     UIColor.white.withAlphaComponent(0.38).cgColor] as CFArray,
+            locations: [0, 0.5, 1]) {
+            ctx.drawLinearGradient(g, start: CGPoint(x: tx, y: wy),
+                end: CGPoint(x: tx + len, y: wy - 15 * u), options: [])
+        }
+        ctx.restoreGState()
         UIColor.white.withAlphaComponent(0.8).setStroke()
         ribbon.lineWidth = max(0.5 * u, 0.5)
         ribbon.stroke()
@@ -1203,6 +1230,9 @@ private final class VinylDiscView: UIView {
                                         blue: 61 / 255, alpha: 1)
         label.contentMode = .scaleAspectFill
         label.clipsToBounds = true
+        label.layer.borderColor = UIColor.white
+            .withAlphaComponent(0.35).cgColor
+        label.layer.borderWidth = 1
         hole.backgroundColor = UIColor(red: 10 / 255, green: 10 / 255,
                                        blue: 15 / 255, alpha: 1)
         hole.layer.borderColor = UIColor.white.withAlphaComponent(0.25)
@@ -1218,6 +1248,7 @@ private final class VinylDiscView: UIView {
 
     func setRotorAngle(_ deg: CGFloat) {
         rotor.transform = CGAffineTransform(rotationAngle: deg * .pi / 180)
+        sheen.phase = -deg * 0.35   // 反光随盘转缓慢漂移
     }
 
     override func layoutSubviews() {
@@ -1254,26 +1285,41 @@ private final class VinylGrooveDrawView: UIView {
         ctx.setFillColor(UIColor(red: 21 / 255, green: 21 / 255,
                                  blue: 26 / 255, alpha: 1).cgColor)
         ctx.fillEllipse(in: rect)
-        var radius = r - 2
+        // v1.10.1 真黑胶密纹：细沟槽＋曲目间隔带（亮带）＋
+        // 导入/导出纹，沟槽明暗随半径微变不做廉价等距环。
+        var radius = r - 3
         var i = 0
-        let step = max(2.2, r / 42)
-        while radius > r * 0.36 {
-            ctx.setStrokeColor(UIColor(white: i % 2 == 0 ? 0.17 : 0.09,
-                                       alpha: 1).cgColor)
-            ctx.setLineWidth(step * 0.55)
+        let step = max(1.1, r / 96)
+        while radius > r * 0.37 {
+            let band = (i % 23 == 0)   // 曲目间隔亮带
+            let w: CGFloat = band ? 0.34 : (i % 2 == 0 ? 0.20 : 0.075)
+            ctx.setStrokeColor(UIColor(white: w, alpha: 1).cgColor)
+            ctx.setLineWidth(band ? step * 1.7 : step * 0.62)
             ctx.strokeEllipse(in: CGRect(x: c.x - radius, y: c.y - radius,
                                          width: radius * 2,
                                          height: radius * 2))
             radius -= step
             i += 1
         }
-        ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.14).cgColor)
-        ctx.setLineWidth(1)
-        ctx.strokeEllipse(in: rect.insetBy(dx: 0.5, dy: 0.5))
+        // 边缘厚度：外圈暗边＋上缘高光弧＋下缘反光弧
+        ctx.setStrokeColor(UIColor.black.withAlphaComponent(0.85).cgColor)
+        ctx.setLineWidth(2.4)
+        ctx.strokeEllipse(in: rect.insetBy(dx: 1.2, dy: 1.2))
+        for (a0, a1, al, lw) in [(CGFloat.pi * 1.08, CGFloat.pi * 1.72, 0.55, 1.6),
+                                 (CGFloat.pi * 0.18, CGFloat.pi * 0.62, 0.20, 1.2)] {
+            let arc = UIBezierPath()
+            arc.addArc(withCenter: c, radius: r - 1.1, startAngle: a0,
+                       endAngle: a1, clockwise: true)
+            UIColor.white.withAlphaComponent(al).setStroke()
+            arc.lineWidth = lw
+            arc.stroke()
+        }
     }
 }
 
 private final class VinylDiscSheenView: UIView {
+    var phase: CGFloat = 0 { didSet {
+        if abs(phase - oldValue) > 0.6 { setNeedsDisplay() } } }
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
@@ -1282,22 +1328,38 @@ private final class VinylDiscSheenView: UIView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
     override func draw(_ rect: CGRect) {
-        // conic 反光双楔（样板 .sheen 210deg 双带采样近似，
-        // 与播放台沟纹反光同口径）
+        // v1.10.1 conic 光泽扫光：双楔逐片 alpha 钟形衰减，
+        // 中心标区挖空，相位随盘转漂移（转动反光变化）。
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let c = CGPoint(x: rect.midX, y: rect.midY)
         let r = rect.width / 2
-        for (start, sweep, alpha) in [(CGFloat(-0.6), CGFloat(0.7),
-                                       CGFloat(0.20)),
-                                      (CGFloat(2.4), CGFloat(0.45),
-                                       CGFloat(0.12))] {
-            let path = UIBezierPath()
-            path.move(to: c)
-            path.addArc(withCenter: c, radius: r - 1, startAngle: start,
-                        endAngle: start + sweep, clockwise: true)
-            path.close()
-            UIColor.white.withAlphaComponent(alpha).setFill()
-            path.fill()
+        ctx.saveGState()
+        let ring = UIBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
+        ring.append(UIBezierPath(ovalIn: CGRect(
+            x: c.x - r * 0.36, y: c.y - r * 0.36,
+            width: r * 0.72, height: r * 0.72)).reversing())
+        ring.addClip()
+        let base = phase * .pi / 180
+        for (start, sweep, peak) in [(CGFloat(-0.85), CGFloat(1.15), 0.30),
+                                     (CGFloat(2.25), CGFloat(0.80), 0.17)] {
+            let slices = 42
+            for i in 0..<slices {
+                let t = CGFloat(i) / CGFloat(slices)
+                let bell = sin(Double(t) * .pi)
+                let a = peak * CGFloat(bell * bell)
+                guard a > 0.004 else { continue }
+                let a0 = base + start + sweep * t
+                let path = UIBezierPath()
+                path.move(to: c)
+                path.addArc(withCenter: c, radius: r - 1, startAngle: a0,
+                            endAngle: a0 + sweep / CGFloat(slices) + 0.01,
+                            clockwise: true)
+                path.close()
+                UIColor.white.withAlphaComponent(a).setFill()
+                path.fill()
+            }
         }
+        ctx.restoreGState()
     }
 }
 
