@@ -63,9 +63,14 @@ final class StoreFunctionCardView: UIView {
                             action: String) -> UIButton {
         let b = UIButton(type: .system)
         var cfg = UIButton.Configuration.plain()
-        cfg.image = UIImage(systemName: icon,
-            withConfiguration: UIImage.SymbolConfiguration(
-                pointSize: 20, weight: .medium))
+        // v1.10.3（Miller）：设置图标极简柔线——两条横线加
+        // 两颗实心圆钮（上行靠右、下行靠左，与软轮盘主钮
+        // 同族），齿轮退役；其余图标细线化（light 字重）。
+        cfg.image = action == "settings"
+            ? Self.minimalSettingsIcon()
+            : UIImage(systemName: icon,
+                withConfiguration: UIImage.SymbolConfiguration(
+                    pointSize: 20, weight: .light))
         cfg.baseForegroundColor = UIColor(red: 0.24, green: 0.22,
                                           blue: 0.34, alpha: 1)
         b.configuration = cfg
@@ -104,12 +109,37 @@ final class StoreFunctionCardView: UIView {
         return b
     }
 
+    /// 极简设置图标（原创手绘，24 画布）：两条圆头横线
+    /// （y 9/15、x 4.5–19.5、线宽 1.6）＋两颗实心圆钮
+    /// （r 2.6，上行 x 15.5 靠右、下行 x 8.5 靠左，线头
+    /// 收进圆钮不露截）。模板图，tint 由按钮前景色决定。
+    private static func minimalSettingsIcon() -> UIImage {
+        let size = CGSize(width: 24, height: 24)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let image = renderer.image { _ in
+            UIColor.black.setStroke()
+            UIColor.black.setFill()
+            for (cy, cx) in [(9, 15.5), (15, 8.5)] as [(CGFloat, CGFloat)] {
+                let line = UIBezierPath()
+                line.move(to: CGPoint(x: 4.5, y: cy))
+                line.addLine(to: CGPoint(x: 19.5, y: cy))
+                line.lineWidth = 1.6
+                line.lineCapStyle = .round
+                line.stroke()
+                UIBezierPath(ovalIn: CGRect(
+                    x: cx - 2.6, y: cy - 2.6,
+                    width: 5.2, height: 5.2)).fill()
+            }
+        }
+        return image.withRenderingMode(.alwaysTemplate)
+    }
+
     private func build() {
         let items: [(String, String, String)] = [
             ("folder", "本地", "local"),
             ("book", "日记", "diary"),
             ("magnifyingglass", "搜索", "search"),
-            ("gearshape", "设置", "settings"),
+            ("slider.horizontal.3", "设置", "settings"),
             ("list.bullet", "队列", "queue"),
             ("ellipsis", "更多", "more"),
             ("music.note.list", "控制台", "console"),
