@@ -1648,11 +1648,11 @@ final class HomeWallViewController: UIViewController,
         else { return }
         let wallId = playlistIds[queueIndex]
         guard wallId != StoreFunctionCard.entryId else { return }
-        let entry = entries[queueIndex]
+        let storeEntry = entries[queueIndex]
         Breadcrumbs.log("store.wall tap id=\(wallId) open=playlist16")
         let page = StorePlaylistPageViewController(
-            wallId: wallId, title: entry.title,
-            subtitle: entry.subtitle, coverUrl: entry.picUrl)
+            wallId: wallId, title: storeEntry.title,
+            subtitle: storeEntry.subtitle, coverUrl: storeEntry.picUrl)
         page.modalPresentationStyle = .fullScreen
         page.modalTransitionStyle = .crossDissolve
         present(page, animated: true)

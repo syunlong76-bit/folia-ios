@@ -300,7 +300,7 @@ final class StorePlaylistPageViewController: UIViewController,
             layout.scrollDirection = .vertical
             layout.minimumLineSpacing = 4
             layout.sectionInset = UIEdgeInsets(
-                top: 8, left: 16, right: 16, bottom: 120)
+                top: 8, left: 16, bottom: 120, right: 16)
             collection.isPagingEnabled = false
         case 2: // 拍立得
             layout.scrollDirection = .vertical
