@@ -36,14 +36,17 @@ final class StoreFunctionCardView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(red: 0.10, green: 0.10,
-                                  blue: 0.16, alpha: 1)
+        // v1.8 Miller 判词：深紫块与墙面彩色封套不和谐、突兀。
+        // 改浅色毛玻璃＋粉彩渐变，与墙面占位色系同族。
+        backgroundColor = UIColor(red: 0.93, green: 0.90,
+                                  blue: 0.96, alpha: 1)
         layer.cornerRadius = 8
         clipsToBounds = true
         isUserInteractionEnabled = true
         let grad = CAGradientLayer()
-        grad.colors = [UIColor(red: 0.16, green: 0.13, blue: 0.45, alpha: 1).cgColor,
-                       UIColor(red: 0.38, green: 0.16, blue: 0.62, alpha: 1).cgColor]
+        grad.colors = [UIColor(red: 0.96, green: 0.90, blue: 0.94, alpha: 1).cgColor,
+                       UIColor(red: 0.86, green: 0.90, blue: 0.96, alpha: 1).cgColor,
+                       UIColor(red: 0.88, green: 0.94, blue: 0.90, alpha: 1).cgColor]
         grad.startPoint = CGPoint(x: 0, y: 0)
         grad.endPoint = CGPoint(x: 1, y: 1)
         grad.frame = CGRect(x: 0, y: 0, width: 600, height: 900)
@@ -53,27 +56,48 @@ final class StoreFunctionCardView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
 
+    /// v1.8：只要图标不要文字（Miller 判词）；按下当帧弹性
+    /// 缩放＋触觉，松手弹簧回弹（ui-motion：按压 response
+    /// 0.3、ζ0.85，按下即响应、只动 transform）。
     private func makeButton(icon: String, title: String,
                             action: String) -> UIButton {
         let b = UIButton(type: .system)
         var cfg = UIButton.Configuration.plain()
         cfg.image = UIImage(systemName: icon,
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 16))
-        cfg.title = title
-        cfg.imagePlacement = .top
-        cfg.imagePadding = 3
-        cfg.baseForegroundColor = .white
-        cfg.titleTextAttributesTransformer =
-            UIConfigurationTextAttributesTransformer { attrs in
-                var a = attrs
-                a.font = .systemFont(ofSize: 10.5, weight: .medium)
-                return a
-            }
+            withConfiguration: UIImage.SymbolConfiguration(
+                pointSize: 20, weight: .medium))
+        cfg.baseForegroundColor = UIColor(red: 0.24, green: 0.22,
+                                          blue: 0.34, alpha: 1)
         b.configuration = cfg
-        b.backgroundColor = UIColor.white.withAlphaComponent(0.12)
-        b.layer.cornerRadius = 12
+        b.backgroundColor = UIColor.white.withAlphaComponent(0.55)
+        b.layer.cornerRadius = 14
+        b.layer.shadowColor = UIColor.black.cgColor
+        b.layer.shadowOpacity = 0.06
+        b.layer.shadowRadius = 4
+        b.layer.shadowOffset = CGSize(width: 0, height: 1)
         b.accessibilityLabel = title
+        b.addAction(UIAction { [weak b] _ in
+            guard let b else { return }
+            UIView.animate(withDuration: 0.12, delay: 0,
+                           options: [.allowUserInteraction,
+                                     .beginFromCurrentState]) {
+                b.transform = CGAffineTransform(scaleX: 0.86, y: 0.86)
+            }
+        }, for: .touchDown)
+        b.addAction(UIAction { [weak b] _ in
+            guard let b else { return }
+            UIView.animate(withDuration: 0.45, delay: 0,
+                           usingSpringWithDamping: 0.55,
+                           initialSpringVelocity: 0.6,
+                           options: [.allowUserInteraction,
+                                     .beginFromCurrentState]) {
+                b.transform = .identity
+            }
+        }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
         b.addAction(UIAction { _ in
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            // layout-cycle 由下方专用动作算下一形态，不重复发。
+            guard action != "layout-cycle" else { return }
             Breadcrumbs.log("store.funccard tap=\(action)")
             StoreFunctionCard.handler?(action)
         }, for: .touchUpInside)
@@ -96,9 +120,9 @@ final class StoreFunctionCardView: UIView {
             addSubview(b)
         }
         // 视图循环钮：钮面＝当前形态，点按切下一形态。
-        let layout = UIButton(type: .system)
-        layout.backgroundColor = UIColor.white.withAlphaComponent(0.12)
-        layout.layer.cornerRadius = 12
+        let layout = makeButton(icon: Self.layoutIcons[0],
+                                title: "视图", action: "layout-cycle")
+        // 通用 handler 发 layout-cycle，宿主算下一形态。
         layout.addAction(UIAction { [weak self] _ in
             let cur = UserDefaults.standard.integer(
                 forKey: "store.playlistViewMode16")
@@ -139,17 +163,10 @@ final class StoreFunctionCardView: UIView {
             forKey: "store.playlistViewMode16"), 0), 3)
         var cfg = UIButton.Configuration.plain()
         cfg.image = UIImage(systemName: Self.layoutIcons[mode],
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 16))
-        cfg.title = Self.layoutNames[mode]
-        cfg.imagePlacement = .top
-        cfg.imagePadding = 3
-        cfg.baseForegroundColor = .white
-        cfg.titleTextAttributesTransformer =
-            UIConfigurationTextAttributesTransformer { attrs in
-                var a = attrs
-                a.font = .systemFont(ofSize: 10.5, weight: .medium)
-                return a
-            }
+            withConfiguration: UIImage.SymbolConfiguration(
+                pointSize: 20, weight: .medium))
+        cfg.baseForegroundColor = UIColor(red: 0.24, green: 0.22,
+                                          blue: 0.34, alpha: 1)
         layoutButton?.configuration = cfg
         layoutButton?.accessibilityLabel = "视图：" + Self.layoutNames[mode]
     }

@@ -124,7 +124,8 @@ func storeArtworkURL(_ artwork: Artwork?) -> URL? {
                 let host = fixed.host ?? "?"
                 let tail = String(fixed.path.suffix(48))
                 Breadcrumbs.log("am.cover2 diag maxRaw=\(rawMaxW)x\(rawMaxH)"
-                    + " req=\(w)x\(h) host=\(host) pathTail=\(tail)")
+                    + " req=\(w)x\(h) scheme=\(fixed.scheme ?? "?")"
+                    + " host=\(host) pathTail=\(tail)")
             }
             return fixed
         }
@@ -229,6 +230,14 @@ enum StoreMediaCover {
 
 func storeFixedArtworkURL(_ url: URL, width: Int, height: Int) -> URL? {
     var str = url.absoluteString
+    // v1.8 桥日志定案：资料库 Artwork 给的是非 https 地址
+    // （host=artwork、探针 no-https-cover、下载成0/败0），
+    // http 明文一律升 https（mzstatic 同图 https 字节一致）；
+    // 系统 artwork scheme 原样保留，URLSession 直取实证
+    // status=200（deck-fetch），墙加载器侧同步放行。
+    if str.hasPrefix("http://") {
+        str = "https://" + str.dropFirst(7)
+    }
     if str.contains("{w}") || str.contains("{h}") {
         str = str.replacingOccurrences(of: "{w}", with: "\(width)")
                  .replacingOccurrences(of: "{h}", with: "\(height)")
@@ -397,7 +406,7 @@ final class AppleMusicService {
             // 日志。探针通而墙占位＝加载器/cell 段问题；探针
             // 也不通＝URL/网络/服务端问题。一锤定音不靠猜。
             if let probe = summaries.first(where: {
-                    $0.coverUrl?.hasPrefix("https://") == true })?.coverUrl,
+                    $0.coverUrl != nil })?.coverUrl,
                let probeURL = URL(string: probe) {
                 Task.detached(priority: .utility) {
                     do {
@@ -415,7 +424,7 @@ final class AppleMusicService {
                     }
                 }
             } else {
-                Breadcrumbs.log("store.cover probe skipped no-https-cover")
+                Breadcrumbs.log("store.cover probe skipped no-cover")
             }
             cachedSummaries = summaries
             lastRefreshAt = Date()

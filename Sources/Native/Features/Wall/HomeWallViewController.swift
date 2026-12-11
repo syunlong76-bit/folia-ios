@@ -4223,10 +4223,20 @@ extension HomeWallViewController {
     private func installStoreFunctionCard16() {
         StoreFunctionCard.handler = { [weak self] action in
             guard let self else { return }
+            Breadcrumbs.log("store.funccard dispatch=\(action)")
             switch action {
             case "local":
-                self.presentSeamPanel89(
-                    tab: 0, title: "本地", WorkbenchLocalViewController())
+                // v1.8：原 presentSeamPanel89 锚缝定位，商店版
+                // 缝恒关、layoutSeamPanel89 直接隐藏面板——本地
+                // 钮点了没反应实锤。改全屏直呈（与空墙导入钮
+                // 同通路），右滑退出。
+                let local = WorkbenchLocalViewController()
+                local.modalPresentationStyle = .fullScreen
+                EdgeBack101.install(on: local, page: "local") { [weak local] in
+                    local?.dismiss(animated: true)
+                }
+                self.present(local, animated: true)
+                Breadcrumbs.log("store.funccard local presented=fullscreen")
             case "diary":
                 let diary = DiaryBookViewController99(tagged: nil)
                 diary.modalPresentationStyle = .fullScreen

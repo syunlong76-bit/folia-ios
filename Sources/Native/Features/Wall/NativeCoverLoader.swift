@@ -261,6 +261,15 @@ final class NativeCoverLoader {
         }
         // v1.5 MediaPlayer 本地兜底封面落盘 file:// 同源消费。
         if raw.hasPrefix("file://") { return raw }
+        // v1.8 桥日志定案：MusicKit 资料库 Artwork 是系统
+        // artwork scheme（host=artwork），此前守卫只放
+        // http/https/file，墙面从未发起下载（下载成0/败0、
+        // 探针 no-https-cover）；播放台 URLSession 直取同
+        // 地址 status=200 解码成功。放行该 scheme 原样直取，
+        // 缓存键即原地址，旧占位不入缓存不命中。
+        if let url = URL(string: raw), url.host == "artwork" {
+            return raw
+        }
         return nil
 #endif
         let port = LocalServer.shared.port
