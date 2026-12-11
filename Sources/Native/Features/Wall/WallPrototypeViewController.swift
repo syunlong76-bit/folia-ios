@@ -6123,7 +6123,6 @@ final class WallPosterCell: UICollectionViewCell {
     private var storeFunctionView: StoreFunctionCardView?
     /// v1.10 三类卡面区分角标：单曲=黑胶盘标、专辑=曲目
     /// 数角标、歌单=叠层标（Miller：混排分不清）。
-    private let storeKindBadge = UILabel()
     private let storeStackEdge = UIView()
     /// v1.7：本砖当前是否功能卡（layoutSubviews 据此持续隐藏
     /// 标题/爱心/日记钮，不被通用布局复活盖住面板）。
@@ -6243,15 +6242,6 @@ final class WallPosterCell: UICollectionViewCell {
             name: .foliaLikesChanged91, object: nil)
 
 #if STORE_EDITION
-        storeKindBadge.font = .systemFont(ofSize: 9, weight: .semibold)
-        storeKindBadge.textColor = .white
-        storeKindBadge.textAlignment = .center
-        storeKindBadge.backgroundColor = UIColor.black.withAlphaComponent(0.55)
-        storeKindBadge.layer.cornerRadius = 8
-        storeKindBadge.clipsToBounds = true
-        storeKindBadge.isUserInteractionEnabled = false
-        storeKindBadge.isHidden = true
-        contentView.addSubview(storeKindBadge)
         addInteraction(UIContextMenuInteraction(delegate: self))
         storeStackEdge.layer.borderWidth = 1.5
         storeStackEdge.layer.borderColor =
@@ -6583,9 +6573,16 @@ final class WallPosterCell: UICollectionViewCell {
         lightDimView82.frame = shadowView.bounds
 #if STORE_EDITION
         storeFunctionView?.frame = shadowView.bounds
-        // v1.10.1 极简：类型只留 6pt 圆点（白单曲/金专辑/蓝歌单）
-        storeKindBadge.frame = CGRect(x: 7, y: 7, width: 6, height: 6)
-        storeKindBadge.layer.cornerRadius = 3
+        // v1.12 小缝隙打补丁：卡片直角＋封面四边各外扩
+        // 1pt 与邻卡重叠（适配各形状的小布丁），圆角与投影
+        // 造成的发丝缝/角缝全盖住，无缝满铺。
+        imageView.layer.cornerRadius = 0
+        lightDimView82.layer.cornerRadius = 0
+        shadowView.layer.shadowOpacity = 0
+        if imageView.transform == .identity {
+            imageView.frame = coverContainer85.bounds
+                .insetBy(dx: -1, dy: -1)
+        }
         storeStackEdge.frame = contentView.bounds.insetBy(dx: 3, dy: 3)
             .offsetBy(dx: 3, dy: -3)
 #endif
@@ -6790,24 +6787,8 @@ final class WallPosterCell: UICollectionViewCell {
         isStoreFunctionCard = false
         storeFunctionView?.isHidden = true
 #if STORE_EDITION
-        // v1.10.1 极简：无文字胶囊，6pt 圆点分类型，叠层边撤。
-        storeKindBadge.text = nil
+        // v1.12：墙卡类型小圆点撤掉（Miller 令）。
         storeStackEdge.isHidden = true
-        if entry.id.hasPrefix("am_song_") {
-            storeKindBadge.backgroundColor = .white
-            storeKindBadge.isHidden = false
-        } else if entry.id.hasPrefix("am_album_") {
-            storeKindBadge.backgroundColor = UIColor(
-                red: 0.95, green: 0.76, blue: 0.35, alpha: 1)
-            storeKindBadge.isHidden = false
-        } else if entry.id.hasPrefix("am_playlist_") {
-            storeKindBadge.backgroundColor = UIColor(
-                red: 0.45, green: 0.65, blue: 1, alpha: 1)
-            storeKindBadge.isHidden = false
-        } else {
-            storeKindBadge.isHidden = true
-        }
-        contentView.bringSubviewToFront(storeKindBadge)
 #endif
         titleLabel.isHidden = false
         subtitleLabel.isHidden = false
