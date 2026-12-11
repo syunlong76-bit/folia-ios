@@ -231,6 +231,9 @@ targets:
         - "Native/Features/Workbench/WorkbenchAlbumListViewController.swift"
         - "Native/Features/Workbench/WorkbenchModels.swift"
         - "Native/Features/Workbench/WorkbenchTrackListViewController.swift"
+        # 内部自查文档含平台名，不进商店包资源
+        - "Native/M1-SELFCHECK.md"
+        - "Native/M2-SELFCHECK.md"
       - path: Widgets/FoliaIslandActivity.swift
       - path: Assets.xcassets
       - path: Resources/ThemeArt
