@@ -14,6 +14,10 @@ enum AudioSourceType: String, Codable {
     case qq
     case kugou
 #endif
+#if STORE_EDITION
+    /// Apple Music（MusicKit 系统播放，商店版专有）。
+    case appleMusic
+#endif
     case local
 }
 

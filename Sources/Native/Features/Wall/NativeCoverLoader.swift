@@ -252,6 +252,15 @@ final class NativeCoverLoader {
     /// CDN 绝对地址）规范成本地 /img 绝对地址并换到目标档。
     /// 非图片代理形态的地址原样返回（加载失败走占位）。
     func proxiedURLString(_ raw: String, tier: Int) -> String? {
+#if STORE_EDITION
+        // 商店版无 /img 代理（LocalServer 代理段已栅栏）：封面
+        // 直连源站。Apple Music Artwork 地址自带尺寸（1024 大
+        // 图），tier 不再改写；缓存/并发/解码闸照旧走本类。
+        if raw.hasPrefix("https://") || raw.hasPrefix("http://") {
+            return Self.upgradedHTTPS(raw)
+        }
+        return nil
+#endif
         let port = LocalServer.shared.port
         guard port != 0 else { return nil }
         if raw.hasPrefix("/img/") {

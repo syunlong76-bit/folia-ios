@@ -265,6 +265,9 @@ final class SongInfoPanel87ViewController: UIViewController {
         case .qq: return "QQ音乐"
         case .kugou: return "酷狗"
 #endif
+#if STORE_EDITION
+        case .appleMusic: return "Apple Music"
+#endif
         case .local: return "本地"
         }
     }

@@ -968,6 +968,10 @@ final class HomeWallViewController: UIViewController,
     // MARK: - 数据
 
     private func loadEntries() {
+#if STORE_EDITION
+        loadStoreEntries()
+        return
+#endif
         loadAttempts += 1
         entryDataState = .loading
         // 代次（3.7 (21)）：本次加载的代号；下面每个异步落点
@@ -1104,6 +1108,13 @@ final class HomeWallViewController: UIViewController,
     /// 与侧栏账户区承担，本路不冒充登录态）。在飞的原链迟到
     /// 成功时仍可照常落 .ready 覆盖本落定（同代写侧原口径）。
     private func forceLandEntry119(generation: Int) {
+#if STORE_EDITION
+        // 商店版无失败贴纸面：超时落引导卡失败态，可重试。
+        entryDataState = .ready
+        storeEmptyWallView?.configure(state: .failed("读取资料库超时"))
+        Breadcrumbs.log("store.wall gate force-land timeout15s")
+        return
+#endif
         let snapshotApplied = applyWallSnapshot119()
         loadFailed = true
         entryDataState = .failed
@@ -1611,6 +1622,39 @@ final class HomeWallViewController: UIViewController,
             routeAfterPlayback62()
             return
         }
+#endif
+#if STORE_EDITION
+        // 商店版点卡即播：Apple Music 专辑/歌单经系统播放器
+        // 从第一首起播，胶囊播放台同步状态（曲目墙详情后续版）。
+        guard queueIndex < playlistIds.count, queueIndex < entries.count else { return }
+        let wallId = playlistIds[queueIndex]
+        Breadcrumbs.log("store.wall tap id=\(wallId)")
+        Task { [weak self] in
+            guard let self else { return }
+            if let prepared = await AppleMusicService.shared
+                .preparePlayback(wallId: wallId) {
+                await MainActor.run {
+                    AppleMusicBridge.shared.playCollection(
+                        wallId: wallId,
+                        tracks: prepared.tracks,
+                        songs: prepared.songs)
+                    self.routeAfterPlayback62()
+                }
+            } else {
+                await MainActor.run {
+                    let noSub = !AppleMusicService.shared.catalogPlayable
+                    let alert = UIAlertController(
+                        title: noSub ? "需要 Apple Music 订阅" : "暂时无法播放",
+                        message: noSub
+                            ? "这张卡里的歌需要有效的 Apple Music 订阅才能播放。"
+                            : "没能取到这张卡的曲目，稍后再试。",
+                        preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "好", style: .default))
+                    self.present(alert, animated: true)
+                }
+            }
+        }
+        return
 #endif
         guard queueIndex < playlistIds.count, queueIndex < entries.count else { return }
         let entry = entries[queueIndex]
@@ -4056,7 +4100,16 @@ extension HomeWallViewController {
                     ? "歌单 · \(playlist.trackCount)"
                     : "推荐歌单 · \(playlist.trackCount)"
 #else
-                let subtitle = "歌单 · \(playlist.trackCount)"
+                // 商店版条目来自 Apple Music 资料库：专辑副行
+                // 载艺人、歌单副行载策展人（creatorName）。
+                let subtitle: String
+                if playlist.id.hasPrefix("am_album_") {
+                    subtitle = "专辑 · \(playlist.creatorName ?? "")"
+                } else if playlist.id.hasPrefix("am_playlist_") {
+                    subtitle = "歌单 · \(playlist.creatorName ?? "")"
+                } else {
+                    subtitle = "歌单 · \(playlist.trackCount)"
+                }
 #endif
                 return WallPrototypeViewController.Entry(
                     id: playlist.id,
@@ -4120,9 +4173,45 @@ extension HomeWallViewController {
     }
 
 #if STORE_EDITION
-    /// 商店版空墙引导装配（v1.1）：层级在工具条之下（工具条
-    /// 恒可达），卡外触摸穿透。导入钮直达本地分区（与命令
-    /// 面板 nav.local 同落点）；Apple Music 钮给提示不崩。
+    /// 商店版墙数据（v1.2）：Apple Music 资料库专辑＋歌单喂
+    /// 墙。授权/订阅/空库各状态如实落引导卡，不落失败贴纸
+    /// （贴纸资产已剥离），不留死胡同。
+    private func loadStoreEntries(force: Bool = false) {
+        entryDataState = .loading
+        entryLoadGeneration += 1
+        let generation = entryLoadGeneration
+        armEntryGate119(generation: generation)
+        Task { [weak self] in
+            let result = await AppleMusicService.shared.refresh(force: force)
+            await MainActor.run {
+                guard let self, generation == self.entryLoadGeneration
+                else { return }
+                self.seamRawPlaylists = result.summaries
+                self.applyWallData()
+                switch result.state {
+                case .ready:
+                    self.entryDataState = .ready
+                    self.loadFailed = false
+                case .loading:
+                    break
+                default:
+                    // 未授权/无订阅/空库：入场正常退场，引导卡
+                    // 承接状态与下一步，不循环掩盖。
+                    self.entryDataState = .ready
+                    self.loadFailed = false
+                }
+                self.storeEmptyWallView?.configure(state: result.state)
+                Breadcrumbs.log("store.wall loaded n=\(result.summaries.count)"
+                    + " state=\(result.state)")
+            }
+        }
+    }
+
+    /// 商店版空墙引导装配（v1.1 起，v1.2 接 Apple Music 状态
+    /// 机）：层级在工具条之下（工具条恒可达），卡外触摸穿透。
+    /// 导入钮直达本地分区；Apple Music 钮按状态分发：未决定
+    /// →请求授权，已拒绝→去设置，无订阅→去订阅，空库/失败
+    /// →重读资料库。
     private func installStoreEmptyWall() {
         let overlay = StoreEmptyWallView()
         overlay.translatesAutoresizingMaskIntoConstraints = false
@@ -4135,13 +4224,25 @@ extension HomeWallViewController {
         }
         overlay.onAppleMusicTapped = { [weak self] in
             guard let self else { return }
-            Breadcrumbs.log("store.emptywall applemusic-placeholder")
-            let alert = UIAlertController(
-                title: "Apple Music 即将接入",
-                message: "资料库上墙正在开发中，先导入本地音乐试试。",
-                preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "好", style: .default))
-            self.present(alert, animated: true)
+            let state = AppleMusicService.shared.state
+            Breadcrumbs.log("store.emptywall applemusic state=\(state)")
+            switch state {
+            case .notDetermined:
+                Task { [weak self] in
+                    _ = await AppleMusicService.shared.requestAuthorization()
+                    await MainActor.run { self?.loadStoreEntries(force: true) }
+                }
+            case .denied, .restricted:
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            case .noSubscription:
+                if let url = URL(string: "https://music.apple.com/subscribe") {
+                    UIApplication.shared.open(url)
+                }
+            case .emptyLibrary, .failed, .ready, .loading:
+                loadStoreEntries(force: true)
+            }
         }
         if let toolbar = seamToolbar {
             view.insertSubview(overlay, belowSubview: toolbar)
@@ -4160,6 +4261,9 @@ extension HomeWallViewController {
 
     private func updateStoreEmptyWall() {
         storeEmptyWallView?.isHidden = !entries.isEmpty
+        if entries.isEmpty {
+            storeEmptyWallView?.configure(state: AppleMusicService.shared.state)
+        }
     }
 #endif
 

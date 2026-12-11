@@ -132,6 +132,12 @@ final class PlaybackEngine: NSObject, ObservableObject, AudioPlaybackProtocol {
     // MARK: - AudioPlaybackProtocol：意图方法
 
     func play() {
+#if STORE_EDITION
+        if externalPlaybackActive {
+            AppleMusicBridge.shared.play()
+            return
+        }
+#endif
         activateSessionIfNeeded()
         // (62) WB：淡出途中被重新起播时，先废掉淡出斜坡并恢
         // 复有效音量，防旧计时器稍后把已恢复的播放又暂停。
@@ -155,6 +161,12 @@ final class PlaybackEngine: NSObject, ObservableObject, AudioPlaybackProtocol {
     }
 
     func pause() {
+#if STORE_EDITION
+        if externalPlaybackActive {
+            AppleMusicBridge.shared.pause()
+            return
+        }
+#endif
         // (62) WB §4.5：暂停淡出——斜坡到 0 后再真 pause，完
         // 成后恢复有效音量待下次起播（起播侧另有淡入斜坡）。
         let fade = fadeDuration()
@@ -174,6 +186,12 @@ final class PlaybackEngine: NSObject, ObservableObject, AudioPlaybackProtocol {
     }
 
     func togglePlayPause() {
+#if STORE_EDITION
+        if externalPlaybackActive {
+            AppleMusicBridge.shared.togglePlayPause()
+            return
+        }
+#endif
         // 只表达用户意图；状态由 KVO 收敛。
         if playbackState == .playing {
             pause()
@@ -274,6 +292,12 @@ final class PlaybackEngine: NSObject, ObservableObject, AudioPlaybackProtocol {
     }
 
     func stop() {
+#if STORE_EDITION
+        if externalPlaybackActive {
+            AppleMusicBridge.shared.pauseForLocalPlayback()
+            externalPlaybackActive = false
+        }
+#endif
         cancelCrossfade()
         fadeTimer?.invalidate()
         fadeTimer = nil
@@ -291,11 +315,64 @@ final class PlaybackEngine: NSObject, ObservableObject, AudioPlaybackProtocol {
         releaseSessionIfNeeded()
     }
 
+#if STORE_EDITION
+    // MARK: - 外部播放镜像（商店版 Apple Music 系统播放）
+
+    /// Apple Music 经 SystemMusicPlayer 在系统进程播放，引擎
+    /// 本体不发声，只镜像发布状态供胶囊/舞台消费；意图方法
+    /// （play/pause/toggle/seek）在外部态路由给桥。锁屏归
+    /// 系统音乐 App，NowPlayingController 在外部态不写。
+    private(set) var externalPlaybackActive = false
+
+    func beginExternalPlayback(track: FoliaTrack) {
+        cancelCrossfade()
+        fadeTimer?.invalidate()
+        fadeTimer = nil
+        activePlayer.pause()
+        teardownCurrentItemObservers()
+        activePlayer.replaceCurrentItem(with: nil)
+        currentItem = nil
+        externalPlaybackActive = true
+        if currentTrack?.id != track.id {
+            currentArtwork = nil
+            currentTime = 0
+        }
+        currentTrack = track
+        duration = track.duration > 0 ? track.duration : 0
+        playbackState = .waiting
+        isPlaying = false
+        Breadcrumbs.log("engine external begin track=\(track.id)")
+    }
+
+    func updateExternalPlayback(state: PlaybackState,
+                                time: TimeInterval,
+                                duration newDuration: TimeInterval) {
+        guard externalPlaybackActive else { return }
+        playbackState = state
+        isPlaying = state == .playing
+        currentTime = time
+        if newDuration > 0 { duration = newDuration }
+        onTimeSync?(time, state == .playing ? 1.0 : 0.0)
+    }
+
+    func setExternalArtwork(_ image: UIImage) {
+        guard externalPlaybackActive else { return }
+        currentArtwork = image
+    }
+#endif
+
     // MARK: - 唯一改曲入口（internal；唯一调用方是 QueueManager）
 
     /// 唯一改曲入口。调用图写死：一切改曲 → QueueManager → loadTrackAtCurrentIndex → engine.load。
     /// playableURL 由 QueueManager 按 track id 现换（在线 URL 有效期仅 1200 秒，不落库）。
     func load(track: FoliaTrack, playableURL: URL, artwork: UIImage?) {
+#if STORE_EDITION
+        // 本地播放接管：暂停系统播放器、撤外部镜像（互斥）。
+        if externalPlaybackActive {
+            AppleMusicBridge.shared.pauseForLocalPlayback()
+            externalPlaybackActive = false
+        }
+#endif
         // (66) DSD 通路：本地 .dsf 先经 DSDPlayback62 转换
         // （DoP 封装或 PCM 降级，条件与路径见该组件与面包
         // 屑 dsd66.*），产物以新地址重入本函数（扩展名已变
@@ -484,6 +561,12 @@ final class PlaybackEngine: NSObject, ObservableObject, AudioPlaybackProtocol {
     // MARK: - Seek（含竞态三件套）
 
     func seek(to seconds: TimeInterval) {
+#if STORE_EDITION
+        if externalPlaybackActive {
+            AppleMusicBridge.shared.seek(to: seconds)
+            return
+        }
+#endif
         let target = max(0, min(seconds, duration > 0 ? duration : seconds))
         // ① 松手 seek 时立即推乐观锚点。
         pendingSeek = true

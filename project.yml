@@ -293,6 +293,7 @@ targets:
           - DancingScript-Regular.ttf
         NSSupportsLiveActivities: true
         NSFaceIDUsageDescription: "解锁你的音乐日记本"
+        NSAppleMusicUsageDescription: "读取你的 Apple Music 资料库，把专辑和歌单封面铺上墙面，并通过系统播放器播放"
         NSPhotoLibraryAddUsageDescription: "把打印好的日记页存进你的相册"
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

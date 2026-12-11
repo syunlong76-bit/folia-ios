@@ -55,6 +55,14 @@ final class NowPlayingController: NSObject {
         }
         let engine = PlaybackEngine.shared
         let center = MPNowPlayingInfoCenter.default()
+#if STORE_EDITION
+        // Apple Music 系统播放期间锁屏归系统音乐 App，我方不写
+        // Now Playing、不与系统抢遥控命令。
+        if engine.externalPlaybackActive {
+            center.nowPlayingInfo = nil
+            return
+        }
+#endif
         guard let track = engine.currentTrack else {
             center.nowPlayingInfo = nil
             center.playbackState = .paused

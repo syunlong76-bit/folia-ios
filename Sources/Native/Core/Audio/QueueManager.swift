@@ -117,6 +117,10 @@ final class QueueManager: ObservableObject {
     /// 预取一首的播放地址入缓存（不装载、不起播）。已缓存或在途则跳过。
     func prefetchStream(for track: FoliaTrack) {
         guard track.sourceType != .local else { return }
+#if STORE_EDITION
+        // Apple Music 无取流地址可预取（系统播放器自理）。
+        guard track.sourceType != .appleMusic else { return }
+#endif
         let id = track.id
         streamCacheLock.lock()
         let cacheHit = streamURLCache[id].map {
@@ -495,6 +499,18 @@ final class QueueManager: ObservableObject {
         }
     }
 
+#if STORE_EDITION
+    /// Apple Music 系统侧切歌后的下标镜像（桥轮询调用，主线程）：
+    /// 只同步下标与快照，不重走 load（系统已在播，防双起播）。
+    func syncExternalCurrentIndex(_ index: Int) {
+        guard queue.indices.contains(index), index != currentIndex else { return }
+        currentIndex = index
+        updateCommandAvailability()
+        persistQueueSnapshot()
+        Breadcrumbs.log("queue external sync index=\(index)")
+    }
+#endif
+
     /// 从队列移除一首（播放页队列页签的 queueRemove 用）。移除当前曲时装载
     /// 落到该位置的下一首（越界回落最后一首）；队列清空则停播；移除当前曲
     /// 之前的歌只平移下标，不打断播放。
@@ -741,6 +757,13 @@ final class QueueManager: ObservableObject {
     func playNext(manual: Bool) {
         runOnMain { [weak self] in
             guard let self, !self.queue.isEmpty else { return }
+#if STORE_EDITION
+            // Apple Music 队列推进归系统播放器，下标由桥镜像回。
+            if self.currentTrack?.sourceType == .appleMusic {
+                AppleMusicBridge.shared.skipNext()
+                return
+            }
+#endif
             if self.playMode == .shuffle, self.queue.count > 1 {
                 var next = self.currentIndex
                 while next == self.currentIndex {
@@ -760,6 +783,12 @@ final class QueueManager: ObservableObject {
     func playPrevious() {
         runOnMain { [weak self] in
             guard let self, !self.queue.isEmpty else { return }
+#if STORE_EDITION
+            if self.currentTrack?.sourceType == .appleMusic {
+                AppleMusicBridge.shared.skipPrevious()
+                return
+            }
+#endif
             // 当前播放 >5 秒先回开头，否则切上一首。
             if self.engine.currentTime > 5 {
                 self.engine.seek(to: 0)
@@ -882,6 +911,19 @@ final class QueueManager: ObservableObject {
     private func loadTrackAtCurrentIndex() {
         // 本方法只在主线程调（经 runOnMain）。
         guard let track = currentTrack else { return }
+#if STORE_EDITION
+        // Apple Music 不取流：交系统播放桥起播并镜像状态。
+        if track.sourceType == .appleMusic {
+            loadGeneration += 1
+            consecutiveFailures = 0
+            clearLastError()
+            manualSelectionPending = false
+            DatabaseManager.shared.upsertTrack(track)
+            PlayHistoryStore.shared.recordPlay(track)
+            AppleMusicBridge.shared.handleLoad(track: track, index: currentIndex)
+            return
+        }
+#endif
         loadGeneration += 1
         let generation = loadGeneration
         let manual = loadIsManual
@@ -990,6 +1032,11 @@ final class QueueManager: ObservableObject {
             }
             let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             return documents.appendingPathComponent(relPath)
+#if STORE_EDITION
+        case .appleMusic:
+            // 不可达：loadTrackAtCurrentIndex 已分流给系统播放桥。
+            throw QueueError.localFileMissing(trackId: track.id)
+#endif
         }
     }
 
