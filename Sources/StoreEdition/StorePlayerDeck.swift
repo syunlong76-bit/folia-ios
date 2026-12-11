@@ -217,7 +217,8 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     private func targetSize() -> (CGFloat, CGFloat) {
         let hostW = superview?.bounds.width ?? 390
         if form == .thin { return (134, 24) }
-        let wide = landscape ? min(hostW - 32, 560) : min(hostW - 32, 366)
+        let wide = landscape ? min(max(hostW - 32, 280), 560)
+                             : min(max(hostW - 32, 280), 366)
         return (wide, 192)
     }
 
@@ -390,7 +391,16 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         // blur 会把细条一并藏掉（真机无播放条根因）。恒显示，
         // 收起态圆角收小成胶囊细条。
         blur.isHidden = false
-        if form == .thin { blur.layer.cornerRadius = 12 }
+        if form == .thin {
+            // v1.10.2 修：细条只露轨道/把手，展开态玻璃渐变/
+            // 边框/遮罩不得填充细条（真机怪异深色胶囊根因）。
+            blur.effect = nil
+            blur.layer.cornerRadius = 12
+            blur.layer.mask = nil
+            blur.layer.borderWidth = 0
+            bgGradient.isHidden = true
+            sheen.isHidden = true
+        }
         layer.shadowOpacity = form == .thin ? 0 : 0.45
         if form == .thin {
             buildThin()
@@ -518,6 +528,8 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
 
     /// 每款玻璃底色（样板渐变）与圆角、模糊材质明暗。
     private func applyGlass() {
+        bgGradient.isHidden = false
+        sheen.isHidden = false
         func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> CGColor {
             UIColor(red: r / 255, green: g / 255, blue: b / 255, alpha: a).cgColor
         }
