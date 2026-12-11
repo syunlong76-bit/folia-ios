@@ -146,7 +146,7 @@ final class StoreSettingsViewController: UIViewController {
                       get: { StorePrefs.autoHide },
                       set: { StorePrefs.autoHide = $0 }),
         ]))
-        stack.addArrangedSubview(group("特效", count: 3, rows: [
+        stack.addArrangedSubview(group("特效", count: 4, rows: [
             switchRow("sparkles", "歌词特效总开关", "关掉后舞台特效覆层消失",
                       get: { SettingsStore.miniPlayerThemeEffectsEnabled },
                       set: { SettingsStore.miniPlayerThemeEffectsEnabled = $0
@@ -159,6 +159,12 @@ final class StoreSettingsViewController: UIViewController {
             switchRow("circle.dotted", "墙面呼吸光晕", "正在播放封面的光晕与 EQ",
                       get: { StorePrefs.bool("wallGlow", true) },
                       set: { StorePrefs.setBool("wallGlow", $0) }),
+            // v1.9：在线歌词设备直连可关停（隐私政策口径）。
+            switchRow("text.quote", "在线歌词",
+                      "无本地歌词时直连 LRCLIB 匹配，关停后只用本地歌词",
+                      get: { StorePrefs.bool("lyricOnline", true) },
+                      set: { StorePrefs.setBool("lyricOnline", $0)
+                             Breadcrumbs.log("store.lyric online=\($0 ? 1 : 0)") }),
         ]))
         stack.addArrangedSubview(group("外观", count: 3, rows: [
             choiceRow("paintpalette", "主题", "界面主色",
@@ -184,18 +190,26 @@ final class StoreSettingsViewController: UIViewController {
                 self?.present(log, animated: true)
             },
         ]))
-        stack.addArrangedSubview(group("关于", count: 3, rows: [
+        stack.addArrangedSubview(group("关于", count: 4, rows: [
             actionRow("info.circle", "版本", "Virelai 3.7 (1) 商店版") { [weak self] in
                 self?.alert("版本", "Virelai 3.7 (1) 商店版")
             },
-            actionRow("hand.raised", "隐私", "音乐与日记只留在你的设备上") { [weak self] in
-                self?.alert("隐私",
-                            "本地导入的音乐、日记与偏好只保存在本机。Apple Music 资料库经系统授权读取，不上传。")
+            // v1.9 合规三页：隐私政策 / 致谢与署名（CC-BY
+            // 可见）/ 开源许可证（全文进包）。
+            actionRow("hand.raised", "隐私政策",
+                      "音乐与日记只留在你的设备上") { [weak self] in
+                self?.present(StoreLegalPageViewController(page: .privacy),
+                              animated: true)
             },
-            actionRow("heart.text.square", "致谢",
-                      "基于 Folia 的 iOS 全原生重制") { [weak self] in
-                self?.alert("致谢",
-                            "Virelai 基于 Folia 的 iOS 全原生重制，感谢开源社区。")
+            actionRow("heart.text.square", "致谢与署名",
+                      "圣诞小镇模型与字体署名") { [weak self] in
+                self?.present(StoreLegalPageViewController(page: .credits),
+                              animated: true)
+            },
+            actionRow("doc.text", "开源许可证",
+                      "字体与开源组件许可证全文") { [weak self] in
+                self?.present(StoreLegalPageViewController(page: .licenses),
+                              animated: true)
             },
         ]))
         let hint = UILabel()

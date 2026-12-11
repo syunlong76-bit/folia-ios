@@ -512,6 +512,15 @@ final class AppleMusicService {
     }
 
     var catalogPlayable: Bool { canPlayCatalog }
+
+    /// v1.9 搜索集合登记：Catalog/资料库搜到的专辑/歌单
+    /// 登记进墙 id 表，歌单页 preparePlayback 同通路取曲。
+    func registerSearchAlbum(_ album: Album) {
+        albumsByWallId["am_album_\(album.id.rawValue)"] = album
+    }
+    func registerSearchPlaylist(_ playlist: Playlist) {
+        playlistsByWallId["am_playlist_\(playlist.id.rawValue)"] = playlist
+    }
 }
 
 /// 系统播放桥：SystemMusicPlayer 的状态镜像进 PlaybackEngine

@@ -761,9 +761,9 @@ final class HomeWallViewController: UIViewController,
         // (62) 每次露面重读资料库界面选择（设置页改动后回墙生效，
         // 与工具条布局钮同状态源）＋侧栏分区显隐。
 #if STORE_EDITION
-        // v1.5 控制台删除后无布局切换入口：商店版恒照片墙
-        // 形态，存量网格偏好不生效（防卡在无入口的网格态）。
-        if seamGridMode { seamGridMode = false }
+        // v1.9 网格形态入口恢复（功能卡「更多」菜单切换）：
+        // 存量网格偏好照常生效，不再强制照片墙。
+        Breadcrumbs.log("store.wall grid=\(seamGridMode ? 1 : 0)")
 #else
         let wantGrid = SettingsStore.librarySuiteChoice == 1
         if wantGrid != seamGridMode { seamToggleLayout() }
@@ -3873,10 +3873,8 @@ extension HomeWallViewController {
     }
 
     func installSeamChrome() {
-#if STORE_EDITION
-        // v1.5：控制台删除后恒照片墙形态（见 viewDidAppear）。
-        seamGridMode = false
-#endif
+        // v1.9：商店版网格形态恢复，初始形态读持久偏好
+        // （seamGridMode 初值），切换入口在功能卡「更多」。
         // (62) WD §1 墙后层：插在墙画布之下，画布底色改透使
         // 墙后画面（透光封面/模糊/墙后歌词）可见；网格画布
         // 本就 clear 不受影响。墙几何本体不动。
@@ -4021,13 +4019,19 @@ extension HomeWallViewController {
 #endif
 
 #if !STORE_EDITION
-        buildSeamFilterBar(below: toolbar)
+        buildSeamFilterBar(below: toolbar.bottomAnchor)
+        buildSeamImmersiveExitRecognizer77()
+#else
+        // v1.9 标题过滤/沉浸入口恢复：过滤条锚安全区顶，
+        // 沉浸退出识别器同内测装配；入口在功能卡「更多」
+        // （中缝不恢复，缝功能以封面功能卡为准）。
+        buildSeamFilterBar(below: view.safeAreaLayoutGuide.topAnchor)
         buildSeamImmersiveExitRecognizer77()
 #endif
         Breadcrumbs.log("wall.seam.installed grid=\(seamGridMode)")
     }
 
-    private func buildSeamFilterBar(below toolbar: SeamToolbarView) {
+    private func buildSeamFilterBar(below anchor: NSLayoutYAxisAnchor) {
         let bar = UIView()
         bar.isHidden = true
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -4068,7 +4072,7 @@ extension HomeWallViewController {
             blur.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
             bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-            bar.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 6),
+            bar.topAnchor.constraint(equalTo: anchor, constant: 6),
             bar.heightAnchor.constraint(equalToConstant: 44),
             field.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 14),
             field.trailingAnchor.constraint(equalTo: clear.leadingAnchor, constant: -8),
@@ -4301,10 +4305,90 @@ extension HomeWallViewController {
                     self?.openNativeStageFromHome()
                 })
         }
+        // v1.9 纯入口恢复批（审计 §4.1 高频项）：代码在包内
+        // 被栅栏/无入口关掉的逐项打开，入口汇聚功能卡
+        // 「更多」（中缝不恢复，缝功能以封面功能卡为准）。
+        // 每项真动作＋桥日志落痕 store.entry19.*。
+        sheet.addAction(UIAlertAction(
+            title: seamGridMode ? "墙面形态：网格（切照片墙）"
+                                : "墙面形态：照片墙（切网格）",
+            style: .default) { [weak self] _ in
+                guard let self else { return }
+                self.seamToggleLayout()
+                Breadcrumbs.log("store.entry19 grid=\(self.seamGridMode ? 1 : 0)")
+            })
+        sheet.addAction(UIAlertAction(
+            title: "按标题过滤", style: .default) { [weak self] _ in
+                self?.seamShowFilterBar()
+                Breadcrumbs.log("store.entry19 filter=show")
+            })
+        sheet.addAction(UIAlertAction(
+            title: "沉浸全屏", style: .default) { [weak self] _ in
+                self?.seamSetImmersive(true)
+                Breadcrumbs.log("store.entry19 immersive=on")
+            })
+        let sleepTitle = SleepTimerController.shared.isActive
+            ? "睡眠定时（已设 \(SleepTimerController.shared.activePresetMinutes ?? 0) 分钟）"
+            : "睡眠定时"
+        sheet.addAction(UIAlertAction(
+            title: sleepTitle, style: .default) { [weak self] _ in
+                self?.presentStoreSleepTimer19()
+            })
+        sheet.addAction(UIAlertAction(
+            title: "听歌统计", style: .default) { [weak self] _ in
+                guard let self else { return }
+                ListenStats87ViewController.present(from: self)
+                Breadcrumbs.log("store.entry19 stats=open")
+            })
+        sheet.addAction(UIAlertAction(
+            title: "最近播放", style: .default) { [weak self] _ in
+                guard let self else { return }
+                let recent = StoreRecentViewController()
+                recent.modalPresentationStyle = .fullScreen
+                self.present(recent, animated: true)
+                Breadcrumbs.log("store.entry19 recent=open")
+            })
+        sheet.addAction(UIAlertAction(
+            title: WallLight82.isOn ? "灯：开（关灯聚焦）" : "灯：关（开灯整墙亮）",
+            style: .default) { _ in
+                let next = !WallLight82.isOn
+                WallLight82.setOn(next, source: "store-more19")
+                Breadcrumbs.log("store.entry19 light=\(next ? 1 : 0)")
+            })
+        sheet.addAction(UIAlertAction(
+            title: "草稿本", style: .default) { [weak self] _ in
+                self?.toggleSketchbook82()
+                Breadcrumbs.log("store.entry19 sketchbook=toggle")
+            })
         sheet.addAction(UIAlertAction(
             title: "重新读取资料库", style: .default) { [weak self] _ in
                 self?.loadStoreEntries(force: true)
             })
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = view
+            pop.sourceRect = CGRect(x: view.bounds.midX,
+                                    y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
+    }
+
+    /// v1.9 睡眠定时入口：预设档菜单直达 SleepTimerController
+    /// （与队列面板/命令面板同源同档），到期自动暂停。
+    private func presentStoreSleepTimer19() {
+        let sheet = UIAlertController(title: "睡眠定时", message: nil,
+                                      preferredStyle: .actionSheet)
+        let active = SleepTimerController.shared.activePresetMinutes
+        for minutes in SleepTimerController.presets {
+            let title = minutes == 0 ? "关闭" : "\(minutes) 分钟"
+            let mark = (SleepTimerController.shared.isActive
+                        && active == minutes) ? " ✓" : ""
+            sheet.addAction(UIAlertAction(
+                title: title + mark, style: .default) { _ in
+                    SleepTimerController.shared.set(minutes: minutes)
+                    Breadcrumbs.log("store.entry19 sleep=\(minutes)")
+                })
+        }
         sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
         if let pop = sheet.popoverPresentationController {
             pop.sourceView = view

@@ -227,6 +227,18 @@ final class StorePlaylistPageViewController: UIViewController,
     // MARK: 数据
 
     private func loadTracks() {
+        // v1.9 本地集合（搜索本地专辑/本地歌单）：曲目直读
+        // 注册表，不走 MusicKit 取曲。
+        if let local = StoreSearch19.localCollections[wallId] {
+            tracks = local
+            songs = []
+            filtered = Array(tracks.indices)
+            countLabel.text = "\(tracks.count) 首"
+            collection.reloadData()
+            Breadcrumbs.log("store.playlist16 local loaded "
+                + "wallId=\(wallId) n=\(tracks.count)")
+            return
+        }
         spinner.startAnimating()
         Task { [weak self] in
             guard let self else { return }
@@ -265,6 +277,12 @@ final class StorePlaylistPageViewController: UIViewController,
     private func play(at trackIndex: Int) {
         guard tracks.indices.contains(trackIndex) else { return }
         Breadcrumbs.log("store.playlist16 play at=\(trackIndex)")
+        if songs.isEmpty {
+            // 本地集合：本地曲走 QueueManager 既有通路。
+            QueueManager.shared.setQueue(
+                tracks, startingAt: trackIndex, source: "search19-local")
+            return
+        }
         AppleMusicBridge.shared.playCollection(
             wallId: wallId, tracks: tracks, songs: songs,
             startingAt: trackIndex)

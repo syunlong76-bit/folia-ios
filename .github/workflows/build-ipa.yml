@@ -60,6 +60,12 @@ jobs:
           path: Folia-unsigned.ipa
           if-no-files-found: error
 
+      # v1.9 合规止血：ChristmasWeb 双 target 共用，内测包已在
+      # 上方打包完毕，此处剥离 Last Christmas 残码再建商店版，
+      # 内测清单对账不受影响。
+      - name: Strip Christmas residual for store edition
+        run: python3 scripts/store_strip_christmas.py
+
       - name: Build store edition (unsigned)
         run: |
           xcodebuild             -project Folia.xcodeproj             -scheme FoliaStore             -configuration Release             -sdk iphoneos             -derivedDataPath build/DDStore             CODE_SIGNING_ALLOWED=NO             CODE_SIGNING_REQUIRED=NO             CODE_SIGN_IDENTITY=""             build

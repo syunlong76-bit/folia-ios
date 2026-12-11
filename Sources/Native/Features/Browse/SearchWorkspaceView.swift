@@ -20,6 +20,9 @@ struct SearchCollection: Identifiable {
     /// 歌单 = 播放量（原始计数）；专辑 = nil。
     let playCount: Int?
     let trackCount: Int
+    /// v1.9 商店版集合键（am_album_/am_playlist_/local_*）：
+    /// 呈现器据此开商店歌单页；内测版恒 nil、行为不变。
+    var storeKey: String? = nil
 }
 
 /// 搜索页（SearchWorkspace）原生移植（移植规格 port-spec-search-player.md 第一节）。
@@ -1225,14 +1228,39 @@ struct SearchWorkspaceView: View {
             }
         }
 #else
-        // 商店版无平台搜索取数：落空结果态（不发任何请求）。
-        songs = []
-        collections = []
-        totalCount = 0
+        // v1.9 搜索换源：Apple Music Catalog＋资料库＋本地
+        // 三源（StoreSearch19），结果形状与页面语义不变。
+        guard offset == 0 else {
+            isSearching = false
+            isLoadingMore = false
+            return
+        }
+        let term = submittedQuery
+        switch kind {
+        case .song:
+            let tracks = await StoreSearch19.searchSongs(term: term)
+            guard generation == searchGeneration else { return }
+            songs = tracks.map {
+                SongItem(track: $0, isUnavailable: false, hasVideo: false)
+            }
+            totalCount = songs.count
+        case .album, .playlist:
+            let items = await StoreSearch19.searchCollections(
+                term: term, album: kind == .album)
+            guard generation == searchGeneration else { return }
+            collections = items
+            totalCount = items.count
+        }
         hasSearched = true
         searchFailed = false
         isSearching = false
         isLoadingMore = false
+        Task {
+            try? await Task.sleep(nanoseconds: 30_000_000)
+            if generation == searchGeneration { entered = true }
+        }
+        Breadcrumbs.log("store.search done kind=\(kind.label) "
+            + "n=\(kind == .song ? songs.count : collections.count)")
 #endif
     }
 

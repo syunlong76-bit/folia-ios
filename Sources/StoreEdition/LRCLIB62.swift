@@ -56,6 +56,12 @@ enum LRCLIB62 {
     private static var inFlight: [String: Task<Outcome, Never>] = [:]
 
     static func syncedLyrics(track: FoliaTrack) async -> Outcome {
+        // v1.9：在线歌词可关停（设置→特效→在线歌词），
+        // 关停后不直连、不读在线缓存，只走本地歌词通路。
+        guard StorePrefs.bool("lyricOnline", true) else {
+            Breadcrumbs.log("lrclib.disabled track=\(track.id)")
+            return .miss
+        }
         let key = cacheKey(track: track)
         if let cached = readCache(key: key) {
             Breadcrumbs.log("lrclib.cache track=\(track.id)"

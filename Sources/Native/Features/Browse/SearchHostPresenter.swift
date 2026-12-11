@@ -44,10 +44,16 @@ enum SearchHostPresenter {
             },
             onPlaySong: { song, queue in
                 Breadcrumbs.log("search.play track=\(song.id) queue=\(queue.count)")
+#if STORE_EDITION
+                // v1.9：AM 曲须备 Song 本体进系统队列，本地曲
+                // 走 QueueManager（StoreSearch19 分源组队）。
+                StoreSearch19.play(song: song, queue: queue)
+#else
                 QueueManager.shared.setQueue(
                     queue,
                     startingAt: queue.firstIndex { $0.id == song.id } ?? 0,
                     source: "search")
+#endif
             },
             onOpenCollection: { [weak container] collection in
                 guard let container else { return }
@@ -66,6 +72,20 @@ enum SearchHostPresenter {
     private static func presentCollection(_ collection: SearchCollection,
                                           from presenter: UIViewController) {
         Breadcrumbs.log("search.openCollection kind=\(collection.kind) id=\(collection.id)")
+#if STORE_EDITION
+        // v1.9：商店版集合开商店歌单页四形态（与墙点卡同页），
+        // 本地集合曲目经 StoreSearch19.localCollections 直读。
+        if let wallId = collection.storeKey {
+            Breadcrumbs.log("store.search openCollection wallId=\(wallId)")
+            let page = StorePlaylistPageViewController(
+                wallId: wallId, title: collection.name,
+                subtitle: collection.ownerName,
+                coverUrl: collection.coverURL?.absoluteString)
+            page.modalPresentationStyle = .fullScreen
+            presenter.present(page, animated: true)
+            return
+        }
+#endif
         let mapped = ExploreCollection(
             kind: collection.kind == .album ? .album : .playlist,
             id: collection.id,
