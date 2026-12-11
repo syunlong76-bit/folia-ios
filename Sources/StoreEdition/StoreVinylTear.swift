@@ -376,7 +376,7 @@ final class StoreVinylTearView: UIView, UIGestureRecognizerDelegate {
             shell.rot.to(reduced ? 0 : -2); shell.alpha.to(1)
             let c = center(tlX: size * 0.06, tlY: size * 0.06,
                            side: discSize)
-            for e in [inner, disc] {
+            for e in [inner!, disc!] {
                 e.cx.to(c.x); e.cy.to(c.y); e.sx.to(1); e.sy.to(1)
                 e.alpha.to(1)
             }
@@ -508,7 +508,7 @@ final class StoreVinylTearView: UIView, UIGestureRecognizerDelegate {
         guard !finished, shell != nil else { return }
         totalT += dt
         phaseT += dt
-        for e in [shell, inner, disc] { e.step(dt) }
+        for e in [shell!, inner!, disc!] { e.step(dt) }
         dimS.step(dt); armRot.step(dt); armO.step(dt)
 
         switch phase {
@@ -578,7 +578,7 @@ final class StoreVinylTearView: UIView, UIGestureRecognizerDelegate {
     private func render() {
         blurView.alpha = dimS.x
         dimView.alpha = dimS.x
-        for e in [disc, inner, shell] {
+        for e in [disc!, inner!, shell!] {
             e.view.center = CGPoint(x: e.cx.x, y: e.cy.x)
             // 唱片旋转只走 rotor（反光楔静止），实体层只缩放
             let rot = e.view === discView ? 0 : e.rot.x

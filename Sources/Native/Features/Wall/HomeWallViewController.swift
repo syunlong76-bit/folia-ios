@@ -1658,7 +1658,7 @@ final class HomeWallViewController: UIViewController,
                 .playWallSong(wallId: wallId) else { return }
             let key = "store.vinyl.unsealed.\(track.id)"
             let unsealed = UserDefaults.standard.bool(forKey: key)
-            let hostView = view
+            guard let hostView = view else { return }
             Task { @MainActor in
                 var image: UIImage?
                 if let url = track.artworkURL,
