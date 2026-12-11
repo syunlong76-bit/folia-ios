@@ -224,6 +224,16 @@ targets:
         - "Native/Features/Browse/AddToPlaylistViewController.swift"
         - "Native/Features/Player/Comments87.swift"
         - "Native/Features/Wall/CloudDriveViewController.swift"
+        # v1.10 封面墙几何原创重写：旧 Core/Wall 几何整目录
+        # 不进商店包，商店版走 StoreEdition/MosaicWallGeometry
+        # 自研种子切分拼贴（拼贴墙），内测版原样保留。
+        - "Native/Core/Wall/BravaisFinite.swift"
+        - "Native/Core/Wall/ExploreLayout.swift"
+        - "Native/Core/Wall/LotGeometry.swift"
+        - "Native/Core/Wall/LotTables.swift"
+        - "Native/Core/Wall/StartTile.swift"
+        - "Native/Core/Wall/WallGeometry.swift"
+        - "Native/Core/Wall/WallTables.swift"
         - "Native/Features/Workbench/WorkbenchOverlayHostView.swift"
         - "Native/Features/Workbench/WorkbenchCommon.swift"
         - "Native/Features/Workbench/WorkbenchRadioViewController.swift"

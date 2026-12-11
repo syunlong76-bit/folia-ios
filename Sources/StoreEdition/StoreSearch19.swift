@@ -54,10 +54,15 @@ enum StoreSearch19 {
         let local = LocalLibrary62.shared.tracks.filter {
             matches(term, [$0.title, $0.artist, $0.album])
         }
-        // 资料库：MusicLibraryRequest 拉取后本地过滤（上限
-        // 500 首，超出部分靠 Catalog 兜底）。
+        // 授权未决时先请授权（Catalog 与资料库都依赖它；
+        // v1.9 真机搜回音哥只出资料库 3 条，Catalog 静默
+        // 失败无声，v1.10 全程落痕定位）。
+        if MusicAuthorization.currentStatus == .notDetermined {
+            _ = await MusicAuthorization.request()
+        }
+        let auth = MusicAuthorization.currentStatus
         var library: [FoliaTrack] = []
-        if MusicAuthorization.currentStatus == .authorized {
+        if auth == .authorized {
             var req = MusicLibraryRequest<Song>()
             req.limit = 500
             if let resp = try? await req.response() {
@@ -69,30 +74,118 @@ enum StoreSearch19 {
                 library = hits.map(foliaTrack)
             }
         }
-        // Catalog：MusicCatalogSearchRequest 真搜。
+        // Catalog 主路：MusicCatalogSearchRequest 真搜，
+        // 单曲＋艺人双类型、includeTopResults，结果量级
+        // 对齐官方（上限 25/类型）。
         var catalog: [FoliaTrack] = []
         var catalogOK = 0
+        var catalogError = ""
         do {
-            var req = MusicCatalogSearchRequest(term: term,
-                                                types: [Song.self])
+            var req = MusicCatalogSearchRequest(
+                term: term, types: [Song.self, Artist.self])
             req.limit = 25
+            req.includeTopResults = true
             let resp = try await req.response()
             resp.songs.forEach(register)
             catalog = resp.songs.map(foliaTrack)
+            // 艺人命中时补拉其热门单曲，官方搜索同口径。
+            if catalog.count < 10, let artist = resp.artists.first {
+                let detailed = try? await artist.with([.topSongs])
+                if let top = detailed?.topSongs {
+                    top.forEach(register)
+                    let known = Set(catalog.map(\.id))
+                    catalog += top.map(foliaTrack)
+                        .filter { !known.contains($0.id) }
+                }
+            }
             catalogOK = 1
         } catch {
+            catalogError = String(describing: error)
             Breadcrumbs.log("store.search catalog-songs failed "
-                + "error=\(error.localizedDescription)")
+                + "auth=\(auth) error=\(catalogError)")
+        }
+        // Catalog 兜底：未签名侧载无 MusicKit entitlement
+        // 时目录搜索会被系统拒（资料库通、目录不通正是
+        // 此症）。走苹果官方 iTunes Search API 公开目录
+        // （无需授权），trackId 即 Apple Music 目录 id，
+        // 点播时按 id 现取 Song 进系统队列。CN 区该 API
+        // 音乐类恒空（2026-12-11 实测回音哥/Jay Chou
+        // 均为 0），故按 HK→TW→US 顺序取首个有结果区。
+        var itunesCount = 0
+        if catalog.isEmpty {
+            let fallback = await itunesSearchSongs(term: term)
+            itunesCount = fallback.count
+            catalog = fallback
+        }
+        // 排序：Catalog 在前（量级对齐官方），资料库与
+        // 本地作补充；来源标注进专辑字段尾。
+        func tag(_ tracks: [FoliaTrack], _ label: String)
+            -> [FoliaTrack] {
+            tracks.map { t in
+                FoliaTrack(id: t.id, sourceType: t.sourceType,
+                           title: t.title, artist: t.artist,
+                           album: t.album.isEmpty ? label
+                               : t.album + " · " + label,
+                           duration: t.duration,
+                           artworkURL: t.artworkURL)
+            }
         }
         var seen = Set<String>()
-        let merged = (local + library + catalog).filter {
+        let merged = (tag(catalog, "Apple Music")
+                      + tag(library, "资料库")
+                      + tag(local, "本地")).filter {
             seen.insert($0.id).inserted
         }
         Breadcrumbs.log("store.search songs term=\(term) "
-            + "local=\(local.count) library=\(library.count) "
-            + "catalog=\(catalog.count) catalogOK=\(catalogOK) "
+            + "auth=\(auth) local=\(local.count) "
+            + "library=\(library.count) catalog=\(catalog.count) "
+            + "catalogOK=\(catalogOK) itunes=\(itunesCount) "
             + "merged=\(merged.count)")
         return merged
+    }
+
+    /// iTunes Search API 公开目录兜底（官方接口，无授权）。
+    private static func itunesSearchSongs(term: String) async
+        -> [FoliaTrack] {
+        for country in ["HK", "TW", "US"] {
+            var comps = URLComponents(
+                string: "https://itunes.apple.com/search")!
+            comps.queryItems = [
+                URLQueryItem(name: "term", value: term),
+                URLQueryItem(name: "media", value: "music"),
+                URLQueryItem(name: "entity", value: "song"),
+                URLQueryItem(name: "limit", value: "50"),
+                URLQueryItem(name: "country", value: country),
+            ]
+            guard let url = comps.url,
+                  let (data, _) = try? await URLSession.shared
+                      .data(from: url),
+                  let obj = try? JSONSerialization.jsonObject(
+                      with: data) as? [String: Any],
+                  let results = obj["results"] as? [[String: Any]],
+                  !results.isEmpty else { continue }
+            let tracks: [FoliaTrack] = results.compactMap { r in
+                guard let trackId = r["trackId"] as? Int,
+                      let title = r["trackName"] as? String
+                else { return nil }
+                let artwork = (r["artworkUrl100"] as? String)
+                    .map { $0.replacingOccurrences(
+                        of: "100x100", with: "600x600") }
+                return FoliaTrack(
+                    id: "am_\(trackId)", sourceType: .appleMusic,
+                    title: title,
+                    artist: r["artistName"] as? String ?? "",
+                    album: r["collectionName"] as? String ?? "",
+                    duration: Double(r["trackTimeMillis"] as? Int ?? 0)
+                        / 1000,
+                    artworkURL: artwork.flatMap(URL.init(string:)))
+            }
+            Breadcrumbs.log("store.search itunes country=\(country) "
+                + "n=\(tracks.count)")
+            if !tracks.isEmpty { return tracks }
+        }
+        Breadcrumbs.log("store.search itunes all-empty term=\(term)")
+        return []
     }
 
     // MARK: 专辑 / 歌单三源

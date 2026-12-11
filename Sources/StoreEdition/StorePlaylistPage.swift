@@ -274,18 +274,33 @@ final class StorePlaylistPageViewController: UIViewController,
         collection.reloadData()
     }
 
-    private func play(at trackIndex: Int) {
+    private func play(at trackIndex: Int,
+                      coverImage: UIImage? = nil,
+                      sourceRect: CGRect? = nil) {
         guard tracks.indices.contains(trackIndex) else { return }
         Breadcrumbs.log("store.playlist16 play at=\(trackIndex)")
         if songs.isEmpty {
-            // 本地集合：本地曲走 QueueManager 既有通路。
             QueueManager.shared.setQueue(
                 tracks, startingAt: trackIndex, source: "search19-local")
-            return
+        } else {
+            AppleMusicBridge.shared.playCollection(
+                wallId: wallId, tracks: tracks, songs: songs,
+                startingAt: trackIndex)
         }
-        AppleMusicBridge.shared.playCollection(
-            wallId: wallId, tracks: tracks, songs: songs,
-            startingAt: trackIndex)
+        // v1.10 黑胶手撕仪式（Miller 令，样板 v3 五段移植）：
+        // 先起播＋展开播放台，再呈现拆封→抽片→划入落针；
+        // 膜只撕一次，按曲目 id 持久化已拆封。
+        deck.setExpanded(true)
+        view.layoutIfNeeded()
+        let track = tracks[trackIndex]
+        let key = "store.vinyl.unsealed.\(track.id)"
+        StoreVinylTearView.present(
+            coverImage: coverImage, title: track.title,
+            alreadyUnsealed: UserDefaults.standard.bool(forKey: key),
+            in: view, dockRect: deck.frame,
+            sourceRect: sourceRect) {
+            UserDefaults.standard.set(true, forKey: key)
+        }
     }
 
     // MARK: 集合与四形态布局
@@ -377,13 +392,21 @@ final class StorePlaylistPageViewController: UIViewController,
             withReuseIdentifier: "track16",
             for: indexPath) as! StoreTrackCell16
         cell.configure(track: track, index: trackIndex, mode: mode)
-        cell.onPlay = { [weak self] in self?.play(at: trackIndex) }
+        cell.onPlay = { [weak self, weak cell] in
+            guard let self, let cell else { return }
+            self.play(at: trackIndex, coverImage: cell.coverImage,
+                      sourceRect: cell.convert(cell.bounds, to: self.view))
+        }
         return cell
     }
 
     func collectionView(_ cv: UICollectionView,
                         didSelectItemAt indexPath: IndexPath) {
-        play(at: filtered[indexPath.item])
+        let cell = cv.cellForItem(at: indexPath)
+        let image = (cell as? StoreTrackCell16)?.coverImage
+            ?? (cell as? StorePosterCell16)?.coverImage
+        play(at: filtered[indexPath.item], coverImage: image,
+             sourceRect: cell.map { $0.convert($0.bounds, to: view) })
     }
 
     func collectionView(_ cv: UICollectionView,
@@ -453,6 +476,7 @@ final class StoreTrackCell16: UICollectionViewCell {
     var onPlay: (() -> Void)?
     private let indexLabel = UILabel()
     private let cover = UIImageView()
+    var coverImage: UIImage? { cover.image }
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
     private let heartButton = UIButton(type: .system)
@@ -586,6 +610,7 @@ final class StoreTrackCell16: UICollectionViewCell {
 /// 海报形态 cell：整页大封面＋歌名歌手（左右滑选歌，点按起播）。
 final class StorePosterCell16: UICollectionViewCell {
     private let cover = UIImageView()
+    var coverImage: UIImage? { cover.image }
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
 

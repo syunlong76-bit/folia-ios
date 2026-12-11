@@ -136,24 +136,33 @@ final class StoreFunctionCardView: UIView {
         refreshLayoutSelection()
     }
 
-    /// 手动帧布局 4 列×2 行：钮宽＝(卡宽−2×8−3×6)/4，
-    /// 208pt 卡面钮宽 43.5、钮高 (128−16−6)/2＝53，热区
-    /// 约 44×53 不重叠；卡面更小时等比收缩不叠压。
+    /// 手动帧布局 4 列×2 行（v1.10 修图标挤兑：Miller
+    /// 截图卡面被墙几何拉成竖长条，旧版钮宽高各随卡面
+    /// 拉伸，八钮变长胶囊挤在一起）。新口径：钮恒为正
+    /// 方形，边长取格子短边并封顶 64，整组网格在卡面
+    /// 内居中——卡面任意比例（竖长/横宽）钮不变形、
+    /// 图标居中、热区不小于格子短边。
     override func layoutSubviews() {
         super.layoutSubviews()
         let pad: CGFloat = 8, gap: CGFloat = 6
         let cols = 4, rows = 2
-        let w = max((bounds.width - pad * 2 - gap * CGFloat(cols - 1))
-                    / CGFloat(cols), 1)
-        let h = max((bounds.height - pad * 2 - gap * CGFloat(rows - 1))
-                    / CGFloat(rows), 1)
+        let cellW = max((bounds.width - pad * 2
+                         - gap * CGFloat(cols - 1)) / CGFloat(cols), 1)
+        let cellH = max((bounds.height - pad * 2
+                         - gap * CGFloat(rows - 1)) / CGFloat(rows), 1)
+        let side = min(min(cellW, cellH), 64)
+        let gridW = side * CGFloat(cols) + gap * CGFloat(cols - 1)
+        let gridH = side * CGFloat(rows) + gap * CGFloat(rows - 1)
+        let originX = (bounds.width - gridW) / 2
+        let originY = (bounds.height - gridH) / 2
         let all = buttons.map(\.button)
             + (layoutButton.map { [$0] } ?? [])
         for (i, b) in all.enumerated() {
             let col = CGFloat(i % cols), row = CGFloat(i / cols)
-            b.frame = CGRect(x: pad + col * (w + gap),
-                             y: pad + row * (h + gap),
-                             width: w, height: h)
+            b.frame = CGRect(x: originX + col * (side + gap),
+                             y: originY + row * (side + gap),
+                             width: side, height: side)
+            b.layer.cornerRadius = min(14, side * 0.28)
         }
     }
 
