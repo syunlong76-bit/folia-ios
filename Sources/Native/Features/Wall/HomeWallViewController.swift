@@ -4309,7 +4309,7 @@ extension HomeWallViewController {
         NSLayoutConstraint.activate([
             deck.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             deck.bottomAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
+                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -6),
         ])
         storeDeck = deck
         let gear = UIButton(type: .system)

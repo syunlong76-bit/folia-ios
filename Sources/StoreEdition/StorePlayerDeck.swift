@@ -4,16 +4,18 @@ import AVFoundation
 import AVKit
 import Combine
 
-/// 商店版播放台偏好（v1.4）：四款样式 + 自动隐藏等，UserDefaults
-/// 持久化，变更广播供墙面/舞台两台与设置页同步。
+/// 商店版播放台偏好（v4 三款）：样式 + 自动隐藏，UserDefaults
+/// 持久化，变更广播供墙面/舞台两台与设置页同步。旧四款存量
+/// 值钳到 0...2（旧 3 极简细线台落新 3 细线）。
 enum StorePrefs {
     static let changed = Notification.Name("StorePrefsChanged14")
     private static func post() {
         NotificationCenter.default.post(name: changed, object: nil)
     }
     static var deckStyle: Int {
-        get { UserDefaults.standard.integer(forKey: "store.deckStyle") }
-        set { UserDefaults.standard.set(min(max(newValue, 0), 3),
+        get { min(max(UserDefaults.standard.integer(
+            forKey: "store.deckStyle"), 0), 2) }
+        set { UserDefaults.standard.set(min(max(newValue, 0), 2),
                                         forKey: "store.deckStyle"); post() }
     }
     static var autoHide: Bool {
@@ -32,20 +34,34 @@ enum StorePrefs {
     static func setInt(_ key: String, _ v: Int) {
         UserDefaults.standard.set(v, forKey: "store." + key); post()
     }
-    static let styleNames = ["流体胶囊", "弥散光晕岛", "黑胶唱片台", "极简细线台"]
+    static let styleNames = ["原生静默", "唱片店", "细线"]
+    static let styleDescs = ["大封面居中，信息左对齐",
+                             "左封面右信息，编辑排版",
+                             "小封面大字标题，发丝线分隔"]
 }
 
-/// 四款播放台（样板 v3 构图）：同一容器流体形变（宽/高/圆角同
-/// 弹簧、可打断），内容按款重建交叉淡化。功能全真，数据源只走
-/// PlaybackEngine / QueueManager / LikesStore 发布面。
-/// 形态：expanded 展开卡 / compact 收起胶囊 / thin 5 秒细条。
+/// v4 三款播放台（Miller 2026-12-11 审样板 v4 三款都过，替换
+/// v1.4 四款）。铁律：界面无色、封面有色；氛围光只许顶部淡
+/// 层（封面平均色 ≤16% 不透明、径向衰减）。数值构图按样板
+/// dock-v4.html：毛玻璃底、0.5 发丝边、展开内边距 22/18、
+/// 字阶 19/15/12.5、进度 4 轨道白填充、控制三键居中播放键
+/// 64、次级行 44 细线图标。
+///
+/// 收起态（Miller 追加定版）：与系统 Home Indicator 同尺寸
+/// 细条（134×5、圆角 2.5），带播放进度填充；容器高 24 供
+/// 点按热区，细条居中。宿主把台底锚在安全区底边上方 6pt，
+/// 细条恒在 Home Indicator 上方、不重叠。点细条展开，展开
+/// 态点非控件区/下滑收回细条，5 秒无操作自动收（设置可关）。
+/// 长按任意形态弹三款选择 sheet。横屏展开态左右分栏
+/// （封面左、信息与控制右），竖屏纵向排布。
 final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
 
     var onLyricsTapped: (() -> Void)?
 
-    private enum Form { case expanded, compact, thin }
-    private var form: Form = .compact
+    private enum Form { case thin, expanded }
+    private var form: Form = .thin
     private var style: Int { StorePrefs.deckStyle }
+    private var landscape = false
 
     private let blur = UIVisualEffectView(
         effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
@@ -59,16 +75,17 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
 
     // 重建后回填的活控件
     private var coverView: UIImageView?
+    private var coverTitleLabel: UILabel?
+    private var coverAlbumLabel: UILabel?
     private var titleLabel: UILabel?
     private var artistLabel: UILabel?
     private var albumLabel: UILabel?
     private var playButton: UIButton?
     private var likeButton: UIButton?
     private var progress: StoreProgressView?
-    private var discView: UIView?
-    private var tonearm: UIView?
-    private var haloLayer: CAGradientLayer?
-    private var ambientColor: UIColor = UIColor(red: 0.35, green: 0.3, blue: 0.95, alpha: 1)
+    private var thinFill: UIView?
+    private var thinFillWidth: NSLayoutConstraint?
+    private var ambientColor = UIColor(white: 0.5, alpha: 1)
     private var lastTrackId: String?
 
     override init(frame: CGRect) {
@@ -81,10 +98,14 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
 
         blur.translatesAutoresizingMaskIntoConstraints = false
         blur.clipsToBounds = true
+        blur.backgroundColor = UIColor(red: 28 / 255, green: 28 / 255,
+                                       blue: 32 / 255, alpha: 0.72)
+        blur.layer.borderWidth = 0.5
+        blur.layer.borderColor = UIColor.white.withAlphaComponent(0.14).cgColor
         addSubview(blur)
         glowLayer.type = .radial
         glowLayer.startPoint = CGPoint(x: 0.5, y: 0)
-        glowLayer.endPoint = CGPoint(x: 1, y: 1)
+        glowLayer.endPoint = CGPoint(x: 1, y: 0.6)
         blur.contentView.layer.addSublayer(glowLayer)
         content.translatesAutoresizingMaskIntoConstraints = false
         blur.contentView.addSubview(content)
@@ -98,8 +119,8 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
             content.topAnchor.constraint(equalTo: blur.contentView.topAnchor),
             content.bottomAnchor.constraint(equalTo: blur.contentView.bottomAnchor),
         ])
-        widthC = widthAnchor.constraint(equalToConstant: 340)
-        heightC = heightAnchor.constraint(equalToConstant: 62)
+        widthC = widthAnchor.constraint(equalToConstant: 134)
+        heightC = heightAnchor.constraint(equalToConstant: 24)
         NSLayoutConstraint.activate([widthC, heightC])
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(deckTapped(_:)))
@@ -122,8 +143,7 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         engine.$isPlaying.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh(trackChanged: false) }
             .store(in: &cancellables)
-        // v1.5 封面异步到达必须刷台：此前只订 currentTrack/
-        // isPlaying，封面回填后收起态恒灰（真机灰封面一环）。
+        // 封面异步到达必须刷台（v1.5 灰封面一环）。
         engine.$currentArtwork.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh(trackChanged: false) }
             .store(in: &cancellables)
@@ -147,27 +167,48 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         glowLayer.frame = blur.bounds
-        haloLayer?.frame = bounds.insetBy(dx: -1.5, dy: -1.5)
-        let radius: CGFloat = form == .thin ? 8
-            : (form == .compact ? bounds.height / 2
-               : (style == 3 ? 22 : 30))
+        let radius: CGFloat = form == .thin ? 12 : (style == 2 ? 20 : 26)
         blur.layer.cornerRadius = radius
         layer.shadowPath = UIBezierPath(
             roundedRect: bounds, cornerRadius: radius).cgPath
+        // 横竖屏切换重排（展开态分栏/纵向两套构图）。
+        if let host = superview, host.bounds.width > 0 {
+            let nowLandscape = host.bounds.width > host.bounds.height
+            if nowLandscape != landscape {
+                landscape = nowLandscape
+                applyForm(animated: false)
+            }
+        }
+        tickProgress()
     }
 
-    // MARK: 形态与形变（02 流体胶囊形变：尺寸/圆角同弹簧可打断）
+    // MARK: 形态与形变（流体弹簧、可打断）
 
     private func targetSize() -> (CGFloat, CGFloat) {
         let hostW = superview?.bounds.width ?? 390
         let hostH = superview?.bounds.height ?? 844
-        let wide = min(hostW - 24, 560)
-        switch form {
-        case .thin: return (min(hostW - 48, 420), 16)
-        case .compact: return (style == 3 ? wide : min(hostW - 32, 430), 62)
-        case .expanded:
-            let h: CGFloat = [318, 392, 408, 330][style]
-            return (wide, min(h, hostH * 0.84))
+        if form == .thin { return (134, 24) }
+        let wide = landscape ? min(hostW - 28, 680) : min(hostW - 28, 560)
+        let cover = coverSide(hostH: hostH)
+        let headH: CGFloat
+        switch style {
+        case 0: headH = landscape ? cover : cover + 20 + 62
+        case 1: headH = landscape ? 118 + 16 + 62 : 118
+        default: headH = landscape ? 52 + 16 + 66 : 66
+        }
+        // 内边距 22+18、grabber 13（横屏无）、进度区、控制、次级行
+        let rest: CGFloat = 40 + (landscape ? 0 : 13)
+            + (style == 1 ? 24 + 14 : 20) + 44 + 10 + 64 + 14 + 44
+            + (style == 2 ? 8 : 0)
+        let h = landscape ? max(headH, rest - 40) + 40 : headH + rest
+        return (wide, min(h, hostH * 0.92))
+    }
+
+    private func coverSide(hostH: CGFloat) -> CGFloat {
+        switch style {
+        case 0: return landscape ? 196 : min(248, hostH * 0.30)
+        case 1: return 118
+        default: return 52
         }
     }
 
@@ -188,15 +229,15 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     }
 
     func setExpanded(_ expanded: Bool) {
-        form = expanded ? .expanded : .compact
+        form = expanded ? .expanded : .thin
         applyForm()
     }
 
     private func scheduleIdle() {
         idleWork?.cancel()
-        guard StorePrefs.autoHide, form != .thin else { return }
+        guard StorePrefs.autoHide, form == .expanded else { return }
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.form != .thin else { return }
+            guard let self, self.form == .expanded else { return }
             self.form = .thin
             self.applyForm()
         }
@@ -206,17 +247,13 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
 
     private func poke() { scheduleIdle() }
 
-    @objc private func prefsChanged() {
-        // 样式变更：流体形变换台（保持当前形态）；自动隐藏即时生效。
-        applyForm()
-    }
+    @objc private func prefsChanged() { applyForm() }
     @objc private func likesChanged() { refresh(trackChanged: false) }
 
-    // MARK: 手势（长按选台；单击展开；下滑收起）
+    // MARK: 手势（点按展开/收回、长按选台、下滑收回）
 
     func gestureRecognizer(_ g: UIGestureRecognizer,
                            shouldReceive touch: UITouch) -> Bool {
-        // 按钮/进度/AirPlay 自理触摸，台面手势不抢。
         var v: UIView? = touch.view
         while let cur = v, cur !== self {
             if cur is UIControl || cur is StoreProgressView
@@ -227,16 +264,13 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func deckTapped(_ g: UITapGestureRecognizer) {
-        poke()
-        switch form {
-        case .thin, .compact: form = .expanded; applyForm()
-        case .expanded: break
-        }
+        form = form == .thin ? .expanded : .thin
+        applyForm()
     }
 
     @objc private func deckSwipedDown() {
         guard form == .expanded else { return }
-        form = .compact
+        form = .thin
         applyForm()
     }
 
@@ -266,20 +300,20 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         return nil
     }
 
-    // MARK: 内容重建（四款构图，样板 v3）
+    // MARK: 内容重建（三款构图，样板 v4 数值）
 
     private func rebuild(animated: Bool) {
         content.subviews.forEach { $0.removeFromSuperview() }
-        haloLayer?.removeFromSuperlayer(); haloLayer = nil
-        coverView = nil; discView = nil; tonearm = nil
-        blur.backgroundColor = style == 1
-            ? UIColor(white: 0.05, alpha: 0.72)
-            : UIColor(white: 0.08, alpha: 0.55)
-        if style == 1, form != .thin { installHalo() }
-        switch form {
-        case .thin: buildThin()
-        case .compact: buildCompact()
-        case .expanded: buildExpanded()
+        coverView = nil; coverTitleLabel = nil; coverAlbumLabel = nil
+        titleLabel = nil; artistLabel = nil; albumLabel = nil
+        playButton = nil; likeButton = nil; progress = nil
+        thinFill = nil; thinFillWidth = nil
+        blur.isHidden = form == .thin
+        layer.shadowOpacity = form == .thin ? 0 : 0.45
+        if form == .thin {
+            buildThin()
+        } else {
+            buildExpanded()
         }
         refresh(trackChanged: false)
         if animated {
@@ -294,60 +328,62 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    /// 06 弥散光晕边框：conic 旋转描边 + 封面色弥散光晕。
-    private func installHalo() {
-        let halo = CAGradientLayer()
-        halo.type = .conic
-        halo.startPoint = CGPoint(x: 0.5, y: 0.5)
-        halo.endPoint = CGPoint(x: 1, y: 0.5)
-        halo.colors = [UIColor.systemIndigo.cgColor, UIColor.systemPurple.cgColor,
-                       UIColor.systemPink.cgColor, UIColor.systemIndigo.cgColor]
-        halo.cornerRadius = 32
-        halo.borderWidth = 1.5
-        halo.borderColor = UIColor.white.withAlphaComponent(0.25).cgColor
-        halo.shadowColor = ambientColor.cgColor
-        halo.shadowOpacity = 0.8
-        halo.shadowRadius = 26
-        halo.shadowOffset = .zero
-        layer.insertSublayer(halo, at: 0)
-        let spin = CABasicAnimation(keyPath: "transform.rotation.z")
-        spin.fromValue = 0; spin.toValue = Double.pi * 2
-        spin.duration = 9; spin.repeatCount = .infinity
-        halo.add(spin, forKey: "haloSpin")
-        haloLayer = halo
+    /// 收起细条：134×5 与 Home Indicator 同尺寸，轨道白 28%、
+    /// 进度填充白 92%，容器 24 高供点按（细条垂直居中）。
+    private func buildThin() {
+        let track = UIView()
+        track.backgroundColor = UIColor.white.withAlphaComponent(0.28)
+        track.layer.cornerRadius = 2.5
+        track.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(track)
+        let fill = UIView()
+        fill.backgroundColor = UIColor.white.withAlphaComponent(0.92)
+        fill.layer.cornerRadius = 2.5
+        fill.translatesAutoresizingMaskIntoConstraints = false
+        track.addSubview(fill)
+        thinFill = fill
+        thinFillWidth = fill.widthAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([
+            track.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            track.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            track.widthAnchor.constraint(equalToConstant: 134),
+            track.heightAnchor.constraint(equalToConstant: 5),
+            fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
+            fill.topAnchor.constraint(equalTo: track.topAnchor),
+            fill.bottomAnchor.constraint(equalTo: track.bottomAnchor),
+            thinFillWidth!,
+        ])
     }
 
     private func label(_ size: CGFloat, _ weight: UIFont.Weight,
-                       _ alpha: CGFloat = 1, align: NSTextAlignment = .left) -> UILabel {
+                       _ alpha: CGFloat = 1) -> UILabel {
         let l = UILabel()
         l.font = .systemFont(ofSize: size, weight: weight)
         l.textColor = UIColor.white.withAlphaComponent(alpha)
-        l.textAlignment = align
         l.lineBreakMode = .byTruncatingTail
         l.translatesAutoresizingMaskIntoConstraints = false
         return l
     }
 
-    private func iconButton(_ name: String, _ size: CGFloat = 20,
+    private func iconButton(_ name: String, _ size: CGFloat,
                             action: Selector) -> UIButton {
         let b = UIButton(type: .system)
         b.setImage(UIImage(systemName: name,
                            withConfiguration: UIImage.SymbolConfiguration(
-                            pointSize: size, weight: .regular)), for: .normal)
-        b.tintColor = UIColor.white.withAlphaComponent(0.9)
+                            pointSize: size, weight: .regular)),
+                   for: .normal)
+        b.tintColor = .white
         b.translatesAutoresizingMaskIntoConstraints = false
         b.addTarget(self, action: action, for: .touchUpInside)
-        b.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        b.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        // 08 弹性微缩
         b.addTarget(self, action: #selector(pressDown(_:)), for: .touchDown)
         b.addTarget(self, action: #selector(pressUp(_:)),
                     for: [.touchUpInside, .touchUpOutside, .touchCancel])
         return b
     }
+
     @objc private func pressDown(_ b: UIButton) {
         UIView.animate(withDuration: 0.16) {
-            b.transform = CGAffineTransform(scaleX: 0.94, y: 0.94) }
+            b.transform = CGAffineTransform(scaleX: 0.93, y: 0.93) }
     }
     @objc private func pressUp(_ b: UIButton) {
         UIView.animate(withDuration: 0.4, delay: 0,
@@ -356,292 +392,235 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         poke()
     }
 
-    private func makeCover(_ size: CGFloat, radius: CGFloat) -> UIImageView {
+    private func makeCover(_ side: CGFloat, radius: CGFloat) -> UIImageView {
         let iv = UIImageView()
         iv.contentMode = .scaleAspectFill
         iv.clipsToBounds = true
         iv.layer.cornerRadius = radius
-        iv.backgroundColor = UIColor(white: 1, alpha: 0.1)
+        iv.backgroundColor = UIColor(white: 1, alpha: 0.08)
         iv.translatesAutoresizingMaskIntoConstraints = false
-        iv.widthAnchor.constraint(equalToConstant: size).isActive = true
-        iv.heightAnchor.constraint(equalToConstant: size).isActive = true
-        iv.layer.shadowColor = ambientColor.cgColor
-        iv.layer.shadowOpacity = 0.55
-        iv.layer.shadowRadius = 16
-        iv.layer.shadowOffset = CGSize(width: 0, height: 6)
+        iv.widthAnchor.constraint(equalToConstant: side).isActive = true
+        iv.heightAnchor.constraint(equalToConstant: side).isActive = true
+        iv.layer.shadowColor = UIColor.black.cgColor
+        iv.layer.shadowOpacity = 0.5
+        iv.layer.shadowRadius = 22
+        iv.layer.shadowOffset = CGSize(width: 0, height: 8)
         coverView = iv
         return iv
     }
 
-    private func transportRow(playSize: CGFloat = 64) -> UIStackView {
-        let prev = iconButton("backward.fill", 22, action: #selector(prevTapped))
-        let next = iconButton("forward.fill", 22, action: #selector(nextTapped))
-        let play = UIButton(type: .system)
-        play.backgroundColor = style == 3 ? .clear : .white
-        if style == 3 {
-            play.layer.borderWidth = 1.5
-            play.layer.borderColor = UIColor.white.withAlphaComponent(0.85).cgColor
-        }
-        play.layer.cornerRadius = playSize / 2
-        play.tintColor = style == 3 ? .white : .black
-        play.layer.shadowColor = ambientColor.cgColor
-        play.layer.shadowOpacity = 0.7
-        play.layer.shadowRadius = 18
-        play.layer.shadowOffset = .zero
-        play.translatesAutoresizingMaskIntoConstraints = false
-        play.widthAnchor.constraint(equalToConstant: playSize).isActive = true
-        play.heightAnchor.constraint(equalToConstant: playSize).isActive = true
-        play.addTarget(self, action: #selector(playTapped), for: .touchUpInside)
-        play.addTarget(self, action: #selector(pressDown(_:)), for: .touchDown)
-        play.addTarget(self, action: #selector(pressUp(_:)),
-                       for: [.touchUpInside, .touchUpOutside, .touchCancel])
-        playButton = play
-        let row = UIStackView(arrangedSubviews: [prev, play, next])
-        row.axis = .horizontal; row.alignment = .center; row.spacing = 26
-        row.translatesAutoresizingMaskIntoConstraints = false
-        return row
+    private func metaStack() -> UIStackView {
+        let title = label(style == 2 ? 24 : 19, .bold)
+        let artist = label(15, .regular, 0.62)
+        let album = label(12.5, .regular, 0.38)
+        titleLabel = title; artistLabel = artist; albumLabel = album
+        let stack = UIStackView(arrangedSubviews: [title, artist, album])
+        stack.axis = .vertical
+        stack.spacing = 2
+        stack.alignment = .leading
+        return stack
     }
 
-    private func utilityRow() -> UIStackView {
-        let like = iconButton("heart", 19, action: #selector(likeTapped))
-        likeButton = like
-        let air = AVRoutePickerView()
-        air.tintColor = UIColor.white.withAlphaComponent(0.9)
-        air.activeTintColor = .systemPurple
-        air.translatesAutoresizingMaskIntoConstraints = false
-        air.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        air.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        let lyric = iconButton("text.quote", 19, action: #selector(lyricTapped))
-        let queue = iconButton("list.bullet", 19, action: #selector(queueTapped))
-        let row = UIStackView(arrangedSubviews: [like, air, lyric, queue])
-        row.axis = .horizontal; row.alignment = .center
-        row.distribution = .equalSpacing
-        row.translatesAutoresizingMaskIntoConstraints = false
-        return row
-    }
-
-    private func makeProgress() -> StoreProgressView {
-        let p = StoreProgressView()
-        p.translatesAutoresizingMaskIntoConstraints = false
-        p.onSeek = { [weak self] frac in
-            let e = PlaybackEngine.shared
-            if e.duration > 0 { e.seek(to: frac * e.duration) }
-            self?.poke()
-        }
-        p.onScrubbing = { [weak self] active in
-            if active { self?.idleWork?.cancel() } else { self?.poke() }
-        }
-        progress = p
-        return p
-    }
-
-    private func buildThin() {
-        let p = makeProgress()
-        p.thinMode = true
-        content.addSubview(p)
-        NSLayoutConstraint.activate([
-            p.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 6),
-            p.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -6),
-            p.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-            p.heightAnchor.constraint(equalToConstant: 16),
-        ])
-    }
-
-    private func buildCompact() {
-        let cover = makeCover(44, radius: style == 1 ? 22 : 10)
-        titleLabel = label(15, .semibold)
-        artistLabel = label(12.5, .regular, 0.6)
-        let texts = UIStackView(arrangedSubviews: [titleLabel!, artistLabel!])
-        texts.axis = .vertical; texts.spacing = 1
-        texts.translatesAutoresizingMaskIntoConstraints = false
-        let prev = iconButton("backward.fill", 18, action: #selector(prevTapped))
-        let play = iconButton("play.fill", 22, action: #selector(playTapped))
-        playButton = play
-        let next = iconButton("forward.fill", 18, action: #selector(nextTapped))
-        let row = UIStackView(arrangedSubviews: [cover, texts, prev, play, next])
-        row.axis = .horizontal; row.alignment = .center; row.spacing = 8
-        row.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(row)
-        let p = makeProgress(); p.thinMode = true
-        content.addSubview(p)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
-            row.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -6),
-            row.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-            p.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
-            p.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
-            p.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -2),
-            p.heightAnchor.constraint(equalToConstant: 6),
-        ])
-        if style == 3 { // 顶边进度光线
-            p.accentOnly = true
-        }
+    private func hairline() -> UIView {
+        let v = UIView()
+        v.backgroundColor = UIColor.white.withAlphaComponent(0.14)
+        v.translatesAutoresizingMaskIntoConstraints = false
+        v.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
+        return v
     }
 
     private func buildExpanded() {
-        let eyebrow = label(10.5, .semibold, 0.55,
-                            align: (style == 1 || style == 2) ? .center : .left)
-        eyebrow.text = "APPLE MUSIC · 无损"
-        titleLabel = label(style == 1 ? 22 : (style == 3 ? 25 : 20), .bold,
-                           align: (style == 1 || style == 2) ? .center : .left)
-        titleLabel?.numberOfLines = 2
-        artistLabel = label(14, .regular, 0.75,
-                            align: (style == 1 || style == 2) ? .center : .left)
-        albumLabel = label(12.5, .regular, 0.45,
-                           align: (style == 1 || style == 2) ? .center : .left)
+        let hostH = superview?.bounds.height ?? 844
+        let side = coverSide(hostH: hostH)
+        let cover = makeCover(side, radius: style == 2 ? 8 : 12)
+        let meta = metaStack()
 
-        let stack = UIStackView()
-        stack.axis = .vertical; stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor,
-                                          constant: -12),
-        ])
-
+        // 头部构图按款
+        let head: UIView
         switch style {
-        case 0: // 左 96 大封面 + 右信息列
-            let cover = makeCover(96, radius: 16)
-            let info = UIStackView(arrangedSubviews:
-                [eyebrow, titleLabel!, artistLabel!, albumLabel!])
-            info.axis = .vertical; info.spacing = 4
-            info.alignment = .leading
-            let head = UIStackView(arrangedSubviews: [cover, info])
-            head.axis = .horizontal; head.spacing = 16; head.alignment = .center
-            stack.addArrangedSubview(head)
-        case 1: // 132 封面居中
-            let cover = makeCover(132, radius: 20)
-            let wrap = UIView(); wrap.translatesAutoresizingMaskIntoConstraints = false
-            wrap.addSubview(cover)
+        case 0:
+            // 大封面居中（封面内叠专辑/歌名）＋信息左对齐
+            let covAlbum = label(10, .semibold, 0.9)
+            let covTitle = label(17, .semibold)
+            coverAlbumLabel = covAlbum; coverTitleLabel = covTitle
+            cover.addSubview(covAlbum)
+            cover.addSubview(covTitle)
             NSLayoutConstraint.activate([
-                cover.centerXAnchor.constraint(equalTo: wrap.centerXAnchor),
-                cover.topAnchor.constraint(equalTo: wrap.topAnchor),
-                cover.bottomAnchor.constraint(equalTo: wrap.bottomAnchor),
+                covAlbum.leadingAnchor.constraint(
+                    equalTo: cover.leadingAnchor, constant: 16),
+                covAlbum.bottomAnchor.constraint(
+                    equalTo: covTitle.topAnchor, constant: -2),
+                covTitle.leadingAnchor.constraint(
+                    equalTo: cover.leadingAnchor, constant: 16),
+                covTitle.trailingAnchor.constraint(
+                    lessThanOrEqualTo: cover.trailingAnchor, constant: -16),
+                covTitle.bottomAnchor.constraint(
+                    equalTo: cover.bottomAnchor, constant: -14),
             ])
-            stack.addArrangedSubview(wrap)
-            [eyebrow, titleLabel!, artistLabel!, albumLabel!]
-                .forEach { stack.addArrangedSubview($0) }
-        case 2: // 156 黑胶盘面 + 唱臂
-            stack.addArrangedSubview(makeVinyl())
-            [eyebrow, titleLabel!, artistLabel!, albumLabel!]
-                .forEach { stack.addArrangedSubview($0) }
-        default: // 小封面 + 眉题一行，发丝线，25 左对齐大字
-            let cover = makeCover(44, radius: 8)
-            let head = UIStackView(arrangedSubviews: [cover, eyebrow])
-            head.axis = .horizontal; head.spacing = 12; head.alignment = .center
-            stack.addArrangedSubview(head)
-            let hair = UIView()
-            hair.backgroundColor = UIColor.white.withAlphaComponent(0.16)
-            hair.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
-            stack.addArrangedSubview(hair)
-            [titleLabel!, artistLabel!, albumLabel!]
-                .forEach { stack.addArrangedSubview($0) }
+            if landscape {
+                head = cover
+            } else {
+                let coverWrap = UIView()
+                coverWrap.addSubview(cover)
+                NSLayoutConstraint.activate([
+                    cover.centerXAnchor.constraint(
+                        equalTo: coverWrap.centerXAnchor),
+                    cover.topAnchor.constraint(equalTo: coverWrap.topAnchor),
+                    cover.bottomAnchor.constraint(
+                        equalTo: coverWrap.bottomAnchor),
+                ])
+                let stack = UIStackView(arrangedSubviews: [coverWrap, meta])
+                stack.axis = .vertical
+                stack.spacing = 20
+                stack.alignment = .fill
+                head = stack
+            }
+        case 1:
+            // 左封面右信息，编辑排版
+            let stack = UIStackView(arrangedSubviews: [cover, meta])
+            stack.axis = landscape ? .vertical : .horizontal
+            stack.spacing = landscape ? 16 : 18
+            stack.alignment = landscape ? .leading : .center
+            head = stack
+        default:
+            // 小封面＋大字标题
+            let stack = UIStackView(arrangedSubviews: [cover, meta])
+            stack.axis = landscape ? .vertical : .horizontal
+            stack.spacing = landscape ? 16 : 14
+            stack.alignment = landscape ? .leading : .center
+            head = stack
         }
-        let p = makeProgress()
-        p.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        stack.addArrangedSubview(p)
-        let transport = transportRow()
-        let tWrap = UIView(); tWrap.translatesAutoresizingMaskIntoConstraints = false
-        tWrap.addSubview(transport)
-        NSLayoutConstraint.activate([
-            transport.centerXAnchor.constraint(equalTo: tWrap.centerXAnchor),
-            transport.topAnchor.constraint(equalTo: tWrap.topAnchor),
-            transport.bottomAnchor.constraint(equalTo: tWrap.bottomAnchor),
-        ])
-        stack.addArrangedSubview(tWrap)
-        stack.addArrangedSubview(utilityRow())
-    }
 
-    /// 3 号黑胶：沟纹盘面（封面作唱片标）+ 唱臂三件。
-    private func makeVinyl() -> UIView {
-        let wrap = UIView()
-        wrap.translatesAutoresizingMaskIntoConstraints = false
-        wrap.heightAnchor.constraint(equalToConstant: 168).isActive = true
-        let disc = UIView()
-        disc.translatesAutoresizingMaskIntoConstraints = false
-        disc.backgroundColor = UIColor(white: 0.04, alpha: 1)
-        disc.layer.cornerRadius = 78
-        disc.layer.borderWidth = 1
-        disc.layer.borderColor = UIColor.white.withAlphaComponent(0.14).cgColor
-        disc.layer.shadowColor = ambientColor.cgColor
-        disc.layer.shadowOpacity = 0.5; disc.layer.shadowRadius = 22
-        disc.layer.shadowOffset = .zero
-        wrap.addSubview(disc)
-        for r in [140.0, 118.0, 96.0] {
-            let groove = UIView()
-            groove.translatesAutoresizingMaskIntoConstraints = false
-            groove.layer.cornerRadius = CGFloat(r / 2)
-            groove.layer.borderWidth = 0.7
-            groove.layer.borderColor = UIColor.white.withAlphaComponent(0.09).cgColor
-            disc.addSubview(groove)
+        // 进度（唱片店款上方发丝线）
+        let prog = StoreProgressView()
+        prog.translatesAutoresizingMaskIntoConstraints = false
+        prog.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        prog.onSeek = { [weak self] fraction in
+            self?.poke()
+            let e = PlaybackEngine.shared
+            if e.duration > 0 { e.seek(to: fraction * e.duration) }
+        }
+        prog.onScrubbing = { [weak self] scrubbing in
+            if scrubbing { self?.idleWork?.cancel() } else { self?.poke() }
+        }
+        progress = prog
+        let progBlock = UIStackView()
+        progBlock.axis = .vertical
+        progBlock.spacing = 14
+        if style == 1 { progBlock.addArrangedSubview(hairline()) }
+        progBlock.addArrangedSubview(prog)
+
+        // 控制三键居中，播放键 64 无底盘
+        let prev = iconButton("backward.fill", 32, action: #selector(prevTapped))
+        let play = iconButton("play.fill", 44, action: #selector(playTapped))
+        let next = iconButton("forward.fill", 32, action: #selector(nextTapped))
+        playButton = play
+        for (b, s) in [(prev, 52), (play, 64), (next, 52)] {
+            b.widthAnchor.constraint(equalToConstant: CGFloat(s)).isActive = true
+            b.heightAnchor.constraint(equalToConstant: CGFloat(s)).isActive = true
+        }
+        let ctrl = UIStackView(arrangedSubviews: [prev, play, next])
+        ctrl.axis = .horizontal
+        ctrl.spacing = 34
+        ctrl.alignment = .center
+
+        // 次级行：喜欢/AirPlay/歌词/队列，细线图标退后
+        let like = iconButton("heart", 21, action: #selector(likeTapped))
+        like.tintColor = UIColor.white.withAlphaComponent(0.62)
+        likeButton = like
+        let air = AVRoutePickerView()
+        air.tintColor = UIColor.white.withAlphaComponent(0.62)
+        air.activeTintColor = .white
+        air.translatesAutoresizingMaskIntoConstraints = false
+        let lyric = iconButton("text.quote", 21, action: #selector(lyricTapped))
+        lyric.tintColor = UIColor.white.withAlphaComponent(0.62)
+        let queue = iconButton("list.bullet", 21, action: #selector(queueTapped))
+        queue.tintColor = UIColor.white.withAlphaComponent(0.62)
+        for b in [like, lyric, queue] {
+            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        }
+        air.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        air.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        let rowInner = UIStackView(arrangedSubviews: [like, air, lyric, queue])
+        rowInner.axis = .horizontal
+        rowInner.distribution = .equalSpacing
+        let rowBlock = UIStackView()
+        rowBlock.axis = .vertical
+        rowBlock.spacing = 8
+        if style == 2 { rowBlock.addArrangedSubview(hairline()) }
+        rowBlock.addArrangedSubview(rowInner)
+
+        // 右列（横屏）/ 纵向全列（竖屏）
+        let right = UIStackView()
+        right.axis = .vertical
+        right.spacing = 0
+        if landscape && style == 0 {
+            right.addArrangedSubview(meta)
+            right.setCustomSpacing(20, after: meta)
+        }
+        right.addArrangedSubview(progBlock)
+        right.setCustomSpacing(10, after: progBlock)
+        let ctrlSpacerL = UIView(); let ctrlSpacerR = UIView()
+        let ctrlWrap = UIStackView(
+            arrangedSubviews: [ctrlSpacerL, ctrl, ctrlSpacerR])
+        ctrlWrap.axis = .horizontal
+        ctrlWrap.alignment = .center
+        ctrlSpacerL.widthAnchor.constraint(
+            equalTo: ctrlSpacerR.widthAnchor).isActive = true
+        right.addArrangedSubview(ctrlWrap)
+        right.setCustomSpacing(14, after: ctrlWrap)
+        right.addArrangedSubview(rowBlock)
+
+        if landscape {
+            let cols = UIStackView(arrangedSubviews: [head, right])
+            cols.axis = .horizontal
+            cols.spacing = 26
+            cols.alignment = .center
+            cols.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(cols)
             NSLayoutConstraint.activate([
-                groove.centerXAnchor.constraint(equalTo: disc.centerXAnchor),
-                groove.centerYAnchor.constraint(equalTo: disc.centerYAnchor),
-                groove.widthAnchor.constraint(equalToConstant: CGFloat(r)),
-                groove.heightAnchor.constraint(equalToConstant: CGFloat(r)),
+                cols.leadingAnchor.constraint(
+                    equalTo: content.leadingAnchor, constant: 22),
+                cols.trailingAnchor.constraint(
+                    equalTo: content.trailingAnchor, constant: -22),
+                cols.topAnchor.constraint(
+                    equalTo: content.topAnchor, constant: 22),
+                cols.bottomAnchor.constraint(
+                    equalTo: content.bottomAnchor, constant: -18),
+            ])
+        } else {
+            let grab = UIView()
+            grab.backgroundColor = UIColor.white.withAlphaComponent(0.28)
+            grab.layer.cornerRadius = 2.5
+            grab.translatesAutoresizingMaskIntoConstraints = false
+            grab.widthAnchor.constraint(equalToConstant: 36).isActive = true
+            grab.heightAnchor.constraint(equalToConstant: 5).isActive = true
+            let grabWrap = UIView()
+            grabWrap.addSubview(grab)
+            NSLayoutConstraint.activate([
+                grab.centerXAnchor.constraint(equalTo: grabWrap.centerXAnchor),
+                grab.topAnchor.constraint(equalTo: grabWrap.topAnchor),
+                grab.bottomAnchor.constraint(equalTo: grabWrap.bottomAnchor),
+            ])
+            let col = UIStackView(arrangedSubviews: [grabWrap, head, right])
+            col.axis = .vertical
+            col.spacing = 0
+            col.setCustomSpacing(16, after: grabWrap)
+            col.setCustomSpacing(style == 1 ? 24 : 20, after: head)
+            col.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(col)
+            NSLayoutConstraint.activate([
+                col.leadingAnchor.constraint(
+                    equalTo: content.leadingAnchor, constant: 22),
+                col.trailingAnchor.constraint(
+                    equalTo: content.trailingAnchor, constant: -22),
+                col.topAnchor.constraint(
+                    equalTo: content.topAnchor, constant: 14),
+                col.bottomAnchor.constraint(
+                    equalTo: content.bottomAnchor, constant: -18),
             ])
         }
-        let labelCover = makeCover(64, radius: 32)
-        disc.addSubview(labelCover)
-        let spindle = UIView()
-        spindle.backgroundColor = .white
-        spindle.layer.cornerRadius = 4
-        spindle.translatesAutoresizingMaskIntoConstraints = false
-        disc.addSubview(spindle)
-        NSLayoutConstraint.activate([
-            disc.centerXAnchor.constraint(equalTo: wrap.centerXAnchor, constant: -14),
-            disc.centerYAnchor.constraint(equalTo: wrap.centerYAnchor),
-            disc.widthAnchor.constraint(equalToConstant: 156),
-            disc.heightAnchor.constraint(equalToConstant: 156),
-            labelCover.centerXAnchor.constraint(equalTo: disc.centerXAnchor),
-            labelCover.centerYAnchor.constraint(equalTo: disc.centerYAnchor),
-            spindle.centerXAnchor.constraint(equalTo: disc.centerXAnchor),
-            spindle.centerYAnchor.constraint(equalTo: disc.centerYAnchor),
-            spindle.widthAnchor.constraint(equalToConstant: 8),
-            spindle.heightAnchor.constraint(equalToConstant: 8),
-        ])
-        discView = disc
-        // 唱臂：枢轴 + 杆 + 唱头，播放落针 / 暂停抬起
-        let arm = UIView()
-        arm.translatesAutoresizingMaskIntoConstraints = false
-        let pivot = UIView()
-        pivot.backgroundColor = UIColor(white: 0.85, alpha: 1)
-        pivot.layer.cornerRadius = 11
-        pivot.translatesAutoresizingMaskIntoConstraints = false
-        let rod = UIView()
-        rod.backgroundColor = UIColor(white: 0.8, alpha: 0.95)
-        rod.layer.cornerRadius = 2
-        rod.translatesAutoresizingMaskIntoConstraints = false
-        let head = UIView()
-        head.backgroundColor = UIColor.systemPurple
-        head.layer.cornerRadius = 3
-        head.translatesAutoresizingMaskIntoConstraints = false
-        arm.addSubview(rod); arm.addSubview(head); arm.addSubview(pivot)
-        wrap.addSubview(arm)
-        NSLayoutConstraint.activate([
-            arm.widthAnchor.constraint(equalToConstant: 110),
-            arm.heightAnchor.constraint(equalToConstant: 110),
-            arm.trailingAnchor.constraint(equalTo: wrap.trailingAnchor, constant: -6),
-            arm.topAnchor.constraint(equalTo: wrap.topAnchor, constant: 2),
-            pivot.trailingAnchor.constraint(equalTo: arm.trailingAnchor),
-            pivot.topAnchor.constraint(equalTo: arm.topAnchor),
-            pivot.widthAnchor.constraint(equalToConstant: 22),
-            pivot.heightAnchor.constraint(equalToConstant: 22),
-            rod.widthAnchor.constraint(equalToConstant: 4),
-            rod.heightAnchor.constraint(equalToConstant: 96),
-            rod.centerXAnchor.constraint(equalTo: pivot.centerXAnchor),
-            rod.topAnchor.constraint(equalTo: pivot.centerYAnchor),
-            head.widthAnchor.constraint(equalToConstant: 14),
-            head.heightAnchor.constraint(equalToConstant: 20),
-            head.centerXAnchor.constraint(equalTo: rod.centerXAnchor),
-            head.bottomAnchor.constraint(equalTo: arm.bottomAnchor),
-        ])
-        arm.layer.anchorPoint = CGPoint(x: 0.9, y: 0.1)
-        tonearm = arm
-        return wrap
     }
 
     // MARK: 刷新
@@ -652,59 +631,60 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         isHidden = track == nil
         titleLabel?.text = track?.title ?? "未在播放"
         artistLabel?.text = track?.artist ?? ""
-        albumLabel?.text = track?.album ?? ""
+        if style == 1 {
+            let albumText = (track?.album ?? "").uppercased()
+            albumLabel?.attributedText = NSAttributedString(
+                string: albumText,
+                attributes: [.kern: 1.75,
+                             .font: UIFont.systemFont(ofSize: 12.5),
+                             .foregroundColor: UIColor.white
+                                .withAlphaComponent(0.38)])
+        } else {
+            albumLabel?.text = track?.album ?? ""
+        }
+        coverTitleLabel?.text = track?.title ?? ""
+        coverAlbumLabel?.attributedText = NSAttributedString(
+            string: (track?.album ?? "").uppercased(),
+            attributes: [.kern: 2.2,
+                         .font: UIFont.systemFont(ofSize: 10, weight: .semibold),
+                         .foregroundColor: UIColor.white
+                            .withAlphaComponent(0.9)])
         coverView?.image = e.currentArtwork
         if trackChanged, track?.id != lastTrackId {
             lastTrackId = track?.id
-            if let art = e.currentArtwork {
-                ambientColor = Self.averageColor(art) ?? ambientColor
-            }
-            if form == .thin { form = .compact; applyForm() } else { poke() }
+            poke()
         }
+        if let art = e.currentArtwork {
+            ambientColor = Self.averageColor(art) ?? ambientColor
+        }
+        // 氛围光只许顶部淡层（≤16%）
+        glowLayer.colors = [ambientColor.withAlphaComponent(0.16).cgColor,
+                            UIColor.clear.cgColor]
+        glowLayer.locations = [0, 0.6]
         let playing = e.isPlaying
-        let symbol = playing ? "pause.fill" : "play.fill"
-        playButton?.setImage(UIImage(systemName: symbol,
+        playButton?.setImage(UIImage(
+            systemName: playing ? "pause.fill" : "play.fill",
             withConfiguration: UIImage.SymbolConfiguration(
-                pointSize: form == .expanded ? 26 : 22, weight: .semibold)),
-            for: .normal)
+                pointSize: 44, weight: .regular)), for: .normal)
         if let id = track?.id {
             let liked = LikesStore.shared.isLiked(id)
-            likeButton?.setImage(UIImage(systemName: liked ? "heart.fill" : "heart",
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: 19)),
-                for: .normal)
-            likeButton?.tintColor = liked ? .systemPink
-                : UIColor.white.withAlphaComponent(0.9)
-        }
-        // 氛围光取封面色
-        glowLayer.colors = [ambientColor.withAlphaComponent(0.5).cgColor,
-                            UIColor.clear.cgColor]
-        coverView?.layer.shadowColor = ambientColor.cgColor
-        haloLayer?.shadowColor = ambientColor.cgColor
-        // 黑胶旋转 + 唱臂
-        if let disc = discView {
-            if playing, disc.layer.animation(forKey: "spin") == nil {
-                let spin = CABasicAnimation(keyPath: "transform.rotation.z")
-                spin.fromValue = 0; spin.toValue = Double.pi * 2
-                spin.duration = 3.6; spin.repeatCount = .infinity
-                disc.layer.add(spin, forKey: "spin")
-            } else if !playing {
-                disc.layer.removeAnimation(forKey: "spin")
-            }
-        }
-        if let arm = tonearm {
-            UIView.animate(withDuration: 0.7, delay: 0,
-                           usingSpringWithDamping: 0.85, initialSpringVelocity: 0.2) {
-                arm.transform = CGAffineTransform(
-                    rotationAngle: playing ? 0.42 : 0.08)
-            }
+            likeButton?.setImage(UIImage(
+                systemName: liked ? "heart.fill" : "heart",
+                withConfiguration: UIImage.SymbolConfiguration(
+                    pointSize: 21, weight: .regular)), for: .normal)
+            likeButton?.tintColor = liked
+                ? UIColor(red: 1, green: 0x5c / 255, blue: 0x7a / 255, alpha: 1)
+                : UIColor.white.withAlphaComponent(0.62)
         }
         tickProgress()
     }
 
     private func tickProgress() {
         let e = PlaybackEngine.shared
-        progress?.setFraction(e.duration > 0 ? e.currentTime / e.duration : 0,
-                              current: e.currentTime, total: e.duration)
+        let fraction = e.duration > 0 ? e.currentTime / e.duration : 0
+        progress?.setFraction(fraction, current: e.currentTime,
+                              total: e.duration)
+        thinFillWidth?.constant = 134 * CGFloat(min(max(fraction, 0), 1))
     }
 
     static func averageColor(_ image: UIImage) -> UIColor? {
@@ -740,64 +720,67 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
-/// 04 磁吸游标＋码表：拖动吸附 0/25/50/75/100%，游标放大，
-/// 时间读数当前加粗、总时长退后。
+/// 进度：4 轨道、白 92% 填充、13 游标；拖动磁吸
+/// 0/25/50/75/100%，轨道变粗游标放大；时间读数当前
+/// semibold 次级色、总时长退后（样板 v4）。
 final class StoreProgressView: UIView {
     var onSeek: ((Double) -> Void)?
     var onScrubbing: ((Bool) -> Void)?
-    var thinMode = false { didSet { timeRow.isHidden = thinMode } }
-    var accentOnly = false
 
     private let trackView = UIView()
     private let fillView = UIView()
     private let knob = UIView()
     private let curLabel = UILabel()
     private let totLabel = UILabel()
-    private let timeRow = UIStackView()
     private var fraction: Double = 0
     private var scrubbing = false
     private var fillWidth: NSLayoutConstraint!
+    private var knobCenterX: NSLayoutConstraint!
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         trackView.backgroundColor = UIColor.white.withAlphaComponent(0.18)
         trackView.layer.cornerRadius = 2
+        fillView.backgroundColor = UIColor.white.withAlphaComponent(0.92)
         fillView.layer.cornerRadius = 2
         knob.backgroundColor = .white
-        knob.layer.cornerRadius = 6
-        knob.layer.shadowColor = UIColor.systemPurple.cgColor
-        knob.layer.shadowOpacity = 0.8; knob.layer.shadowRadius = 6
-        knob.layer.shadowOffset = .zero
+        knob.layer.cornerRadius = 6.5
+        knob.layer.shadowColor = UIColor.black.cgColor
+        knob.layer.shadowOpacity = 0.4; knob.layer.shadowRadius = 3
+        knob.layer.shadowOffset = CGSize(width: 0, height: 1)
         [trackView, fillView, knob].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             addSubview($0)
         }
-        curLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .bold)
-        curLabel.textColor = .white
+        curLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        curLabel.textColor = UIColor.white.withAlphaComponent(0.62)
         totLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        totLabel.textColor = UIColor.white.withAlphaComponent(0.5)
-        timeRow.axis = .horizontal
-        timeRow.distribution = .equalSpacing
-        timeRow.translatesAutoresizingMaskIntoConstraints = false
-        timeRow.addArrangedSubview(curLabel)
-        timeRow.addArrangedSubview(totLabel)
-        addSubview(timeRow)
+        totLabel.textColor = UIColor.white.withAlphaComponent(0.38)
+        [curLabel, totLabel].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            addSubview($0)
+        }
         fillWidth = fillView.widthAnchor.constraint(equalToConstant: 0)
+        knobCenterX = knob.centerXAnchor.constraint(equalTo: leadingAnchor)
         NSLayoutConstraint.activate([
             trackView.leadingAnchor.constraint(equalTo: leadingAnchor),
             trackView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            trackView.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -8),
+            trackView.topAnchor.constraint(equalTo: topAnchor, constant: 11),
             trackView.heightAnchor.constraint(equalToConstant: 4),
             fillView.leadingAnchor.constraint(equalTo: leadingAnchor),
             fillView.centerYAnchor.constraint(equalTo: trackView.centerYAnchor),
             fillView.heightAnchor.constraint(equalToConstant: 4),
             fillWidth,
-            knob.widthAnchor.constraint(equalToConstant: 12),
-            knob.heightAnchor.constraint(equalToConstant: 12),
+            knob.widthAnchor.constraint(equalToConstant: 13),
+            knob.heightAnchor.constraint(equalToConstant: 13),
             knob.centerYAnchor.constraint(equalTo: trackView.centerYAnchor),
-            timeRow.leadingAnchor.constraint(equalTo: leadingAnchor),
-            timeRow.trailingAnchor.constraint(equalTo: trailingAnchor),
-            timeRow.bottomAnchor.constraint(equalTo: bottomAnchor),
+            knobCenterX,
+            curLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            curLabel.topAnchor.constraint(
+                equalTo: trackView.bottomAnchor, constant: 8),
+            totLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
+            totLabel.topAnchor.constraint(
+                equalTo: trackView.bottomAnchor, constant: 8),
         ])
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
         addGestureRecognizer(pan)
@@ -808,27 +791,14 @@ final class StoreProgressView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if thinMode {
-            trackView.center.y = bounds.midY
-            fillView.center.y = bounds.midY
-            knob.center.y = bounds.midY
-        }
         applyFraction()
-        let grad = CAGradientLayer()
-        grad.colors = [UIColor.systemIndigo.cgColor, UIColor.systemPurple.cgColor]
-        grad.startPoint = CGPoint(x: 0, y: 0.5); grad.endPoint = CGPoint(x: 1, y: 0.5)
-        grad.frame = fillView.bounds
-        grad.cornerRadius = 2
-        fillView.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
-        fillView.layer.addSublayer(grad)
-        knob.isHidden = thinMode
-        trackView.alpha = accentOnly ? 0.35 : 1
     }
 
     private func applyFraction() {
         let w = bounds.width
-        fillWidth.constant = w * CGFloat(min(max(fraction, 0), 1))
-        knob.center.x = w * CGFloat(min(max(fraction, 0), 1))
+        let f = CGFloat(min(max(fraction, 0), 1))
+        fillWidth.constant = w * f
+        knobCenterX.constant = w * f
     }
 
     func setFraction(_ f: Double, current: TimeInterval, total: TimeInterval) {
@@ -845,7 +815,7 @@ final class StoreProgressView: UIView {
 
     private func fractionAt(_ x: CGFloat) -> Double {
         var f = Double(min(max(x / max(bounds.width, 1), 0), 1))
-        for snap in [0.0, 0.25, 0.5, 0.75, 1.0] where abs(f - snap) < 0.03 {
+        for snap in [0.0, 0.25, 0.5, 0.75, 1.0] where abs(f - snap) < 0.02 {
             f = snap
         }
         return f
@@ -856,19 +826,23 @@ final class StoreProgressView: UIView {
         case .began:
             scrubbing = true; onScrubbing?(true)
             UIView.animate(withDuration: 0.2) {
-                self.knob.transform = CGAffineTransform(scaleX: 1.5, y: 1.5)
-                self.trackView.transform = CGAffineTransform(scaleX: 1, y: 1.8)
+                self.knob.transform = CGAffineTransform(scaleX: 1.46, y: 1.46)
+                self.trackView.transform = CGAffineTransform(scaleX: 1, y: 1.75)
+                self.fillView.transform = CGAffineTransform(scaleX: 1, y: 1.75)
             }
             fallthrough
         case .changed:
             fraction = fractionAt(g.location(in: self).x)
             applyFraction()
+            setFraction(fraction, current: 0,
+                        total: PlaybackEngine.shared.duration)
         case .ended, .cancelled:
             scrubbing = false; onScrubbing?(false)
             UIView.animate(withDuration: 0.35, delay: 0,
                            usingSpringWithDamping: 0.6, initialSpringVelocity: 0.4) {
                 self.knob.transform = .identity
                 self.trackView.transform = .identity
+                self.fillView.transform = .identity
             }
             onSeek?(fraction)
         default: break
@@ -881,7 +855,7 @@ final class StoreProgressView: UIView {
     }
 }
 
-/// 长按选台：四款小预览 + 名称 + 当前高亮，点选流体形变换台。
+/// 长按选台：三款名称＋说明＋当前高亮，点选流体形变换台。
 final class StoreDeckPickerViewController: UIViewController {
     private let current: Int
     private let onPick: (Int) -> Void
@@ -895,55 +869,89 @@ final class StoreDeckPickerViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         overrideUserInterfaceStyle = .dark
-        view.backgroundColor = UIColor(white: 0.07, alpha: 1)
+        view.backgroundColor = UIColor(red: 30 / 255, green: 30 / 255,
+                                       blue: 36 / 255, alpha: 0.98)
+        let grab = UIView()
+        grab.backgroundColor = UIColor.white.withAlphaComponent(0.28)
+        grab.layer.cornerRadius = 2.5
+        grab.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(grab)
         let title = UILabel()
         title.text = "播放台样式"
-        title.font = .systemFont(ofSize: 20, weight: .bold)
-        title.textColor = .white
+        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        title.textColor = UIColor.white.withAlphaComponent(0.62)
+        title.textAlignment = .center
         title.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(title)
         let grid = UIStackView()
-        grid.axis = .vertical; grid.spacing = 12
+        grid.axis = .vertical; grid.spacing = 4
         grid.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(grid)
         NSLayoutConstraint.activate([
-            title.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            title.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor,
-                                       constant: 18),
-            grid.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            grid.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            grid.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 16),
+            grab.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            grab.topAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            grab.widthAnchor.constraint(equalToConstant: 36),
+            grab.heightAnchor.constraint(equalToConstant: 5),
+            title.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            title.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            title.topAnchor.constraint(equalTo: grab.bottomAnchor, constant: 12),
+            grid.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
+            grid.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
+            grid.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 14),
         ])
-        for i in 0..<4 {
-            let row = UIStackView()
-            row.axis = .horizontal; row.spacing = 14; row.alignment = .center
-            row.translatesAutoresizingMaskIntoConstraints = false
-            let preview = Self.preview(style: i)
+        for i in 0..<3 {
+            let preview = UIView()
+            preview.translatesAutoresizingMaskIntoConstraints = false
+            preview.widthAnchor.constraint(equalToConstant: 52).isActive = true
+            preview.heightAnchor.constraint(equalToConstant: 34).isActive = true
+            preview.backgroundColor = UIColor.white.withAlphaComponent(0.1)
+            preview.layer.cornerRadius = 10
+            preview.layer.borderWidth = 0.5
+            preview.layer.borderColor = UIColor.white
+                .withAlphaComponent(0.14).cgColor
+            let dot = UIView()
+            dot.backgroundColor = UIColor.white.withAlphaComponent(0.55)
+            dot.layer.cornerRadius = i == 0 ? 5 : (i == 1 ? 3 : 2)
+            dot.translatesAutoresizingMaskIntoConstraints = false
+            preview.addSubview(dot)
+            NSLayoutConstraint.activate([
+                dot.leadingAnchor.constraint(
+                    equalTo: preview.leadingAnchor, constant: 7),
+                dot.topAnchor.constraint(
+                    equalTo: preview.topAnchor, constant: 7),
+                dot.widthAnchor.constraint(
+                    equalToConstant: i == 0 ? 20 : (i == 1 ? 14 : 10)),
+                dot.heightAnchor.constraint(
+                    equalToConstant: i == 0 ? 20 : (i == 1 ? 14 : 10)),
+            ])
             let name = UILabel()
             name.text = StorePrefs.styleNames[i]
             name.font = .systemFont(ofSize: 16, weight: .semibold)
             name.textColor = .white
-            let check = UIImageView(image: UIImage(
-                systemName: i == current ? "checkmark.circle.fill" : "circle"))
-            check.tintColor = i == current ? .systemPurple
-                : UIColor.white.withAlphaComponent(0.3)
-            row.addArrangedSubview(preview)
-            row.addArrangedSubview(name)
-            row.addArrangedSubview(UIView())
-            row.addArrangedSubview(check)
+            let desc = UILabel()
+            desc.text = StorePrefs.styleDescs[i]
+            desc.font = .systemFont(ofSize: 13)
+            desc.textColor = UIColor.white.withAlphaComponent(0.62)
+            let texts = UIStackView(arrangedSubviews: [name, desc])
+            texts.axis = .vertical; texts.spacing = 2
+            let check = UIImageView(image: UIImage(systemName: "checkmark"))
+            check.tintColor = .white
+            check.isHidden = i != current
+            let row = UIStackView(arrangedSubviews: [preview, texts, UIView(), check])
+            row.axis = .horizontal; row.spacing = 14; row.alignment = .center
+            row.translatesAutoresizingMaskIntoConstraints = false
             let card = UIView()
             card.backgroundColor = UIColor.white.withAlphaComponent(
-                i == current ? 0.14 : 0.06)
+                i == current ? 0.07 : 0)
             card.layer.cornerRadius = 16
-            card.layer.borderWidth = i == current ? 1.5 : 0
-            card.layer.borderColor = UIColor.systemPurple.cgColor
             card.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(row)
             NSLayoutConstraint.activate([
-                row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-                row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
-                row.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
-                row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10),
+                row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
+                row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
+                row.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+                row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14),
             ])
             let tap = UITapGestureRecognizer(target: self, action: #selector(picked(_:)))
             card.tag = i
@@ -956,44 +964,6 @@ final class StoreDeckPickerViewController: UIViewController {
     @objc private func picked(_ g: UITapGestureRecognizer) {
         guard let tag = g.view?.tag else { return }
         dismiss(animated: true) { [onPick] in onPick(tag) }
-    }
-
-    private static func preview(style: Int) -> UIView {
-        let v = UIView()
-        v.translatesAutoresizingMaskIntoConstraints = false
-        v.widthAnchor.constraint(equalToConstant: 84).isActive = true
-        v.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        v.backgroundColor = UIColor(white: 0.16, alpha: 1)
-        v.layer.cornerRadius = style == 3 ? 6 : 22
-        if style == 1 {
-            v.layer.borderWidth = 1.5
-            v.layer.borderColor = UIColor.systemPurple.cgColor
-        }
-        let dot = UIView()
-        dot.backgroundColor = style == 2 ? .black : UIColor.systemIndigo
-        dot.layer.cornerRadius = style == 2 ? 14 : 10
-        if style == 2 {
-            dot.layer.borderWidth = 3
-            dot.layer.borderColor = UIColor.white.withAlphaComponent(0.5).cgColor
-        }
-        dot.translatesAutoresizingMaskIntoConstraints = false
-        v.addSubview(dot)
-        let line = UIView()
-        line.backgroundColor = UIColor.white.withAlphaComponent(0.55)
-        line.layer.cornerRadius = 2
-        line.translatesAutoresizingMaskIntoConstraints = false
-        v.addSubview(line)
-        NSLayoutConstraint.activate([
-            dot.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
-            dot.centerYAnchor.constraint(equalTo: v.centerYAnchor),
-            dot.widthAnchor.constraint(equalToConstant: style == 2 ? 28 : 20),
-            dot.heightAnchor.constraint(equalToConstant: style == 2 ? 28 : 20),
-            line.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 8),
-            line.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -10),
-            line.centerYAnchor.constraint(equalTo: v.centerYAnchor),
-            line.heightAnchor.constraint(equalToConstant: style == 3 ? 2 : 5),
-        ])
-        return v
     }
 }
 #endif
