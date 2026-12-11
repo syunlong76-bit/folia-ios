@@ -6781,6 +6781,7 @@ final class WallPosterCell: UICollectionViewCell {
         }
         isStoreFunctionCard = false
         storeFunctionView?.isHidden = true
+#if STORE_EDITION
         // v1.10 三类区分：副行前缀定类型。
         let sub = entry.subtitle ?? ""
         if sub.hasPrefix("单曲") {
@@ -6802,6 +6803,7 @@ final class WallPosterCell: UICollectionViewCell {
             storeStackEdge.isHidden = true
         }
         contentView.bringSubviewToFront(storeKindBadge)
+#endif
         titleLabel.isHidden = false
         subtitleLabel.isHidden = false
         heartButton91.isHidden = false
