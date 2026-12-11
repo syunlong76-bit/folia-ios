@@ -6252,6 +6252,7 @@ final class WallPosterCell: UICollectionViewCell {
         storeKindBadge.isUserInteractionEnabled = false
         storeKindBadge.isHidden = true
         contentView.addSubview(storeKindBadge)
+        addInteraction(UIContextMenuInteraction(delegate: self))
         storeStackEdge.layer.borderWidth = 1.5
         storeStackEdge.layer.borderColor =
             UIColor.white.withAlphaComponent(0.65).cgColor
@@ -6582,8 +6583,9 @@ final class WallPosterCell: UICollectionViewCell {
         lightDimView82.frame = shadowView.bounds
 #if STORE_EDITION
         storeFunctionView?.frame = shadowView.bounds
-        let badgeW = max(storeKindBadge.intrinsicContentSize.width + 12, 34)
-        storeKindBadge.frame = CGRect(x: 6, y: 6, width: badgeW, height: 16)
+        // v1.10.1 极简：类型只留 6pt 圆点（白单曲/金专辑/蓝歌单）
+        storeKindBadge.frame = CGRect(x: 7, y: 7, width: 6, height: 6)
+        storeKindBadge.layer.cornerRadius = 3
         storeStackEdge.frame = contentView.bounds.insetBy(dx: 3, dy: 3)
             .offsetBy(dx: 3, dy: -3)
 #endif
@@ -6622,7 +6624,13 @@ final class WallPosterCell: UICollectionViewCell {
             Breadcrumbs.log("p98 heart pos host=wall r=\(Int(bounds.width - heartDisc91.frame.maxX)) b=\(Int(bounds.height - heartDisc91.frame.maxY))")
         }
         heartButton91.frame = heartDisc91.frame
+#if STORE_EDITION
+        // v1.10.1 极简：爱心加号常态不露，收进展开卡/长按菜单
+        let heartHidden91 = true
+        diaryButton90.isHidden = true
+#else
         let heartHidden91 = controlsVisible || !heartIsSong91
+#endif
         heartDisc91.isHidden = heartHidden91
         heartButton91.isHidden = heartHidden91
         if controlsVisible {
@@ -6782,25 +6790,22 @@ final class WallPosterCell: UICollectionViewCell {
         isStoreFunctionCard = false
         storeFunctionView?.isHidden = true
 #if STORE_EDITION
-        // v1.10 三类区分：副行前缀定类型。
-        let sub = entry.subtitle ?? ""
-        if sub.hasPrefix("单曲") {
-            storeKindBadge.text = "◉ 单曲"
+        // v1.10.1 极简：无文字胶囊，6pt 圆点分类型，叠层边撤。
+        storeKindBadge.text = nil
+        storeStackEdge.isHidden = true
+        if entry.id.hasPrefix("am_song_") {
+            storeKindBadge.backgroundColor = .white
             storeKindBadge.isHidden = false
-            storeStackEdge.isHidden = true
-        } else if sub.hasPrefix("专辑") {
-            let count = sub.components(separatedBy: "·").last?
-                .trimmingCharacters(in: .whitespaces) ?? ""
-            storeKindBadge.text = "▦ 专辑 " + count
+        } else if entry.id.hasPrefix("am_album_") {
+            storeKindBadge.backgroundColor = UIColor(
+                red: 0.95, green: 0.76, blue: 0.35, alpha: 1)
             storeKindBadge.isHidden = false
-            storeStackEdge.isHidden = true
-        } else if sub.hasPrefix("歌单") {
-            storeKindBadge.text = "▤ 歌单"
+        } else if entry.id.hasPrefix("am_playlist_") {
+            storeKindBadge.backgroundColor = UIColor(
+                red: 0.45, green: 0.65, blue: 1, alpha: 1)
             storeKindBadge.isHidden = false
-            storeStackEdge.isHidden = false
         } else {
             storeKindBadge.isHidden = true
-            storeStackEdge.isHidden = true
         }
         contentView.bringSubviewToFront(storeKindBadge)
 #endif
@@ -8586,3 +8591,29 @@ final class PlaylistShelfCell91: UICollectionViewCell {
         DiaryAddButton90.refresh(diaryButton91, songId: id)
     }
 }
+
+
+#if STORE_EDITION
+// v1.10.1 长按菜单：爱心/加号收进此处，常态墙面只留封面歌名。
+extension WallPosterCell: UIContextMenuInteractionDelegate {
+    func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        guard !isStoreFunctionCard else { return nil }
+        return UIContextMenuConfiguration(identifier: nil,
+            previewProvider: nil) { [weak self] _ in
+            guard let self else { return nil }
+            let like = UIAction(title: "喜欢",
+                image: UIImage(systemName: "heart")) { _ in
+                self.heartTapped91()
+            }
+            let add = UIAction(title: "加入…",
+                image: UIImage(systemName: "plus")) { _ in
+                self.diaryTapped90()
+            }
+            return UIMenu(children: [like, add])
+        }
+    }
+}
+#endif

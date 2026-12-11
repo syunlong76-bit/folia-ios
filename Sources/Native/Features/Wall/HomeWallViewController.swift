@@ -4166,12 +4166,11 @@ extension HomeWallViewController {
                 // 载艺人、歌单副行载策展人（creatorName）。
                 let subtitle: String
                 if playlist.id.hasPrefix("am_song_") {
-                    subtitle = "单曲 · \(playlist.creatorName ?? "")"
+                    subtitle = playlist.creatorName ?? ""
                 } else if playlist.id.hasPrefix("am_album_") {
-                    subtitle = "专辑 · \(playlist.creatorName ?? "")"
-                        + " · \(playlist.trackCount)首"
+                    subtitle = playlist.creatorName ?? ""
                 } else if playlist.id.hasPrefix("am_playlist_") {
-                    subtitle = "歌单 · \(playlist.creatorName ?? "")"
+                    subtitle = playlist.creatorName ?? ""
                 } else {
                     subtitle = "歌单 · \(playlist.trackCount)"
                 }
@@ -4193,7 +4192,7 @@ extension HomeWallViewController {
             // v1.10 本地我喜欢入口卡（爱心集合可播可取消）。
             entries.insert(WallPrototypeViewController.Entry(
                 id: "store_liked", title: "我喜欢",
-                picUrl: nil, subtitle: "歌单 · 本地我喜欢"), at: 1)
+                picUrl: nil, subtitle: "本地"), at: 1)
             playlistIds.insert("store_liked", at: 1)
 #endif
         } else {
