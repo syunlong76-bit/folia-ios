@@ -344,10 +344,30 @@ final class QueuePanelViewController: UIViewController {
                                    color: .white, action: #selector(statsTapped87))
         card.addSubview(statsRow87)
 
+        func commentsRowConstraints87() -> [NSLayoutConstraint] {
+#if STORE_EDITION
+            return []
+#else
+            return [
+                commentsRow87.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+                commentsRow87.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+                commentsRow87.topAnchor.constraint(equalTo: divider3.bottomAnchor, constant: 2),
+                commentsRow87.heightAnchor.constraint(equalToConstant: 38),
+            ]
+#endif
+        }
+        func infoRowTopConstraint87() -> NSLayoutConstraint {
+#if STORE_EDITION
+            return infoRow87.topAnchor.constraint(equalTo: divider3.bottomAnchor, constant: 2)
+#else
+            return infoRow87.topAnchor.constraint(equalTo: commentsRow87.bottomAnchor)
+#endif
+        }
+
         // (89)B：锚点自 view.safeAreaLayoutGuide 改挂 card89；
         // 管理卡内部间距按紧凑行组收紧（段距 12→8、chips
         // 30→28、动作/功能行 42→38）。
-        NSLayoutConstraint.activate([
+        let cardConstraints89: [NSLayoutConstraint] = [
             titleLabel.leadingAnchor.constraint(equalTo: card89.leadingAnchor, constant: 20),
             titleLabel.topAnchor.constraint(equalTo: card89.topAnchor, constant: 18),
             countLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 8),
@@ -409,26 +429,18 @@ final class QueuePanelViewController: UIViewController {
             divider3.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
             divider3.topAnchor.constraint(equalTo: saveRow.bottomAnchor, constant: 2),
             divider3.heightAnchor.constraint(equalToConstant: 0.5),
-#if !STORE_EDITION
-            commentsRow87.leadingAnchor.constraint(equalTo: card.leadingAnchor),
-            commentsRow87.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-            commentsRow87.topAnchor.constraint(equalTo: divider3.bottomAnchor, constant: 2),
-            commentsRow87.heightAnchor.constraint(equalToConstant: 38),
-#endif
+            ] + commentsRowConstraints87() + [
             infoRow87.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             infoRow87.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-#if !STORE_EDITION
-            infoRow87.topAnchor.constraint(equalTo: commentsRow87.bottomAnchor),
-#else
-            infoRow87.topAnchor.constraint(equalTo: divider3.bottomAnchor, constant: 2),
-#endif
+            ] + [infoRowTopConstraint87()] + [
             infoRow87.heightAnchor.constraint(equalToConstant: 38),
             statsRow87.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             statsRow87.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             statsRow87.topAnchor.constraint(equalTo: infoRow87.bottomAnchor),
             statsRow87.heightAnchor.constraint(equalToConstant: 38),
             statsRow87.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -2),
-        ])
+        ]
+        NSLayoutConstraint.activate(cardConstraints89)
 
         // (89)B ② 编辑（多选）入口随文字行恢复：(87) 退役的
         // 批量多选重新落回队列行（section 0）＋底部批量条，

@@ -858,16 +858,18 @@ final class SeamMaster: UIView {
 
         // 四入口图标行（(93) C2 字形工厂复用：爱心/云/书本/
         // 服务器，SeamGlyph93、1.7 线宽、16px 光学尺寸）。
-        for (index, glyph, label) in [
+        var entrySpecs85: [(Int, SeamGlyph93.Kind, String)] = []
 #if !STORE_EDITION
+        entrySpecs85 += [
             (0, SeamGlyph93.Kind.heart, "我喜欢的音乐"),
             (1, SeamGlyph93.Kind.cloud, "云盘"),
+        ]
 #endif
-            (2, SeamGlyph93.Kind.book, "日记本"),
+        entrySpecs85.append((2, SeamGlyph93.Kind.book, "日记本"))
 #if !STORE_EDITION
-            (3, SeamGlyph93.Kind.server, "Navidrome"),
+        entrySpecs85.append((3, SeamGlyph93.Kind.server, "Navidrome"))
 #endif
-        ] as [(Int, SeamGlyph93.Kind, String)] {
+        for (index, glyph, label) in entrySpecs85 {
             let button = UIButton(type: .system)
             button.setImage(SeamGlyph93.image(glyph), for: .normal)
             button.tintColor = UIColor.white.withAlphaComponent(0.62)

@@ -710,7 +710,8 @@ final class AIHelp62ViewController: UIViewController, UITableViewDataSource, UIT
         let keywords: [String]
     }
 
-    private static let library: [QA] = [
+    private static let library: [QA] = {
+        var list: [QA] = [
         QA(question: "歌词对不上/慢半拍怎么办？",
            answer: "先在设置「歌词」页签用全局时间偏移微调（±2000ms）；仍对不上多为该曲无逐字歌词（YRC），属数据源上限。",
            keywords: ["歌词", "对不上", "慢", "偏移", "同步"]),
@@ -732,11 +733,6 @@ final class AIHelp62ViewController: UIViewController, UITableViewDataSource, UIT
         QA(question: "OBS 直播怎么显示歌词海报？",
            answer: "设置「连接与集成」复制 OBS 浏览器源地址，在 OBS 新建浏览器源粘贴即可；页面每 5 秒刷新当前海报与歌词。",
            keywords: ["obs", "直播", "浏览器源", "海报"]),
-        #if !STORE_EDITION
-        QA(question: "大肥鱼是谁？怎么找她？",
-           answer: "大肥鱼是 QQ 机器人（3868261380），在 QQ 加好友或进群 1135730800 @ 她聊天；在线状态以 QQ 端为准。",
-           keywords: ["大肥鱼", "机器人", "qq", "陪伴"]),
-        #endif
         QA(question: "同步服务怎么用？",
            answer: "设置「连接与集成」填同步地址与令牌，打开开关后手动推送/拉取；同步对象是设置与日记本，不含登录态。",
            keywords: ["同步", "r2", "备份", "令牌"]),
@@ -746,11 +742,6 @@ final class AIHelp62ViewController: UIViewController, UITableViewDataSource, UIT
         QA(question: "内存占用太高怎么办？",
            answer: "设置「开发者」可开内存持续采样看峰值；全应用峰值硬线 450MB，异常时导出桥日志便于定位。",
            keywords: ["内存", "占用", "卡", "峰值"]),
-        #if !STORE_EDITION
-        QA(question: "日志在哪看？怎么导出？",
-           answer: "设置「开发者」的「查看全量日志（分页）」可翻看全部桥日志并导出分享；「写入本地文件」关后不再落盘。",
-           keywords: ["日志", "导出", "桥日志", "log"]),
-        #endif
         QA(question: "日记本是什么？",
            answer: "日记本是跨来源的歌曲暂存本：搜索行尾按钮收歌，左缘把手拉开抽屉，可分组、看历史、编队列草稿。",
            keywords: ["日记本", "暂存", "抽屉"]),
@@ -760,12 +751,23 @@ final class AIHelp62ViewController: UIViewController, UITableViewDataSource, UIT
         QA(question: "歌手页/专辑页在哪？",
            answer: "探索与搜索里点歌手进歌手页（热门歌曲＋专辑）；点专辑进专辑页，可播放全部、加入队列与分享信息。",
            keywords: ["歌手", "专辑", "页面"]),
-        #if !STORE_EDITION
+    ]
+#if !STORE_EDITION
+        list.insert(
+        QA(question: "大肥鱼是谁？怎么找她？",
+           answer: "大肥鱼是 QQ 机器人（3868261380），在 QQ 加好友或进群 1135730800 @ 她聊天；在线状态以 QQ 端为准。",
+           keywords: ["大肥鱼", "机器人", "qq", "陪伴"]), at: 7)
+        list.insert(
+        QA(question: "日志在哪看？怎么导出？",
+           answer: "设置「开发者」的「查看全量日志（分页）」可翻看全部桥日志并导出分享；「写入本地文件」关后不再落盘。",
+           keywords: ["日志", "导出", "桥日志", "log"]), at: 11)
+        list.insert(
         QA(question: "海报墙怎么开？",
            answer: "命令面板「面板」组的「直播海报墙」，或设置「帮助」的海报墙行；全屏轮播队列封面与当前歌信息。",
-           keywords: ["海报墙", "直播", "全屏", "轮播"]),
-        #endif
-    ]
+           keywords: ["海报墙", "直播", "全屏", "轮播"]), at: 15)
+#endif
+        return list
+    }()
 
     private let searchBar = UISearchBar()
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
