@@ -331,7 +331,13 @@ final class AppleMusicService {
             var mkCover = 0, mpCover = 0, noCover = 0, catCover = 0
             func coverString(musicKit: URL?, mediaImage: @autoclosure () -> UIImage?,
                              cacheKey: String) -> String? {
-                if let musicKit { mkCover += 1; return musicKit.absoluteString }
+                // v1.10.1 桥日志定案：资料库 Artwork 是 artwork
+                // scheme，URLSession 直取 -1002 全灭（败10499/成0）。
+                // https 才直用；非 https 先走 MediaPlayer 本地图，
+                // 再 miss 落 nil 交 Catalog 补图，不喂必死地址。
+                if let musicKit, musicKit.scheme == "https" {
+                    mkCover += 1; return musicKit.absoluteString
+                }
                 if let file = StoreMediaCover.fileURL(
                     image: mediaImage(), cacheKey: cacheKey) {
                     mpCover += 1; return file.absoluteString
@@ -392,7 +398,7 @@ final class AppleMusicService {
             if canPlayCatalog, noCover > 0 {
                 var filled = 0
                 for i in summaries.indices where summaries[i].coverUrl == nil {
-                    if filled >= 40 { break }
+                    if filled >= 140 { break }
                     let item = summaries[i]
                     let term = item.name + " " + (item.creatorName ?? "")
                     var req = MusicCatalogSearchRequest(term: term,

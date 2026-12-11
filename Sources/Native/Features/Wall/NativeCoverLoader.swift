@@ -822,6 +822,11 @@ final class NativeCoverLoader {
                 }
             }
         }
+        // v1.10.1：非 https scheme 必死不重试（-1002 风暴根源）
+        guard url.scheme == "https" || url.scheme == "http" else {
+            Breadcrumbs.log("store.cover skip-scheme scheme=\(url.scheme ?? "?")")
+            throw URLError(.unsupportedURL)
+        }
         var lastError: Error?
         var lastResponse: (Data, URLResponse)?
         for candidate in candidates {
