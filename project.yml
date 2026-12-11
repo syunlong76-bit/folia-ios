@@ -254,6 +254,11 @@ targets:
       # 既有 Bundle.main "WebEffect" 查找一致）
       - path: Resources/Store/WebEffect
         type: folder
+      # v1.4：cat-live 为 Miller 自有素材，单独带回（其余
+      # 猫狗贴纸未授权仍整包剥离）；folder 入包名为 Stickers，
+      # 与宠物通路 Bundle 查找一致，舞台至少一只真宠物。
+      - path: Resources/Store/Stickers
+        type: folder
       - path: Resources/DiaryFonts/MaShanZheng-Regular.ttf
       - path: Resources/DiaryFonts/ZhiMangXing-Regular.ttf
       - path: Resources/DiaryFonts/LongCang-Regular.ttf

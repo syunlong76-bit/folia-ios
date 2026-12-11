@@ -676,7 +676,12 @@ final class NativeCoverLoader {
             noteStat(hit: true)
             return cached
         }
-        guard let url = URL(string: urlString) else { return nil }
+        guard let url = URL(string: urlString) else {
+#if STORE_EDITION
+            Breadcrumbs.log("store.cover bad-url")
+#endif
+            return nil
+        }
         noteStat(hit: false)
         let started = Date()
         // (78) 第 6 条：队列等待单独计时（acquire 前后）。
@@ -697,6 +702,9 @@ final class NativeCoverLoader {
             await scheduler.release()
             await noteDec78(waitMs: waitMs, decMs: nil, priority: priority)
             FoliaFileLog.write("cover", "native load error tier=\(tier) url=\(urlString)")
+#if STORE_EDITION
+            Breadcrumbs.log("store.cover fail host=\(url.host ?? "?")")
+#endif
             return nil
         }
         await scheduler.release()
@@ -706,6 +714,9 @@ final class NativeCoverLoader {
             // 问题凭日志定位，不靠猜。
             await noteDec78(waitMs: waitMs, decMs: nil, priority: priority)
             FoliaFileLog.write("cover", "native load bad status tier=\(tier) url=\(urlString)")
+#if STORE_EDITION
+            Breadcrumbs.log("store.cover bad-status host=\(url.host ?? "?")")
+#endif
             return nil
         }
         // (78) 第 6 条：解码耗时单独计时（降采样＋主色同段）。
@@ -733,6 +744,9 @@ final class NativeCoverLoader {
             let pixelBytes = Int(image.size.width * image.scale)
                 * Int(image.size.height * image.scale) * 4
             cache.setObject(image, forKey: key, cost: max(data.count, pixelBytes))
+#if STORE_EDITION
+            Breadcrumbs.log("store.cover ok host=\(url.host ?? "?") bytes=\(data.count)")
+#endif
             if let color = decoded.color {
                 colorCache.setObject(color, forKey: key)
             }
