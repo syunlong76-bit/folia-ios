@@ -366,7 +366,7 @@ final class AppleMusicBridge {
         guard isActive else { return }
         let queue = QueueManager.shared
         guard let entry = player.queue.currentEntry,
-              case .song(let song)? = entry.item else {
+              case .song(let song) = entry.item else {
             // 系统队列被外部清空/换掉：镜像落暂停，不抢。
             PlaybackEngine.shared.updateExternalPlayback(
                 state: .paused,
