@@ -6821,9 +6821,8 @@ final class WallPosterCell: UICollectionViewCell {
                     self.coverPlaceholder = false
                     self.imageView.backgroundColor = .clear
                     self.imageView.image = image
-                }
+                } else {
 #if STORE_EDITION
-                else {
                     // v1.6 下载失败二次兜底：MediaPlayer 本地封面
                     // 按专辑/歌名＋艺人直取上图（副行「专辑 ·
                     // 艺人」解析艺人），不再留占位等下轮。
@@ -6838,8 +6837,8 @@ final class WallPosterCell: UICollectionViewCell {
                         self.imageView.image = mp
                         Breadcrumbs.log("store.cover mp-cell-fallback ok")
                     }
-                }
 #endif
+                }
             }
         }
     }
