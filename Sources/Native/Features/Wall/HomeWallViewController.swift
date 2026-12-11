@@ -4034,12 +4034,7 @@ extension HomeWallViewController {
     func applyWallData() {
         let hidden = HiddenPlaylistsStore.shared.hiddenIds
         let filter = seamFilterText.trimmingCharacters(in: .whitespaces)
-        switch seamSegment {
-#if !STORE_EDITION
-        case .songs, .recommend:
-#else
-        case .songs:
-#endif
+        if !seamSegment.isExploreSegment {
             var list = (seamSegment == .songs
                 ? seamRawPlaylists
                 : (seamRecommendedPlaylists ?? []))
@@ -4063,8 +4058,7 @@ extension HomeWallViewController {
                     subtitle: subtitle)
             }
             seamVisibleTracks = []
-#if !STORE_EDITION
-        case .explore:
+        } else {
             var tracks = seamExploreTracks ?? []
             if !filter.isEmpty {
                 tracks = tracks.filter {
@@ -4081,16 +4075,11 @@ extension HomeWallViewController {
                     picUrl: track.artworkURL?.absoluteString,
                     subtitle: track.artist)
             }
-#endif
         }
         // (62) 记住主页卡片位置：开时按落盘顺序重排呈现集（已存
         // 顺序优先、新条目随后），并把当前顺序回存。作用于条目
         // 顺序与网格滚动原点，不动 BravaisFinite 几何本体。
-#if !STORE_EDITION
-        if SettingsStore.rememberCardPositions, seamSegment != .explore {
-#else
-        if SettingsStore.rememberCardPositions {
-#endif
+        if SettingsStore.rememberCardPositions, !seamSegment.isExploreSegment {
             let saved = SettingsStore.wallCardOrder
             if !saved.isEmpty {
                 let rank = Dictionary(uniqueKeysWithValues:
@@ -4304,14 +4293,14 @@ extension HomeWallViewController {
     func applyHomeTabs62Visibility() {
         let master = SettingsStore.homeTabsEnabled
         seamSectionVisibility62 = [
-#if !STORE_EDITION
-            "歌单": master && SettingsStore.showHomeTabPlaylists,
-            "电台": master && SettingsStore.showHomeTabRecommend,
-            "搜索": master && SettingsStore.showHomeTabExplore,
-            "专辑": master && SettingsStore.showHomeTabAlbums,
-#endif
             "本地": master && SettingsStore.showHomeTabLocal,
         ]
+#if !STORE_EDITION
+        seamSectionVisibility62["歌单"] = master && SettingsStore.showHomeTabPlaylists
+        seamSectionVisibility62["电台"] = master && SettingsStore.showHomeTabRecommend
+        seamSectionVisibility62["搜索"] = master && SettingsStore.showHomeTabExplore
+        seamSectionVisibility62["专辑"] = master && SettingsStore.showHomeTabAlbums
+#endif
         Breadcrumbs.log("wall62.homeTabs master=\(master ? 1 : 0) carrier=menu")
     }
 

@@ -299,25 +299,7 @@ final class CommandPaletteViewController: UIViewController {
                         top.present(local, animated: true)
                     })
                 }),
-#if !STORE_EDITION
-                Command(id: "nav.navidrome", title: "Navidrome", subtitle: "服务器歌单/专辑",
-                        icon: "server.rack", isEnabled: SettingsStore.navidromeEnabled62,
-                        action: { host in
-                    host.finish(id: "nav.navidrome", then: {
-                        guard let top = MiniPlayerPanelPresenter.topViewController() else { return }
-                        NavidromeBrowser62ViewController.present(from: top)
-                    })
-                }),
-                Command(id: "nav.cloud", title: "云盘", subtitle: "网易云云盘",
-                        icon: "cloud", isEnabled: true, action: { host in
-                    host.finish(id: "nav.cloud", then: {
-                        guard let top = MiniPlayerPanelPresenter.topViewController() else { return }
-                        let drive = CloudDriveViewController()
-                        drive.modalPresentationStyle = .fullScreen
-                        top.present(drive, animated: true)
-                    })
-                }),
-#endif
+            ] + navPlatformCommands62() + [
                 Command(id: "nav.explore", title: "探索页", subtitle: "货架与每日推荐",
                         icon: "safari", isEnabled: true, action: { host in
                     host.finish(id: "nav.explore", then: {
@@ -350,26 +332,12 @@ final class CommandPaletteViewController: UIViewController {
                         icon: "internaldrive", isEnabled: true, action: { host in
                     host.openPanel62(tab: .local)
                 }),
-#if !STORE_EDITION
-                Command(id: "panel.navidrome", title: "播放面板 · Navidrome", subtitle: nil,
-                        icon: "server.rack", isEnabled: SettingsStore.navidromeEnabled62,
-                        action: { host in
-                    host.openPanel62(tab: .navidrome)
-                }),
-#endif
+            ] + panelNavidromeCommands62() + [
                 Command(id: "panel.style", title: "样式选择器", subtitle: "歌词样式",
                         icon: "sparkles", isEnabled: onOpenStylePicker != nil, action: { host in
                     host.finish(id: "panel.style", then: host.onOpenStylePicker)
                 }),
-#if !STORE_EDITION
-                Command(id: "panel.posterwall", title: "直播海报墙", subtitle: "全屏封面轮播",
-                        icon: "rectangle.on.rectangle", isEnabled: true, action: { host in
-                    host.finish(id: "panel.posterwall", then: {
-                        guard let top = MiniPlayerPanelPresenter.topViewController() else { return }
-                        LivePosterWall62ViewController.present(from: top)
-                    })
-                }),
-#endif
+            ] + panelPosterCommands62() + [
             ]),
             Section(title: "歌词", commands: [
                 Command(id: "lyric.export", title: "导出歌词", subtitle: track?.title ?? "暂无播放",
@@ -398,18 +366,7 @@ final class CommandPaletteViewController: UIViewController {
                     SettingsStore.globalLyricTimelineOffsetMs = 0
                     host.finish(id: "lyric.offsetReset", toast: "歌词偏移已归零")
                 }),
-#if !STORE_EDITION
-                Command(id: "lyric.checkin", title: "网易云听歌打卡", subtitle: "接口可用性待核对",
-                        icon: "checkmark.seal", isEnabled: true, action: { host in
-                    host.finish(id: "lyric.checkin")
-                    Task {
-                        let text = await Scrobble62.shared.performCheckIn()
-                        await MainActor.run {
-                            NativePlaybackFailureToast.show(message: text)
-                        }
-                    }
-                }),
-#endif
+            ] + lyricCheckinCommands62() + [
             ]),
             Section(title: "日记本", commands: [
                 Command(id: "sketch.open", title: "打开日记本", subtitle: nil,
@@ -460,23 +417,7 @@ final class CommandPaletteViewController: UIViewController {
                     host.finish(id: "dir.clearStats", toast: "听歌统计已清除")
                 }),
             ]),
-#if !STORE_EDITION
-            Section(title: "大肥鱼", commands: [
-                Command(id: "dafeiyu.open", title: "打开陪伴面板", subtitle: "QQ 机器人 · 以 QQ 端为准",
-                        icon: "fish", isEnabled: true, action: { host in
-                    host.finish(id: "dafeiyu.open", then: {
-                        guard let top = MiniPlayerPanelPresenter.topViewController() else { return }
-                        DafeiyuPanel62ViewController.present(from: top)
-                    })
-                }),
-                Command(id: "dafeiyu.copyGroup", title: "复制大肥鱼群号",
-                        subtitle: DafeiyuPanel62ViewController.groupQQ,
-                        icon: "doc.on.doc", isEnabled: true, action: { host in
-                    UIPasteboard.general.string = DafeiyuPanel62ViewController.groupQQ
-                    host.finish(id: "dafeiyu.copyGroup", toast: "群号已复制")
-                }),
-            ]),
-#endif
+        ] + dafeiyuSections62() + [
             Section(title: "场景与主题", commands: [
                 Command(id: "scene.cinema", title: "切换场景：影厅", subtitle: "场景键直写（WA 场景系统消费）",
                         icon: "film", isEnabled: true, action: { host in
@@ -499,6 +440,105 @@ final class CommandPaletteViewController: UIViewController {
                 }),
             ]),
         ]
+    }
+
+    private func navPlatformCommands62() -> [Command] {
+#if STORE_EDITION
+        return []
+#else
+        return [
+                Command(id: "nav.navidrome", title: "Navidrome", subtitle: "服务器歌单/专辑",
+                        icon: "server.rack", isEnabled: SettingsStore.navidromeEnabled62,
+                        action: { host in
+                    host.finish(id: "nav.navidrome", then: {
+                        guard let top = MiniPlayerPanelPresenter.topViewController() else { return }
+                        NavidromeBrowser62ViewController.present(from: top)
+                    })
+                }),
+                Command(id: "nav.cloud", title: "云盘", subtitle: "网易云云盘",
+                        icon: "cloud", isEnabled: true, action: { host in
+                    host.finish(id: "nav.cloud", then: {
+                        guard let top = MiniPlayerPanelPresenter.topViewController() else { return }
+                        let drive = CloudDriveViewController()
+                        drive.modalPresentationStyle = .fullScreen
+                        top.present(drive, animated: true)
+                    })
+                })
+        ]
+#endif
+    }
+
+    private func panelNavidromeCommands62() -> [Command] {
+#if STORE_EDITION
+        return []
+#else
+        return [
+                Command(id: "panel.navidrome", title: "播放面板 · Navidrome", subtitle: nil,
+                        icon: "server.rack", isEnabled: SettingsStore.navidromeEnabled62,
+                        action: { host in
+                    host.openPanel62(tab: .navidrome)
+                })
+        ]
+#endif
+    }
+
+    private func panelPosterCommands62() -> [Command] {
+#if STORE_EDITION
+        return []
+#else
+        return [
+                Command(id: "panel.posterwall", title: "直播海报墙", subtitle: "全屏封面轮播",
+                        icon: "rectangle.on.rectangle", isEnabled: true, action: { host in
+                    host.finish(id: "panel.posterwall", then: {
+                        guard let top = MiniPlayerPanelPresenter.topViewController() else { return }
+                        LivePosterWall62ViewController.present(from: top)
+                    })
+                })
+        ]
+#endif
+    }
+
+    private func lyricCheckinCommands62() -> [Command] {
+#if STORE_EDITION
+        return []
+#else
+        return [
+                Command(id: "lyric.checkin", title: "网易云听歌打卡", subtitle: "接口可用性待核对",
+                        icon: "checkmark.seal", isEnabled: true, action: { host in
+                    host.finish(id: "lyric.checkin")
+                    Task {
+                        let text = await Scrobble62.shared.performCheckIn()
+                        await MainActor.run {
+                            NativePlaybackFailureToast.show(message: text)
+                        }
+                    }
+                })
+        ]
+#endif
+    }
+
+    private func dafeiyuSections62() -> [Section] {
+#if STORE_EDITION
+        return []
+#else
+        return [
+            Section(title: "大肥鱼", commands: [
+                Command(id: "dafeiyu.open", title: "打开陪伴面板", subtitle: "QQ 机器人 · 以 QQ 端为准",
+                        icon: "fish", isEnabled: true, action: { host in
+                    host.finish(id: "dafeiyu.open", then: {
+                        guard let top = MiniPlayerPanelPresenter.topViewController() else { return }
+                        DafeiyuPanel62ViewController.present(from: top)
+                    })
+                }),
+                Command(id: "dafeiyu.copyGroup", title: "复制大肥鱼群号",
+                        subtitle: DafeiyuPanel62ViewController.groupQQ,
+                        icon: "doc.on.doc", isEnabled: true, action: { host in
+                    UIPasteboard.general.string = DafeiyuPanel62ViewController.groupQQ
+                    host.finish(id: "dafeiyu.copyGroup", toast: "群号已复制")
+                }),
+            ])
+        ]
+#endif
     }
 
     /// 场景切换（62）：WA 的 SceneSystem62 未就绪时按任务口径

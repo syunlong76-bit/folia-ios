@@ -23,6 +23,15 @@ enum SeamSegment: Int, CaseIterable {
         }
     }
 
+    /// 商店版只有歌段，探段判定恒假（供墙面数据装配分支）。
+    var isExploreSegment: Bool {
+#if STORE_EDITION
+        return false
+#else
+        return self == .explore
+#endif
+    }
+
     var crumbName: String {
         switch self {
         case .songs: return "songs"
