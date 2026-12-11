@@ -6944,6 +6944,16 @@ final class WallPosterCell: UICollectionViewCell {
     /// 路），➕ 是钮自身触摸、不进宿主选择通路，两者不串。
     @objc private func diaryTapped90() {
         guard let song = diarySong90 else { return }
+#if STORE_EDITION
+        // v1.10 加号真落点：加资料库/加歌单/建歌单菜单
+        // （单曲卡才有加号语义，专辑歌单卡不挂）。
+        if song.id.hasPrefix("am_song_") || song.id.hasPrefix("am_") {
+            StoreLikePlus.presentPlusMenu(
+                entryId: song.id, title: song.title,
+                from: diaryButton90)
+            return
+        }
+#endif
         DiaryStore90.toggle(song)
         DiaryAddButton90.refresh(diaryButton90, songId: song.id)
     }
@@ -6987,8 +6997,18 @@ final class WallPosterCell: UICollectionViewCell {
                 self.heartButton91.transform = .identity
                 self.heartDisc91.transform = .identity
             }
+#if STORE_EDITION
+            // v1.10 爱心：本地我喜欢集合为主，点亮顺带加
+            // 资料库，不冒充同步 Apple Music 最爱。
+            NativePlaybackFailureToast.show(
+                message: newState ? "已加入我喜欢" : "已取消喜欢")
+            Breadcrumbs.log("store.likeplus heart on=\(newState ? 1 : 0)")
+            if newState { StoreLikePlus.heartOn(entryId: id) }
+            return
+#else
             NativePlaybackFailureToast.show(message: newState ? "已喜欢" : "已取消喜欢")
             Breadcrumbs.log("p91 heart on=\(newState ? 1 : 0)")
+#endif
             Task {
                 do {
                     _ = try await NativeDataClient.shared.setLike(trackId: id, like: newState)

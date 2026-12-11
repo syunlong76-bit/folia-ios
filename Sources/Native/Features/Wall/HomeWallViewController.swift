@@ -4183,6 +4183,11 @@ extension HomeWallViewController {
                 id: StoreFunctionCard.entryId, title: "书库",
                 picUrl: nil, subtitle: "Virelai 功能"), at: 0)
             playlistIds.insert(StoreFunctionCard.entryId, at: 0)
+            // v1.10 本地我喜欢入口卡（爱心集合可播可取消）。
+            entries.insert(WallPrototypeViewController.Entry(
+                id: "store_liked", title: "我喜欢",
+                picUrl: nil, subtitle: "歌单 · 本地我喜欢"), at: 1)
+            playlistIds.insert("store_liked", at: 1)
 #endif
         } else {
             var tracks = seamExploreTracks ?? []

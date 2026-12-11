@@ -520,6 +520,31 @@ final class AppleMusicService {
     func preparePlayback(wallId: String) async
         -> (tracks: [FoliaTrack], songs: [Song])? {
         do {
+            // v1.10 本地我喜欢：按 LikesStore id 逐首现取。
+            if wallId == "store_liked" {
+                var foliaTracks: [FoliaTrack] = []
+                var likedSongs: [Song] = []
+                let ids = UserDefaults.standard
+                    .stringArray(forKey: "folia.likedTrackIds") ?? []
+                for entryId in ids {
+                    if let song = await StoreLikePlus
+                        .fetchSong(entryId: entryId) {
+                        likedSongs.append(song)
+                        foliaTracks.append(FoliaTrack(
+                            id: "am_\(song.id.rawValue)",
+                            sourceType: .appleMusic,
+                            title: song.title,
+                            artist: song.artistName,
+                            album: song.albumTitle ?? "",
+                            duration: song.duration ?? 0,
+                            artworkURL: storeArtworkURL(song.artwork)))
+                    }
+                }
+                Breadcrumbs.log("store.likeplus liked prepare "
+                    + "ids=\(ids.count) playable=\(foliaTracks.count)")
+                guard !foliaTracks.isEmpty else { return nil }
+                return (foliaTracks, likedSongs)
+            }
             let tracks: [Track]
             if let album = albumsByWallId[wallId] {
                 tracks = Array(try await album.with([.tracks]).tracks ?? [])
