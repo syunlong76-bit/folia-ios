@@ -2,7 +2,7 @@
 import UIKit
 import Combine
 
-/// 黑胶墙主题（v1.11，蓝本 virelai-shelf-v13 验收版）：
+/// 黑胶墙主题（v1.11，蓝本 virelai-shelf-v15 验收版）：
 /// 上半播放台（封套＋真黑胶盘面＋唱臂，歌名艺人保留），
 /// 下半实体店唱片箱横滑翻盒、吸附选中、上下同步；点选
 /// 或上滑飞台起播（宿主 seamOpenEntry 同通路）。喜欢/加号
@@ -140,7 +140,7 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
         let crateY = barY + 62
         crate.frame = CGRect(x: 0, y: crateY, width: bounds.width,
                              height: max(bounds.height - crateY, 120))
-        let cardW: CGFloat = 210, cardH: CGFloat = 240, step: CGFloat = 164
+        let cardW: CGFloat = 252, cardH: CGFloat = 252, step: CGFloat = 196
         let inset = max((bounds.width - cardW) / 2, 0)
         for (i, card) in cards.enumerated() {
             card.frame = CGRect(x: inset + CGFloat(i) * step, y: 6,
@@ -279,7 +279,7 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
     private func updateCardTransforms() {
         let center = crate.contentOffset.x + crate.bounds.width / 2
         for card in cards {
-            let d = (card.frame.midX - center) / 164
+            let d = (card.frame.midX - center) / 196
             let clamped = max(min(d, 2), -2)
             var t = CATransform3DIdentity
             t.m34 = -1 / 700

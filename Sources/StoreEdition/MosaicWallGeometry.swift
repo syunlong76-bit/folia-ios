@@ -8,7 +8,7 @@ import Foundation
 /// 由面板坐标播种的确定性伪随机递归切分（guillotine split）
 /// 切成 12 片不规则矩形，叶最小 2×2 格；相邻面板种子不同，
 /// 拼贴纹样不重复。展开时被点卡放大到 6×6 并靠最近角，
-/// 其余 11 片在剩余 L 形区域内以同一切分法重排。
+/// 其余 7 片在剩余 L 形区域内以同一切分法重排。
 /// 不使用 Folia 的模板表/让位表/定向反射数据与代码；
 /// 对外类型与函数签名与墙布局层既有调用保持兼容
 /// （WallMetrics/WallRectD/QueueInstance/LatticeGeometry/
@@ -16,7 +16,7 @@ import Foundation
 
 struct WallMetrics: Equatable {
     var cellSize: Double = 128
-    var gap: Double = 8
+    var gap: Double = 0 // v1.11 A版无缝
     var pitch: Double { cellSize + gap }
 }
 
@@ -71,7 +71,7 @@ enum WallTables {
 enum WallGeometry {
     static let blockCols = 12
     static let blockRows = 8
-    static let slotsPerBlock = 12
+    static let slotsPerBlock = 8
     static let maxRenderedInstances = 400
 
     static func floorDiv(_ a: Int, _ b: Int) -> Int {
@@ -252,7 +252,7 @@ enum WallGeometry {
 enum MosaicWall {
     static let panelCols = 12
     static let panelRows = 8
-    static let leafCount = 12
+    static let leafCount = 8
     private static let minLeaf = 2
 
     /// xorshift64* 确定性伪随机，种子由面板坐标混合。
@@ -342,18 +342,29 @@ enum MosaicWall {
         }
     }
 
-    /// 面板 12 片拼贴（下标即槽位序）。
+    /// 面板 8 片拼贴 A 大封面主导（Miller 2026-12-12 定版）：
+    /// 主封面占面板六成宽、小封面环绕、无缝；相邻面板镜像
+    /// 主封面左右，纹样不单调。下标即槽位序，首片恒主封面。
     static func panelSlots(column: Int, row: Int) -> [BlockSlot] {
-        var r = rng(column: column, row: row, salt: 0xA0761D6478BD642F)
-        var out: [BlockSlot] = []
-        out.reserveCapacity(leafCount)
-        split(x: 0, y: 0, w: panelCols, h: panelRows,
-              count: leafCount, rng: &r, out: &out)
-        return out
+        let base = [
+            BlockSlot(x: 0, y: 0, cols: 7, rows: 5),
+            BlockSlot(x: 7, y: 0, cols: 5, rows: 2),
+            BlockSlot(x: 7, y: 2, cols: 5, rows: 3),
+            BlockSlot(x: 0, y: 5, cols: 3, rows: 3),
+            BlockSlot(x: 3, y: 5, cols: 2, rows: 3),
+            BlockSlot(x: 5, y: 5, cols: 2, rows: 3),
+            BlockSlot(x: 7, y: 5, cols: 3, rows: 3),
+            BlockSlot(x: 10, y: 5, cols: 2, rows: 3),
+        ]
+        if (column + row) % 2 == 0 { return base }
+        return base.map {
+            BlockSlot(x: panelCols - $0.x - $0.cols, y: $0.y,
+                      cols: $0.cols, rows: $0.rows)
+        }
     }
 
-    /// 展开态：被点片 6×6 靠最近角，其余 11 片切分剩余区域。
-    /// 剩余区域 = 侧条（6×8，8 片）＋底/顶条（6×2，3 片 2×2）。
+    /// 展开态：被点片 6×6 靠最近角，其余 7 片切分剩余区域。
+    /// 剩余区域 = 侧条（6×8，5 片）＋底/顶条（6×2，2 片）。
     static func expandedSlots(column: Int, row: Int,
                               expanded: Int) -> [BlockSlot] {
         let base = panelSlots(column: column, row: row)
@@ -368,11 +379,11 @@ enum MosaicWall {
         // 侧条：与大片横向相对的 6×8 区切 8 片。
         let sideX = leftSide ? 6 : 0
         split(x: sideX, y: 0, w: 6, h: panelRows,
-              count: 8, rng: &r, out: &rest)
+              count: 5, rng: &r, out: &rest)
         // 横条：大片同侧剩余 6×2 区切 3 片。
         let stripY = topSide ? 6 : 0
         split(x: bigX, y: stripY, w: 6, h: 2,
-              count: 3, rng: &r, out: &rest)
+              count: 2, rng: &r, out: &rest)
         var result: [BlockSlot] = []
         result.reserveCapacity(leafCount)
         var restIndex = 0
