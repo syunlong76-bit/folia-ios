@@ -119,7 +119,7 @@ final class StoreSettingsViewController: UIViewController {
                             "状态：\(Self.amStateText())。资料库专辑与歌单会出现在墙面上。")
             },
         ]))
-        stack.addArrangedSubview(group("播放", count: 6, rows: [
+        stack.addArrangedSubview(group("播放", count: 5, rows: [
             actionRow("speaker.wave.2", "播放方式",
                       "Apple Music 走系统播放，与系统音乐 App 同步") { [weak self] in
                 self?.alert("播放方式",
@@ -132,13 +132,8 @@ final class StoreSettingsViewController: UIViewController {
             switchRow("hand.tap", "双击播放", "双击墙面封面直接起播",
                       get: { StorePrefs.bool("doubleTapPlay", true) },
                       set: { StorePrefs.setBool("doubleTapPlay", $0) }),
-            choiceRow("rectangle.on.rectangle", "播放台样式",
-                      "也可长按播放台切换",
-                      options: StorePrefs.styleNames,
-                      get: { StorePrefs.deckStyle },
-                      set: { StorePrefs.deckStyle = $0 }),
             choiceRow("circle.dotted", "进度把手",
-                      "花朵 / 星光 / 雪，自动随播放台",
+                      "花朵 / 星星 / 满月 / 雪花，点按把手也可切换",
                       options: StorePrefs.knobNames,
                       get: { StorePrefs.knobStyle },
                       set: { StorePrefs.knobStyle = $0 }),
@@ -213,7 +208,7 @@ final class StoreSettingsViewController: UIViewController {
             },
         ]))
         let hint = UILabel()
-        hint.text = "长按播放台可切换四款样式 · 右滑或下拉关闭设置"
+        hint.text = "点按进度把手切换花朵/星星/满月/雪花 · 右滑或下拉关闭设置"
         hint.font = .systemFont(ofSize: 12)
         hint.textColor = UIColor.white.withAlphaComponent(0.4)
         hint.textAlignment = .center

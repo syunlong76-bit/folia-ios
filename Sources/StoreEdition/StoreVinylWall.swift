@@ -1,0 +1,408 @@
+#if STORE_EDITION
+import UIKit
+import Combine
+
+/// 黑胶墙主题（v1.11，蓝本 virelai-shelf-v13 验收版）：
+/// 上半播放台（封套＋真黑胶盘面＋唱臂，歌名艺人保留），
+/// 下半实体店唱片箱横滑翻盒、吸附选中、上下同步；点选
+/// 或上滑飞台起播（宿主 seamOpenEntry 同通路）。喜欢/加号
+/// 不做（Miller 令先撤），无文字标签堆叠。
+final class StoreVinylWallView: UIView, UIScrollViewDelegate {
+
+    struct Item {
+        let index: Int
+        let title: String
+        let artist: String
+        let picUrl: String?
+    }
+    var onPlay: ((Int) -> Void)?
+
+    private var items: [Item] = []
+    private var selected = 0
+    private let bg = CAGradientLayer()
+    private let artistLabel = UILabel()
+    private let titleLabel = UILabel()
+    private let sleeve = UIImageView()
+    private let sleeveSpine = UIView()
+    private let disc = StoreVinylDiscView()
+    private let arm = StoreTonearmView()
+    private let playButton = UIButton(type: .system)
+    private let barTitle = UILabel()
+    private let barTime = UILabel()
+    private let barTrack = UIView()
+    private let barFill = UIView()
+    private let crate = UIScrollView()
+    private var cards: [StoreVinylCardView] = []
+    private var cancellables = Set<AnyCancellable>()
+    private var tick: Timer?
+    private static var imageCache: [String: UIImage] = [:]
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        bg.colors = [UIColor(red: 0.92, green: 0.87, blue: 0.76, alpha: 1).cgColor,
+                     UIColor(red: 0.85, green: 0.78, blue: 0.65, alpha: 1).cgColor,
+                     UIColor(red: 0.32, green: 0.25, blue: 0.19, alpha: 1).cgColor]
+        bg.locations = [0, 0.55, 1]
+        layer.addSublayer(bg)
+        artistLabel.font = .systemFont(ofSize: 13)
+        artistLabel.textColor = UIColor.white.withAlphaComponent(0.85)
+        titleLabel.font = .systemFont(ofSize: 31, weight: .bold)
+        titleLabel.textColor = .white
+        titleLabel.lineBreakMode = .byTruncatingTail
+        sleeve.contentMode = .scaleAspectFill
+        sleeve.clipsToBounds = true
+        sleeve.layer.cornerRadius = 4
+        sleeve.layer.shadowColor = UIColor.black.cgColor
+        sleeve.layer.shadowOpacity = 0.35
+        sleeve.layer.shadowRadius = 16
+        sleeve.layer.shadowOffset = CGSize(width: 0, height: 8)
+        sleeveSpine.backgroundColor = UIColor.black.withAlphaComponent(0.18)
+        playButton.backgroundColor = UIColor(red: 0.96, green: 0.93,
+                                             blue: 0.88, alpha: 1)
+        playButton.tintColor = UIColor(red: 0.15, green: 0.13, blue: 0.11, alpha: 1)
+        playButton.layer.cornerRadius = 26
+        playButton.addTarget(self, action: #selector(playTapped),
+                             for: .touchUpInside)
+        barTitle.font = .systemFont(ofSize: 15, weight: .semibold)
+        barTitle.textColor = .white
+        barTitle.lineBreakMode = .byTruncatingTail
+        barTime.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        barTime.textColor = UIColor.white.withAlphaComponent(0.8)
+        barTrack.backgroundColor = UIColor.white.withAlphaComponent(0.25)
+        barTrack.layer.cornerRadius = 1.25
+        barFill.backgroundColor = .white
+        barFill.layer.cornerRadius = 1.25
+        crate.showsHorizontalScrollIndicator = false
+        crate.decelerationRate = .fast
+        crate.delegate = self
+        [disc, sleeve, sleeveSpine, arm, artistLabel, titleLabel,
+         playButton, barTitle, barTime, barTrack, barFill, crate]
+            .forEach { addSubview($0) }
+        let engine = PlaybackEngine.shared
+        engine.$isPlaying.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.syncBar() }
+            .store(in: &cancellables)
+        engine.$currentTrack.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.syncBar() }
+            .store(in: &cancellables)
+        tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) {
+            [weak self] _ in self?.syncBar()
+        }
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:)") }
+    deinit { tick?.invalidate() }
+
+    func setItems(_ newItems: [Item]) {
+        guard newItems.map(\.index) != items.map(\.index) else { return }
+        items = newItems
+        cards.forEach { $0.removeFromSuperview() }
+        cards = items.enumerated().map { i, item in
+            let card = StoreVinylCardView()
+            card.configure(title: item.title, seed: item.index)
+            loadImage(item.picUrl) { [weak card] img in card?.setImage(img) }
+            card.onTap = { [weak self] in self?.cardTapped(i) }
+            card.onSwipeUp = { [weak self] in self?.fly(i) }
+            crate.addSubview(card)
+            return card
+        }
+        selected = min(2, max(items.count - 1, 0))
+        setNeedsLayout()
+        layoutIfNeeded()
+        scrollToSelected(animated: false)
+        syncStage()
+        Breadcrumbs.log("store.vinylwall items=\(items.count)")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        bg.frame = bounds
+        let top = safeAreaInsets.top + 52
+        artistLabel.frame = CGRect(x: 20, y: top, width: bounds.width - 40, height: 18)
+        titleLabel.frame = CGRect(x: 20, y: top + 18, width: bounds.width - 40, height: 40)
+        let stageY = top + 66
+        let sleeveSide = min(bounds.width * 0.62, 246)
+        let discSide = sleeveSide * 0.94
+        disc.frame = CGRect(x: bounds.width - discSide - 14, y: stageY + 8,
+                            width: discSide, height: discSide)
+        sleeve.frame = CGRect(x: 20, y: stageY, width: sleeveSide, height: sleeveSide)
+        sleeveSpine.frame = CGRect(x: 20 + sleeveSide - 8, y: stageY,
+                                   width: 8, height: sleeveSide)
+        arm.frame = CGRect(x: bounds.width - 86, y: stageY - 6,
+                           width: 74, height: 118)
+        let barY = stageY + sleeveSide + 14
+        playButton.frame = CGRect(x: 16, y: barY, width: 52, height: 52)
+        barTitle.frame = CGRect(x: 82, y: barY + 4,
+                                width: bounds.width - 98, height: 22)
+        barTime.frame = CGRect(x: 82, y: barY + 28, width: 110, height: 16)
+        barTrack.frame = CGRect(x: 150, y: barY + 35,
+                                width: max(bounds.width - 166, 40), height: 2.5)
+        syncBar()
+        let crateY = barY + 62
+        crate.frame = CGRect(x: 0, y: crateY, width: bounds.width,
+                             height: max(bounds.height - crateY, 120))
+        let cardW: CGFloat = 210, cardH: CGFloat = 240, step: CGFloat = 164
+        let inset = max((bounds.width - cardW) / 2, 0)
+        for (i, card) in cards.enumerated() {
+            card.frame = CGRect(x: inset + CGFloat(i) * step, y: 6,
+                                width: cardW, height: min(cardH, crate.bounds.height - 12))
+        }
+        crate.contentSize = CGSize(
+            width: inset * 2 + CGFloat(max(cards.count - 1, 0)) * step + cardW,
+            height: crate.bounds.height)
+        updateCardTransforms()
+    }
+
+    private func loadImage(_ urlString: String?,
+                           done: @escaping (UIImage?) -> Void) {
+        guard let urlString, let url = URL(string: urlString),
+              url.scheme == "https" || url.scheme == "http" else {
+            done(nil); return
+        }
+        if let cached = Self.imageCache[urlString] { done(cached); return }
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            let image = data.flatMap { UIImage(data: $0) }
+            DispatchQueue.main.async {
+                if let image { Self.imageCache[urlString] = image }
+                done(image)
+            }
+        }.resume()
+    }
+
+    private func syncStage() {
+        guard items.indices.contains(selected) else { return }
+        let item = items[selected]
+        titleLabel.text = item.title
+        artistLabel.text = item.artist
+        sleeve.image = nil
+        sleeve.backgroundColor = StoreVinylCardView.pastel(seed: item.index)
+        loadImage(item.picUrl) { [weak self] img in
+            guard let self, self.items.indices.contains(self.selected),
+                  self.items[self.selected].index == item.index else { return }
+            self.sleeve.image = img
+            self.disc.centerImage = img
+        }
+        syncBar()
+    }
+
+    private func syncBar() {
+        let e = PlaybackEngine.shared
+        let playing = e.isPlaying
+        playButton.setImage(UIImage(
+            systemName: playing ? "pause.fill" : "play.fill",
+            withConfiguration: UIImage.SymbolConfiguration(
+                pointSize: 18, weight: .semibold)), for: .normal)
+        if let track = e.currentTrack {
+            barTitle.text = "\(track.title) · \(track.artist)"
+        } else if items.indices.contains(selected) {
+            barTitle.text = "\(items[selected].title) · \(items[selected].artist)"
+        }
+        let f = e.duration > 0
+            ? CGFloat(min(max(e.currentTime / e.duration, 0), 1)) : 0
+        barFill.frame = CGRect(x: barTrack.frame.minX, y: barTrack.frame.minY,
+                               width: barTrack.frame.width * f, height: 2.5)
+        barTime.text = "\(Self.fmt(e.currentTime)) / \(Self.fmt(e.duration))"
+        if playing {
+            if disc.layer.animation(forKey: "spin") == nil {
+                let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+                spin.fromValue = 0
+                spin.toValue = CGFloat.pi * 2
+                spin.duration = 7
+                spin.repeatCount = .infinity
+                disc.layer.add(spin, forKey: "spin")
+            }
+            disc.layer.speed = 1
+        } else {
+            disc.layer.speed = 0
+        }
+    }
+    private static func fmt(_ t: TimeInterval) -> String {
+        guard t.isFinite, t >= 0 else { return "0:00" }
+        return String(format: "%d:%02d", Int(t) / 60, Int(t) % 60)
+    }
+
+    @objc private func playTapped() {
+        if PlaybackEngine.shared.currentTrack == nil {
+            fly(selected)
+        } else {
+            PlaybackEngine.shared.togglePlayPause()
+        }
+    }
+
+    private func cardTapped(_ i: Int) {
+        if i == selected {
+            fly(i)
+        } else {
+            selected = i
+            scrollToSelected(animated: true)
+            syncStage()
+        }
+    }
+
+    private func fly(_ i: Int) {
+        guard items.indices.contains(i) else { return }
+        selected = i
+        syncStage()
+        Breadcrumbs.log("store.vinylwall play index=\(items[i].index)")
+        onPlay?(items[i].index)
+    }
+
+    private func scrollToSelected(animated: Bool) {
+        guard cards.indices.contains(selected) else { return }
+        let card = cards[selected]
+        let x = card.frame.midX - crate.bounds.width / 2
+        crate.setContentOffset(CGPoint(x: x, y: 0), animated: animated)
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        updateCardTransforms()
+    }
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView,
+                                   withVelocity velocity: CGPoint,
+                                   targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        guard !cards.isEmpty else { return }
+        let center = targetContentOffset.pointee.x + scrollView.bounds.width / 2
+        var best = 0
+        var bestDist = CGFloat.greatestFiniteMagnitude
+        for (i, card) in cards.enumerated() {
+            let d = abs(card.frame.midX - center)
+            if d < bestDist { bestDist = d; best = i }
+        }
+        targetContentOffset.pointee.x =
+            cards[best].frame.midX - scrollView.bounds.width / 2
+        if best != selected {
+            selected = best
+            syncStage()
+            Breadcrumbs.log("store.vinylwall select=\(best)")
+        }
+    }
+
+    private func updateCardTransforms() {
+        let center = crate.contentOffset.x + crate.bounds.width / 2
+        for card in cards {
+            let d = (card.frame.midX - center) / 164
+            let clamped = max(min(d, 2), -2)
+            var t = CATransform3DIdentity
+            t.m34 = -1 / 700
+            t = CATransform3DRotate(t, clamped * 0.55, 0, 1, 0)
+            let scale = 1 - min(abs(clamped), 1) * 0.08
+            t = CATransform3DScale(t, scale, scale, 1)
+            card.layer.transform = t
+            card.alpha = 1 - min(abs(clamped), 1.6) * 0.22
+            card.layer.zPosition = 100 - abs(clamped) * 10
+        }
+    }
+}
+
+/// 唱片箱封套卡：纸纹占位色/真封面、书脊厚度、顶边受光。
+final class StoreVinylCardView: UIView {
+    var onTap: (() -> Void)?
+    var onSwipeUp: (() -> Void)?
+    private let imageView = UIImageView()
+    private let spine = UIView()
+    private let topEdge = UIView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.4
+        layer.shadowRadius = 14
+        layer.shadowOffset = CGSize(width: 0, height: 8)
+        imageView.contentMode = .scaleAspectFill
+        imageView.clipsToBounds = true
+        imageView.layer.cornerRadius = 4
+        spine.backgroundColor = UIColor.black.withAlphaComponent(0.22)
+        topEdge.backgroundColor = UIColor.white.withAlphaComponent(0.35)
+        addSubview(imageView)
+        addSubview(spine)
+        addSubview(topEdge)
+        addGestureRecognizer(UITapGestureRecognizer(
+            target: self, action: #selector(tapped)))
+        let swipe = UISwipeGestureRecognizer(target: self,
+                                             action: #selector(swipedUp))
+        swipe.direction = .up
+        addGestureRecognizer(swipe)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:)") }
+    @objc private func tapped() { onTap?() }
+    @objc private func swipedUp() { onSwipeUp?() }
+
+    static func pastel(seed: Int) -> UIColor {
+        let palette: [(CGFloat, CGFloat, CGFloat)] = [
+            (0.92, 0.80, 0.68), (0.72, 0.82, 0.86), (0.86, 0.74, 0.78),
+            (0.76, 0.86, 0.76), (0.82, 0.78, 0.90), (0.94, 0.84, 0.72),
+        ]
+        let c = palette[abs(seed) % palette.count]
+        return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+    }
+    func configure(title: String, seed: Int) {
+        imageView.backgroundColor = Self.pastel(seed: seed)
+        accessibilityLabel = title
+    }
+    func setImage(_ image: UIImage?) {
+        if let image { imageView.image = image }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        imageView.frame = bounds
+        spine.frame = CGRect(x: bounds.width - 8, y: 0, width: 8, height: bounds.height)
+        topEdge.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 5)
+    }
+}
+
+/// 真黑胶盘面：密纹沟槽＋conic 扫光近似＋中心标封面。
+final class StoreVinylDiscView: UIView {
+    var centerImage: UIImage? { didSet { setNeedsDisplay() } }
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.45
+        layer.shadowRadius = 16
+        layer.shadowOffset = CGSize(width: 0, height: 8)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:)") }
+    override func draw(_ rect: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let r = min(rect.width, rect.height) / 2
+        UIColor(red: 0.07, green: 0.07, blue: 0.08, alpha: 1).setFill()
+        UIBezierPath(ovalIn: CGRect(x: c.x - r, y: c.y - r,
+                                    width: r * 2, height: r * 2)).fill()
+        for i in 0..<26 {
+            let rr = r * (0.42 + CGFloat(i) * 0.022)
+            let groove = UIBezierPath(ovalIn: CGRect(
+                x: c.x - rr, y: c.y - rr, width: rr * 2, height: rr * 2))
+            groove.lineWidth = 0.7
+            UIColor.white.withAlphaComponent(i % 5 == 0 ? 0.16 : 0.07).setStroke()
+            groove.stroke()
+        }
+        // 双楔扫光
+        for base in [CGFloat(-0.6), CGFloat(2.5)] {
+            let wedge = UIBezierPath()
+            wedge.move(to: c)
+            wedge.addArc(withCenter: c, radius: r * 0.98,
+                         startAngle: base, endAngle: base + 0.5,
+                         clockwise: true)
+            wedge.close()
+            UIColor.white.withAlphaComponent(0.10).setFill()
+            wedge.fill()
+        }
+        let labelR = r * 0.34
+        let labelRect = CGRect(x: c.x - labelR, y: c.y - labelR,
+                               width: labelR * 2, height: labelR * 2)
+        ctx.saveGState()
+        UIBezierPath(ovalIn: labelRect).addClip()
+        if let centerImage {
+            centerImage.draw(in: labelRect)
+        } else {
+            UIColor(red: 0.85, green: 0.72, blue: 0.55, alpha: 1).setFill()
+            UIBezierPath(ovalIn: labelRect).fill()
+        }
+        ctx.restoreGState()
+        UIColor.white.setFill()
+        UIBezierPath(ovalIn: CGRect(x: c.x - 4, y: c.y - 4,
+                                    width: 8, height: 8)).fill()
+    }
+}
+#endif

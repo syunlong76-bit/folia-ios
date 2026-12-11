@@ -19,7 +19,7 @@ import QuartzCore
 /// ＋ layoutIfNeeded），再 present 本覆盖层——播放台在无曲目时
 /// isHidden，dockRect 必须取展开落位后的帧。dockRect 传唱片
 /// 落位方框，或直接传播放台整帧（宽高比 > 1.4 时按当前
-/// StorePrefs.deckStyle 推导左封面区落点）；传 .zero 则按播放台
+/// 液态台左圆封面落点）；传 .zero 则按播放台
 /// 几何公式（宽 min(屏宽-32, 366/横屏 560)、高 192、底部安全区
 /// 上 6）自算，旋转时亦按此重算。completion 在落针完成（或点按
 /// 打断）时恰好回调一次，调用方在此记已拆封状态。
@@ -222,31 +222,17 @@ final class StoreVinylTearView: UIView, UIGestureRecognizerDelegate {
                                    : min(bounds.width - 32, 366)
                 deck = CGRect(x: (bounds.width - dw) / 2,
                               y: bounds.height - safeAreaInsets.bottom
-                                 - 6 - 192,
-                              width: dw, height: 192)
+                                 - 30 - 68,
+                              width: dw, height: 68)
             }
-            // 左封面区落点（StorePlayerDeckView.layoutExpanded/
-            // layoutZone 数值）：01 盘 152、02 封面 112x132、
-            // 03 封面 116x132、04 圆封面 116。
-            switch StorePrefs.deckStyle {
-            case 0:
-                return CGRect(x: deck.minX + 14, y: deck.minY + 20,
-                              width: 152, height: 152)
-            case 1:
-                return CGRect(x: deck.minX + 20, y: deck.minY + 40,
-                              width: 112, height: 112)
-            case 2:
-                return CGRect(x: deck.minX + 20, y: deck.minY + 38,
-                              width: 116, height: 116)
-            default:
-                return CGRect(x: deck.minX + 24, y: deck.minY + 38,
-                              width: 116, height: 116)
-            }
+            // v1.11 液态玻璃播放台左圆封面落点（48 圆）。
+            return CGRect(x: deck.minX + 10, y: deck.minY + 10,
+                          width: 48, height: 48)
         }
     }
 
     private var showArm: Bool {
-        dockMode == .disc || StorePrefs.deckStyle == 0
+        dockMode == .disc
     }
 
     private func layoutEntities() {
@@ -356,7 +342,7 @@ final class StoreVinylTearView: UIView, UIGestureRecognizerDelegate {
         Breadcrumbs.log("store.vinyl present sealed=\(needsTear ? 1 : 0) "
             + "unsealed=\(alreadyUnsealed ? 1 : 0) rm=\(reduced ? 1 : 0) "
             + "size=\(Int(size)) dock=\(Int(dockDisc.width)) "
-            + "style=\(StorePrefs.deckStyle)")
+            + "liquid=1")
         retargetForPhase()
         render()
         let l = CADisplayLink(target: self, selector: #selector(frame(_:)))

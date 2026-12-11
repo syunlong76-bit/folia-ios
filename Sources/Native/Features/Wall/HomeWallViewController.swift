@@ -230,8 +230,11 @@ final class HomeWallViewController: UIViewController,
 #if STORE_EDITION
     /// 商店版空墙引导层（v1.1）：无卡时居中引导，导入真入口。
     private var storeEmptyWallView: StoreEmptyWallView?
-    /// 商店版四款播放台 + 右上角齿轮（v1.4，替换旧 miniBar 台面）。
+    /// 商店版液态玻璃播放台（v1.11，旧概念四款已删）。
     private var storeDeck: StorePlayerDeckView?
+    private var storeWheel: StoreSoftWheelView?
+    private var storeVinylWall: StoreVinylWallView?
+    private var storeThemeSeg: UISegmentedControl?
 #endif
     /// (85) 第 1 条：主页世界缝（HomeSeam85View）＋侧边竖
     /// 标签＋开合补间。（84）左缘固定条 HomeSidebar84View
@@ -4255,6 +4258,13 @@ extension HomeWallViewController {
         prefetchWall83(dirX: 0, dirY: 0, source: "warm")
 #if STORE_EDITION
         updateStoreEmptyWall()
+        storeVinylWall?.setItems(entries.enumerated().compactMap { i, e in
+            guard e.id != StoreFunctionCard.entryId, e.id != "store_liked"
+            else { return nil }
+            return StoreVinylWallView.Item(
+                index: i, title: e.title,
+                artist: e.subtitle ?? "", picUrl: e.picUrl)
+        })
 #endif
     }
 
@@ -4543,21 +4553,70 @@ extension HomeWallViewController {
         }
     }
 
-    /// v1.4 四款播放台装配（墙面）：底部居中、安全区留白；
-    /// 歌词入口走既有 openNativeStageFromHome。
-    /// v1.10.3（Miller 2026-12-12）：右上角齿轮取消，设置
-    /// 入口只留功能卡设置项（极简柔线图标），呈现沿用原
-    /// 齿轮的 pageSheet（见 installStoreFunctionCard16）。
+    /// v1.11 样板进包装配（Miller 2026-12-12 02:45 验收）：
+    /// 液态玻璃播放台（旧概念台删除）＋右上角软轮盘（设置
+    /// 齿轮在轮盘内）＋黑胶墙主题（照片墙/黑胶墙切换）。
     private func installStoreDeck14() {
+        let vinyl = StoreVinylWallView()
+        vinyl.translatesAutoresizingMaskIntoConstraints = false
+        vinyl.isHidden = true
+        vinyl.onPlay = { [weak self] index in
+            self?.seamOpenEntry(at: index)
+        }
+        view.addSubview(vinyl)
+        NSLayoutConstraint.activate([
+            vinyl.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            vinyl.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            vinyl.topAnchor.constraint(equalTo: view.topAnchor),
+            vinyl.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        storeVinylWall = vinyl
         let deck = StorePlayerDeckView()
         deck.onLyricsTapped = { [weak self] in self?.openNativeStageFromHome() }
         view.addSubview(deck)
         NSLayoutConstraint.activate([
             deck.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             deck.bottomAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -6),
+                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -30),
         ])
         storeDeck = deck
+        let wheel = StoreSoftWheelView()
+        wheel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(wheel)
+        NSLayoutConstraint.activate([
+            wheel.widthAnchor.constraint(equalToConstant: 44),
+            wheel.heightAnchor.constraint(equalToConstant: 44),
+            wheel.trailingAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            wheel.topAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 14),
+        ])
+        storeWheel = wheel
+        let seg = UISegmentedControl(items: ["照片墙", "黑胶墙"])
+        seg.selectedSegmentIndex = 0
+        seg.translatesAutoresizingMaskIntoConstraints = false
+        seg.addTarget(self, action: #selector(storeThemeChanged11),
+                      for: .valueChanged)
+        view.addSubview(seg)
+        NSLayoutConstraint.activate([
+            seg.leadingAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            seg.topAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 18),
+        ])
+        storeThemeSeg = seg
+    }
+
+    @objc private func storeThemeChanged11() {
+        let vinylOn = storeThemeSeg?.selectedSegmentIndex == 1
+        storeVinylWall?.isHidden = !vinylOn
+        if vinylOn {
+            view.bringSubviewToFront(storeVinylWall!)
+            if let deck = storeDeck { view.bringSubviewToFront(deck) }
+            if let wheel = storeWheel { view.bringSubviewToFront(wheel) }
+            if let seg = storeThemeSeg { view.bringSubviewToFront(seg) }
+        }
+        Breadcrumbs.log("store.theme vinyl=\(vinylOn ? 1 : 0)")
     }
 #endif
 
