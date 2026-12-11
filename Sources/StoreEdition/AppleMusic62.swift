@@ -60,28 +60,26 @@ func storeArtworkURL(_ artwork: Artwork?) -> URL? {
         if diag { Breadcrumbs.log("am.cover2 diag artwork=nil") }
         return nil
     }
+    // maximumWidth/Height 为非可选 Int，未知时为 0。
     let rawMaxW = artwork.maximumWidth
     let rawMaxH = artwork.maximumHeight
-    let maxW = (rawMaxW ?? 0) > 0 ? rawMaxW! : 1024
-    let maxH = (rawMaxH ?? 0) > 0 ? rawMaxH! : 1024
+    let maxW = rawMaxW > 0 ? rawMaxW : 1024
+    let maxH = rawMaxH > 0 ? rawMaxH : 1024
     for side in [1024, 600, 512, 300, 200] {
         let w = min(side, maxW), h = min(side, maxH)
         guard w > 0, h > 0 else { continue }
         if let url = artwork.url(width: w, height: h),
            let fixed = storeFixedArtworkURL(url, width: w, height: h) {
             if diag {
-                Breadcrumbs.log("am.cover2 diag maxRaw="
-                    + "\(rawMaxW.map(String.init) ?? "nil")x"
-                    + "\(rawMaxH.map(String.init) ?? "nil")"
-                    + " req=\(w)x\(h) host=\(fixed.host ?? "?")"
-                    + " pathTail=\(String(fixed.path.suffix(48)))")
+                let host = fixed.host ?? "?"
+                let tail = String(fixed.path.suffix(48))
+                Breadcrumbs.log("am.cover2 diag maxRaw=\(rawMaxW)x\(rawMaxH)"
+                    + " req=\(w)x\(h) host=\(host) pathTail=\(tail)")
             }
             return fixed
         }
     }
-    Breadcrumbs.log("am.cover2 url-nil maxRaw="
-        + "\(rawMaxW.map(String.init) ?? "nil")x"
-        + "\(rawMaxH.map(String.init) ?? "nil")")
+    Breadcrumbs.log("am.cover2 url-nil maxRaw=\(rawMaxW)x\(rawMaxH)")
     return nil
 }
 
