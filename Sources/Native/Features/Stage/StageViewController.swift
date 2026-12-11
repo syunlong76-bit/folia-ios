@@ -909,7 +909,26 @@ final class StageViewController: UIViewController {
         // 值——关时候选 2（切歌随机换装竞态）直接出局，不必
         // 再向用户核对开关状态。
         Breadcrumbs.log("int14.setting on=\(SettingsStore.randomPerSongEnabled62 ? 1 : 0)")
+#if STORE_EDITION
+        installStoreDeck14()
+#endif
     }
+
+#if STORE_EDITION
+    /// v1.4 四款播放台（舞台面）：旧 stageBar 恒隐藏，新台底部
+    /// 居中；已在舞台，歌词钮收起展开态即可。
+    private func installStoreDeck14() {
+        stageBar.isHidden = true
+        stageQuickRowOverlay?.isHidden = true
+        let deck = StorePlayerDeckView()
+        view.addSubview(deck)
+        NSLayoutConstraint.activate([
+            deck.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            deck.bottomAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
+        ])
+    }
+#endif
 
     /// 每首歌随机实时换装：走选样式统一通路（袋子对账 +
     /// swapRenderer），已是当前样式时不重复换装。
@@ -2367,7 +2386,11 @@ final class StageViewController: UIViewController {
             stageBarHeightConstraint?.constant = MiniBarQuickRowView.expandedBarHeight
         }
 
+#if STORE_EDITION
+        stageBar.isHidden = true
+#else
         stageBar.isHidden = SettingsStore.hideBottomBar
+#endif
         // (89)B b-stage-topbar：模糊带刷新以 headerBlurEnabled
         // 为准且不越过顶栏自动隐藏态——enabled 且顶栏在场才
         // 解藏并把 alpha 回 1（hide 淡出后靠此/ showStageHeader

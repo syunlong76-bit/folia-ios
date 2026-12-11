@@ -166,6 +166,22 @@ final class SettingsViewController: UIViewController {
             self?.dismiss(animated: true)
         }
 
+#if STORE_EDITION
+        // v1.4：商店版设置统一走新页，旧页仅作入口壳（全部
+        // present 点同落新页，不两套并存）。
+        let store = StoreSettingsViewController()
+        addChild(store)
+        store.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(store.view)
+        NSLayoutConstraint.activate([
+            store.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            store.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            store.view.topAnchor.constraint(equalTo: view.topAnchor),
+            store.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        store.didMove(toParent: self)
+        return
+#endif
         buildLayout()
         refresh()
 

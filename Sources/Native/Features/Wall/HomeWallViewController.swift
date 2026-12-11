@@ -230,6 +230,8 @@ final class HomeWallViewController: UIViewController,
 #if STORE_EDITION
     /// 商店版空墙引导层（v1.1）：无卡时居中引导，导入真入口。
     private var storeEmptyWallView: StoreEmptyWallView?
+    /// 商店版四款播放台 + 右上角齿轮（v1.4，替换旧 miniBar 台面）。
+    private var storeDeck: StorePlayerDeckView?
 #endif
     /// (85) 第 1 条：主页世界缝（HomeSeam85View）＋侧边竖
     /// 标签＋开合补间。（84）左缘固定条 HomeSidebar84View
@@ -2907,6 +2909,13 @@ final class HomeWallViewController: UIViewController,
     /// 位移缩放、effect 直接置位不做显影）。
     private func setMiniBarVisible(_ visible: Bool) {
         guard let bar = miniBar else { return }
+#if STORE_EDITION
+        // v1.4：商店版台面由四款新台承接，旧台恒隐藏（逻辑态同步）。
+        miniBarPresented = visible
+        bar.isHidden = true
+        miniQuickRowOverlay?.isHidden = true
+        return
+#endif
         miniThemeLayer?.setBarVisible(visible)
         guard visible != miniBarPresented else { return }
         miniBarPresented = visible
@@ -3996,6 +4005,7 @@ extension HomeWallViewController {
         seamToolbar = toolbar
 #if STORE_EDITION
         installStoreEmptyWall()
+        installStoreDeck14()
 #endif
         installHomeSeam85()
 
@@ -4264,6 +4274,52 @@ extension HomeWallViewController {
         if entries.isEmpty {
             storeEmptyWallView?.configure(state: AppleMusicService.shared.state)
         }
+    }
+
+    /// v1.4 四款播放台装配（墙面）：底部居中、安全区留白；
+    /// 歌词入口走既有 openNativeStageFromHome；右上角齿轮常驻
+    /// 开新设置 sheet（橡皮筋/速度吸附走系统 sheet detents）。
+    private func installStoreDeck14() {
+        let deck = StorePlayerDeckView()
+        deck.onLyricsTapped = { [weak self] in self?.openNativeStageFromHome() }
+        view.addSubview(deck)
+        NSLayoutConstraint.activate([
+            deck.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            deck.bottomAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
+        ])
+        storeDeck = deck
+        let gear = UIButton(type: .system)
+        gear.setImage(UIImage(systemName: "gearshape",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 19)),
+            for: .normal)
+        gear.tintColor = .white
+        gear.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+        gear.layer.cornerRadius = 22
+        gear.translatesAutoresizingMaskIntoConstraints = false
+        gear.addTarget(self, action: #selector(storeGearTapped14),
+                       for: .touchUpInside)
+        view.addSubview(gear)
+        NSLayoutConstraint.activate([
+            gear.trailingAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
+            gear.topAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            gear.widthAnchor.constraint(equalToConstant: 44),
+            gear.heightAnchor.constraint(equalToConstant: 44),
+        ])
+    }
+
+    @objc private func storeGearTapped14() {
+        Breadcrumbs.log("store.settings.open gear")
+        let settings = StoreSettingsViewController()
+        settings.modalPresentationStyle = .pageSheet
+        if let sheet = settings.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = 24
+        }
+        present(settings, animated: true)
     }
 #endif
 
