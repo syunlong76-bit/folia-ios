@@ -490,8 +490,7 @@ class WorkbenchSectionViewController: UIViewController {
         dismiss(animated: true)
     }
 
-    /// 未登录落定态：状态视图给「扫码登录」入口（与主页墙未登录
-    /// 胶囊同路：LoginViewController 成功回调后由调用方重拉）。
+}
 
 final class WorkbenchTrackCell: UITableViewCell {
 
