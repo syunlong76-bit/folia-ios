@@ -625,8 +625,8 @@ final class AppleMusicBridge {
     /// 当拍生效），自动推进即尊重现有模式。
     func syncPlayMode() {
         let mode = QueueManager.shared.playMode
-        let repeatMode: MusicPlayer.RepeatMode
-        let shuffleMode: MusicPlayer.ShuffleMode
+        let repeatMode: MusicKit.MusicPlayer.RepeatMode
+        let shuffleMode: MusicKit.MusicPlayer.ShuffleMode
         switch mode {
         case .loopAll: repeatMode = .all; shuffleMode = .off
         case .repeatOne: repeatMode = .one; shuffleMode = .off
