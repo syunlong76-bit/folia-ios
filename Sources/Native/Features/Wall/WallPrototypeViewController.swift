@@ -6124,6 +6124,7 @@ final class WallPosterCell: UICollectionViewCell {
     /// v1.10 三类卡面区分角标：单曲=黑胶盘标、专辑=曲目
     /// 数角标、歌单=叠层标（Miller：混排分不清）。
     private let storeStackEdge = UIView()
+    private let storePin12 = StoreGapPinView12()
     /// v1.7：本砖当前是否功能卡（layoutSubviews 据此持续隐藏
     /// 标题/爱心/日记钮，不被通用布局复活盖住面板）。
     private var isStoreFunctionCard = false
@@ -6250,6 +6251,8 @@ final class WallPosterCell: UICollectionViewCell {
         storeStackEdge.isUserInteractionEnabled = false
         storeStackEdge.isHidden = true
         contentView.addSubview(storeStackEdge)
+        storePin12.isUserInteractionEnabled = false
+        contentView.addSubview(storePin12)
 #endif
         titleLabel.font = .systemFont(ofSize: 10, weight: .medium)
         titleLabel.textColor = .white
@@ -6585,6 +6588,11 @@ final class WallPosterCell: UICollectionViewCell {
         }
         storeStackEdge.frame = contentView.bounds.insetBy(dx: 3, dy: 3)
             .offsetBy(dx: 3, dy: -3)
+        // 小图钉钉在卡顶缝上（极简圆润，见 StoreGapPinView12）。
+        storePin12.frame = CGRect(
+            x: contentView.bounds.width / 2 - 8, y: -3,
+            width: 16, height: 16)
+        contentView.bringSubviewToFront(storePin12)
 #endif
         // port90（任务 23）：➕ 钮恒贴封面右上（距右/上 6）。
         diaryButton90.frame = CGRect(x: contentView.bounds.width - 30, y: 6,
@@ -8595,6 +8603,46 @@ extension WallPosterCell: UIContextMenuInteractionDelegate {
             }
             return UIMenu(children: [like, add])
         }
+    }
+}
+#endif
+
+#if STORE_EDITION
+/// v1.12 缝隙小图钉（Miller 澄清）：极简圆润图钉图标，
+/// 奶油圆头＋高光点＋细针，钉在墙卡顶缝上。
+final class StoreGapPinView12: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.35
+        layer.shadowRadius = 2
+        layer.shadowOffset = CGSize(width: 0, height: 1.5)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:)") }
+    override func draw(_ rect: CGRect) {
+        let c = CGPoint(x: rect.midX, y: rect.midY - 1)
+        // 细针
+        let needle = UIBezierPath()
+        needle.move(to: CGPoint(x: c.x + 1.5, y: c.y + 3))
+        needle.addLine(to: CGPoint(x: c.x + 4.5, y: rect.maxY - 0.5))
+        needle.lineWidth = 1.3
+        needle.lineCapStyle = .round
+        UIColor(white: 0.75, alpha: 0.95).setStroke()
+        needle.stroke()
+        // 圆润钉头
+        let head = UIBezierPath(ovalIn: CGRect(
+            x: c.x - 5, y: c.y - 5, width: 10, height: 10))
+        UIColor(red: 0.98, green: 0.94, blue: 0.86, alpha: 1).setFill()
+        head.fill()
+        UIColor.black.withAlphaComponent(0.12).setStroke()
+        head.lineWidth = 0.6
+        head.stroke()
+        // 高光点
+        UIColor.white.withAlphaComponent(0.95).setFill()
+        UIBezierPath(ovalIn: CGRect(
+            x: c.x - 2.6, y: c.y - 3.2, width: 3, height: 3)).fill()
     }
 }
 #endif

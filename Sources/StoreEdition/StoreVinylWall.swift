@@ -100,10 +100,19 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
             let card = StoreVinylCardView()
             card.configure(title: item.title, seed: item.index)
             loadImage(item.picUrl) { [weak card] img in
-                card?.setImage(img ?? StoreMediaCover.image(
+                if let image = img ?? StoreMediaCover.image(
                     albumTitle: item.title, artist: item.artist)
                     ?? StoreMediaCover.image(
-                        songTitle: item.title, artist: item.artist))
+                        songTitle: item.title, artist: item.artist) {
+                    card?.setImage(image)
+                } else {
+                    Task { @MainActor in
+                        let image = await AppleMusicService.shared
+                            .catalogCover(title: item.title,
+                                          artist: item.artist)
+                        card?.setImage(image)
+                    }
+                }
             }
             card.onTap = { [weak self] in self?.cardTapped(i) }
             card.onSwipeUp = { [weak self] in self?.fly(i) }
@@ -214,6 +223,18 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
                     songTitle: item.title, artist: item.artist)
             self.sleeve.image = image
             self.disc.centerImage = image
+            if image == nil {
+                Task { @MainActor [weak self] in
+                    let cover = await AppleMusicService.shared
+                        .catalogCover(title: item.title,
+                                      artist: item.artist)
+                    guard let self, self.items.indices.contains(self.selected),
+                          self.items[self.selected].index == item.index
+                    else { return }
+                    self.sleeve.image = cover
+                    self.disc.centerImage = cover
+                }
+            }
         }
         syncBar()
     }

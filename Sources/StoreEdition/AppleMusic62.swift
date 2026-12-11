@@ -612,6 +612,35 @@ final class AppleMusicService {
     func registerSearchPlaylist(_ playlist: Playlist) {
         playlistsByWallId["am_playlist_\(playlist.id.rawValue)"] = playlist
     }
+
+    /// v1.12 黑胶墙真封面兜底：条目 picUrl 缺失/本地图
+    /// miss 时按标题+艺人搜 Catalog 专辑/单曲取封面图。
+    private var catalogCoverCache: [String: UIImage] = [:]
+    func catalogCover(title: String, artist: String) async -> UIImage? {
+        let key = title + "|" + artist
+        if let hit = catalogCoverCache[key] { return hit }
+        guard canPlayCatalog else { return nil }
+        var req = MusicCatalogSearchRequest(
+            term: title + " " + artist, types: [Album.self, Song.self])
+        req.limit = 5
+        guard let resp = try? await req.response() else { return nil }
+        let album = resp.albums.first {
+            $0.title.localizedCaseInsensitiveContains(title)
+                || title.localizedCaseInsensitiveContains($0.title)
+        } ?? resp.albums.first
+        let song = resp.songs.first {
+            $0.title.localizedCaseInsensitiveContains(title)
+                || title.localizedCaseInsensitiveContains($0.title)
+        } ?? resp.songs.first
+        guard let url = storeArtworkURL(album?.artwork)
+                ?? storeArtworkURL(song?.artwork),
+              url.scheme == "https",
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let image = UIImage(data: data) else { return nil }
+        catalogCoverCache[key] = image
+        Breadcrumbs.log("store.vinylwall catalog-cover hit title=\(title)")
+        return image
+    }
 }
 
 /// 系统播放桥：SystemMusicPlayer 的状态镜像进 PlaybackEngine
