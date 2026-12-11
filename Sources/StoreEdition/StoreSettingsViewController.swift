@@ -72,6 +72,15 @@ final class StoreSettingsViewController: UIViewController {
         }
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        StoreLog.page("settings", "enter")
+    }
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isBeingDismissed { StoreLog.page("settings", "exit") }
+    }
+
     @objc private func closeTapped() { dismiss(animated: true) }
 
     // MARK: 构建
@@ -141,7 +150,8 @@ final class StoreSettingsViewController: UIViewController {
             switchRow("sparkles", "歌词特效总开关", "关掉后舞台特效覆层消失",
                       get: { SettingsStore.miniPlayerThemeEffectsEnabled },
                       set: { SettingsStore.miniPlayerThemeEffectsEnabled = $0
-                             StorePrefs.setBool("lyricFx", $0) }),
+                             StorePrefs.setBool("lyricFx", $0)
+                             Breadcrumbs.log("store.fx lyric=\($0 ? 1 : 0)") }),
             choiceRow("wand.and.stars", "环境特效", "墙面氛围覆层",
                       options: ["关", "花火", "飘雪", "雾笺"],
                       get: { StorePrefs.int("ambientFx", 0) },
@@ -165,6 +175,14 @@ final class StoreSettingsViewController: UIViewController {
                           StorePrefs.setBool("darkMode", v)
                           self?.overrideUserInterfaceStyle = v ? .dark : .unspecified
                       }),
+        ]))
+        stack.addArrangedSubview(group("诊断", count: 1, rows: [
+            actionRow("doc.text.magnifyingglass", "桥日志",
+                      "全链路面包屑：分类过滤、复制与分享导出") { [weak self] in
+                let log = StoreBridgeLogViewController()
+                log.modalPresentationStyle = .fullScreen
+                self?.present(log, animated: true)
+            },
         ]))
         stack.addArrangedSubview(group("关于", count: 3, rows: [
             actionRow("info.circle", "版本", "Virelai 3.7 (1) 商店版") { [weak self] in

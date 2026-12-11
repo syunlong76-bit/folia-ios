@@ -35,6 +35,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             dogDesc = "url=\(url.path) md5=\(md5) bytes=\(data.count)"
         }
         Breadcrumbs.log("app.build short=\(shortVer) build=\(buildVer) dog11 \(dogDesc)")
+        #if STORE_EDITION
+        // 商店版桥日志启动行（v1.7）：分类过滤「启动」锚点，
+        // 与 app.build 互证装的是哪一包。
+        Breadcrumbs.log("store.boot short=\(shortVer) build=\(buildVer)"
+            + " bundle=\(Bundle.main.bundleIdentifier ?? "?")")
+        #endif
         AppProcessMark.launchUptime = ProcessInfo.processInfo.systemUptime
         // (76) ⑨一次性修复（审计与定案等级见 (76) 报告⑨）：
         // miniPets 持久 false 非设置页操作（Miller 22:17 确

@@ -347,6 +347,24 @@ final class FoliaBridgeLogStore {
         ioQueue.sync {}
     }
 
+    /// 清空全部桥日志（商店版 v1.7 查看器「清空」）：双轮换
+    /// 文件＋上一会话尾巴＋全量快照一并删，当前文件重建为空。
+    /// 只在 ioQueue 上删，与异步写入串行不竞态；内测版无调用
+    /// 点，行为零变化。
+    func clearAll() {
+        ioQueue.sync {
+            for name in ["folia-bridge-0.log", "folia-bridge-1.log",
+                         "folia-prev-tail.log",
+                         "folia-prev-session-full.log"] {
+                try? FileManager.default.removeItem(
+                    at: logDirectory.appendingPathComponent(name))
+            }
+            FileManager.default.createFile(
+                atPath: fileURL(index: currentFileIndex).path,
+                contents: nil)
+        }
+    }
+
     /// (96) 96-4：高频行按秒聚合——窗口滚动时先把上一秒各
     /// 前缀计数落成一行，再计本秒。只许在 ioQueue 上调。
     private func aggregate96(prefix: String) {

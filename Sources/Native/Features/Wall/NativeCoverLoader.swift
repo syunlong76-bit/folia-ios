@@ -650,6 +650,9 @@ final class NativeCoverLoader {
         let key = urlString as NSString
         if let cached = cache.object(forKey: key) {
             noteStat(hit: true)
+            #if STORE_EDITION
+            StoreLog.coverCacheHit()
+            #endif
             return cached
         }
         inFlightLock.lock()

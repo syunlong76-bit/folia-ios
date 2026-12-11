@@ -16,8 +16,10 @@ enum StorePrefs {
     static var deckStyle: Int {
         get { min(max(UserDefaults.standard.integer(
             forKey: "store.deckStyle"), 0), 3) }
-        set { UserDefaults.standard.set(min(max(newValue, 0), 3),
-                                        forKey: "store.deckStyle"); post() }
+        set { let v = min(max(newValue, 0), 3)
+              UserDefaults.standard.set(v, forKey: "store.deckStyle")
+              Breadcrumbs.log("store.deck style=\(v) \(styleNames[v])")
+              post() }
     }
     static var autoHide: Bool {
         get { UserDefaults.standard.object(forKey: "store.deckAutoHide") as? Bool ?? true }

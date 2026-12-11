@@ -50,6 +50,15 @@ final class StorePlaylistPageViewController: UIViewController,
     }
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        StoreLog.page("playlist", "enter")
+    }
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isBeingDismissed { StoreLog.page("playlist", "exit") }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
