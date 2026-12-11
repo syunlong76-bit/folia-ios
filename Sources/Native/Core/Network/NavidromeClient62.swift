@@ -248,9 +248,14 @@ final class NavidromeClient62 {
     private static func track(_ raw: [String: Any]) -> FoliaTrack? {
         guard let id = string(raw["id"]) else { return nil }
         let coverId = string(raw["coverArt"])
+#if !STORE_EDITION
+        let sourceType: AudioSourceType = .netease
+#else
+        let sourceType: AudioSourceType = .local
+#endif
         return FoliaTrack(
             id: "navi_\(id)",
-            sourceType: .netease,
+            sourceType: sourceType,
             title: (raw["title"] as? String) ?? "",
             artist: (raw["artist"] as? String) ?? "未知歌手",
             album: (raw["album"] as? String) ?? "",

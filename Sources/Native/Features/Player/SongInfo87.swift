@@ -243,6 +243,7 @@ final class SongInfoPanel87ViewController: UIViewController {
         let total = max(0, Int(track.duration.rounded()))
         rows.append(("时长", String(format: "%d:%02d", total / 60, total % 60)))
         rows.append(("歌曲 ID", track.id))
+#if !STORE_EDITION
         if track.sourceType == .netease {
             let feeText: String
             switch track.fee {
@@ -252,15 +253,18 @@ final class SongInfoPanel87ViewController: UIViewController {
             }
             rows.append(("付费标记", feeText))
         }
+#endif
         rows.append(("本机播放", "\(ListenStats87Store.shared.count(for: track)) 次"))
         return rows
     }
 
     private static func sourceName(of source: AudioSourceType) -> String {
         switch source {
+#if !STORE_EDITION
         case .netease: return "网易云"
         case .qq: return "QQ音乐"
         case .kugou: return "酷狗"
+#endif
         case .local: return "本地"
         }
     }

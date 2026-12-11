@@ -17,8 +17,10 @@ extension SettingsStore {
         static let randomPerSongEnabled = "settings.stage.randomPerSongEnabled"
         static let backdropMode = "settings.stage.backdropMode"
         static let backdropRemoteURL = "settings.stage.backdropRemoteURL"
+        #if !STORE_EDITION
         static let searchProviderQQEnabled = "settings.search.providerQQEnabled"
         static let searchProviderKugouEnabled = "settings.search.providerKugouEnabled"
+        #endif
     }
 
     // MARK: - §6 每首歌随机歌词动画
@@ -61,6 +63,7 @@ extension SettingsStore {
         set { UserDefaults.standard.set(newValue, forKey: Key62D.backdropRemoteURL) }
     }
 
+    #if !STORE_EDITION
     // MARK: - §3 搜索来源范围（网易云恒开，另两家可勾选聚合）
 
     /// QQ 来源（默认关；后端 search 现回 400/D5，开启后真发请求、
@@ -76,4 +79,5 @@ extension SettingsStore {
         get { UserDefaults.standard.object(forKey: Key62D.searchProviderKugouEnabled) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: Key62D.searchProviderKugouEnabled) }
     }
+    #endif
 }

@@ -516,7 +516,11 @@ final class PlaybackPanelViewController: UIViewController {
         }
         stack.addArrangedSubview(chipsStack)
         let hint = UILabel()
+#if !STORE_EDITION
         hint.text = "档位经取流参数 level 透传到网易云 /song/url/v1；无损/Hi-Res 是否给流取决于账号与后端，拿到空地址时按不可播处理并如实报错，不假装已生效。"
+#else
+        hint.text = "档位为取流参数 level；无损/Hi-Res 是否给流取决于账号与后端，拿到空地址时按不可播处理并如实报错，不假装已生效。"
+#endif
         hint.font = .systemFont(ofSize: 12)
         hint.textColor = UIColor.white.withAlphaComponent(0.5)
         hint.numberOfLines = 0
@@ -955,7 +959,21 @@ extension PlaybackPanelViewController: UITableViewDataSource, UITableViewDelegat
             case .album(let album):
                 loadNavidromeDirectory62(id: album.id)
             case .track(let track):
+#if !STORE_EDITION
                 NavidromeBrowser62ViewController.playViaEngine(track: track)
+#else
+                // 商店版无 NavidromeBrowser62ViewController：
+                // 同其 playViaEngine 口径直放（NavidromeClient62
+                // 为共享文件，商店版保留）。
+                let rawId = track.id.replacingOccurrences(of: "navi_", with: "")
+                if let url = NavidromeClient62.shared.streamURL(songId: rawId) {
+                    PlaybackEngine.shared.load(track: track, playableURL: url, artwork: nil)
+                    Breadcrumbs.log("navidrome62.play bypass id=\(track.id)")
+                    NativePlaybackFailureToast.show(message: "Navidrome 直放：\(track.title)")
+                } else {
+                    NativePlaybackFailureToast.show(message: "Navidrome 未配置，无法播放")
+                }
+#endif
             }
             return
         }

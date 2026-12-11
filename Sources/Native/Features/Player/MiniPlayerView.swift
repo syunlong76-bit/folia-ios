@@ -62,7 +62,9 @@ struct MiniPlayerView: View {
     @State private var isLiked = false
     @State private var sleepActive = false
     /// (62) 歌名区长按收藏弹层开关。
+#if !STORE_EDITION
     @State private var showAddToPlaylist62 = false
+#endif
     /// 槽位显隐重读令牌：.foliaMiniBarSlotsChanged 到达时 +1 触发重算。
     @State private var slotsVersion = 0
 
@@ -102,9 +104,11 @@ struct MiniPlayerView: View {
             .onReceive(NotificationCenter.default.publisher(
                 for: .foliaMiniBarSlotsChanged)) { _ in slotsVersion += 1 }
             // (62) 歌名区长按 → 收藏到歌单弹层（与搜索页同体）。
+#if !STORE_EDITION
             .sheet(isPresented: $showAddToPlaylist62) {
                 MiniAddToPlaylistSheet62(track: track)
             }
+#endif
         }
     }
 
@@ -275,10 +279,12 @@ struct MiniPlayerView: View {
             // 双击详情的调和——单击（展开）与双击语义不动，
             // 收藏走长按（与顶排星标点按开弹层同为「收藏」
             // 入口族，长按是标题区唯一未占用手势）。
+#if !STORE_EDITION
             .onLongPressGesture(minimumDuration: 0.45) {
                 Breadcrumbs.log("minibar.title longpress addToPlaylist")
                 showAddToPlaylist62 = true
             }
+#endif
 
             Spacer(minLength: 4)
 
@@ -506,6 +512,7 @@ private struct MiniCoverView: View {
 /// (62) 收藏弹层的 SwiftUI 挂载（与搜索页 AddToPlaylistSheet
 /// 同体：UINavigationController 包 AddToPlaylistViewController，
 /// pageSheet 呈出）。搜索页那份为其文件私有，故此处另置一份。
+#if !STORE_EDITION
 private struct MiniAddToPlaylistSheet62: UIViewControllerRepresentable {
     let track: FoliaTrack
 
@@ -515,3 +522,4 @@ private struct MiniAddToPlaylistSheet62: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
 }
+#endif

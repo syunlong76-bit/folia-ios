@@ -27,7 +27,9 @@ final class WorkbenchLocalViewController: WorkbenchSectionViewController,
     }
 
     private enum PlaylistRow {
+#if !STORE_EDITION
         case navidrome
+#endif
         case localPlaylist(LocalPlaylistStore.LocalPlaylist)
         case recent
         case folder(LocalLibrary62.ImportedFolder)
@@ -116,7 +118,9 @@ final class WorkbenchLocalViewController: WorkbenchSectionViewController,
     private func reloadRows() {
         recentTracks = PlayHistoryStore.shared.recentTracks()
         var built: [PlaylistRow] = []
+#if !STORE_EDITION
         if SettingsStore.navidromeEnabled62 { built.append(.navidrome) }
+#endif
         built += LocalPlaylistStore.shared.playlists.map(PlaylistRow.localPlaylist)
         if !recentTracks.isEmpty { built.append(.recent) }
         built += LocalLibrary62.shared.folders.map(PlaylistRow.folder)
@@ -214,9 +218,11 @@ final class WorkbenchLocalViewController: WorkbenchSectionViewController,
         switch mode {
         case .playlists:
             switch playlistRows[indexPath.row] {
+#if !STORE_EDITION
             case .navidrome:
                 cell.configure(title: "Navidrome", subtitle: "服务器歌单/专辑 · 点按浏览",
                                coverRaw: nil, representedId: "local62-navi")
+#endif
             case .localPlaylist(let playlist):
                 cell.configure(title: playlist.name, subtitle: "本机歌单 · \(playlist.tracks.count) 首",
                                coverRaw: playlist.tracks.first?.artworkURL?.absoluteString,
@@ -253,8 +259,10 @@ final class WorkbenchLocalViewController: WorkbenchSectionViewController,
         switch mode {
         case .playlists:
             switch playlistRows[indexPath.row] {
+#if !STORE_EDITION
             case .navidrome:
                 NavidromeBrowser62ViewController.present(from: self)
+#endif
             case .localPlaylist(let playlist):
                 openTrackList(title: playlist.name, tracks: playlist.tracks)
             case .recent:

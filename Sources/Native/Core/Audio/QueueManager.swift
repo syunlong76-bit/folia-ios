@@ -393,6 +393,7 @@ final class QueueManager: ObservableObject {
     /// 注意：搜索接口不返回专辑 picUrl，本测试曲 artworkURL 暂为 nil（锁屏无封面，
     /// 待 M3 封面链路补齐）。
     static func testQueue() -> [FoliaTrack] {
+#if !STORE_EDITION
         [FoliaTrack(
             id: "ncm_1973665667",
             sourceType: .netease,
@@ -402,6 +403,9 @@ final class QueueManager: ObservableObject {
             duration: 295.94,
             artworkURL: nil
         )]
+#else
+        []
+#endif
     }
 
     /// M1 闭环入口：装载测试队列并起播《海屿你》。M2 桥接通后由桥调用。
@@ -965,6 +969,7 @@ final class QueueManager: ObservableObject {
     /// 按 track id 现换播放地址。在线流走接口现换；本地文件走 DB 查相对路径拼 file URL。
     private func resolvePlayableURL(for track: FoliaTrack) async throws -> URL {
         switch track.sourceType {
+#if !STORE_EDITION
         case .netease, .qq, .kugou:
             if let cached = cachedStreamURL(for: track.id) { return cached }
             // R2（3.7 (64)）：预取在途合并——同曲预取在途时 await
@@ -978,6 +983,7 @@ final class QueueManager: ObservableObject {
                 return url
             }
             return try await fetchStreamWithRecovery(for: track)
+#endif
         case .local:
             guard let relPath = DatabaseManager.shared.localAudioRelPath(trackId: track.id) else {
                 throw QueueError.localFileMissing(trackId: track.id)

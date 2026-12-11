@@ -8,22 +8,28 @@ import UIKit
 /// 通路（NativeDataClient+Workbench），无假段控。
 enum SeamSegment: Int, CaseIterable {
     case songs
+#if !STORE_EDITION
     case recommend
     case explore
+#endif
 
     var title: String {
         switch self {
         case .songs: return "歌"
+#if !STORE_EDITION
         case .recommend: return "推"
         case .explore: return "探"
+#endif
         }
     }
 
     var crumbName: String {
         switch self {
         case .songs: return "songs"
+#if !STORE_EDITION
         case .recommend: return "recommend"
         case .explore: return "explore"
+#endif
         }
     }
 }
@@ -852,8 +858,10 @@ enum SeamToolbarForwarding {
     private static func perform(_ action: String, on home: HomeWallViewController) {
         switch action {
         case "segment-songs": home.seamSegmentSelected(.songs)
+#if !STORE_EDITION
         case "segment-recommend": home.seamSegmentSelected(.recommend)
         case "segment-explore": home.seamSegmentSelected(.explore)
+#endif
         case "search":
             Breadcrumbs.log("wall.seam.search")
             SearchHostPresenter.presentSearch(from: home)

@@ -31,8 +31,10 @@ enum SeamState85 {
     /// (94) 94-4：二维码展开态/平台——母版共享状态（主页/
     /// 歌单两缝共用一份、旋转重排不丢；进程内暂存不落盘，
     /// 缝重建后按此恢复展开态并续跑取码流）。
+#if !STORE_EDITION
     static var qrOpen94 = false
     static var qrProvider94 = "qq"
+#endif
 
     /// 网页 contentOpacityFor 同式：开口窄于排版宽时内容
     /// 随之淡出（开到 35% 以下不可见）。
@@ -387,7 +389,11 @@ final class SeamEdgeTab85View: UIView {
 /// 实现，不许再各写一套缝。
 final class SeamMaster: UIView {
 
+#if !STORE_EDITION
     enum Entry { case liked, cloud, diary, navidrome }
+#else
+    enum Entry { case diary }
+#endif
     enum Tool { case search, settings, queue, more, console, append, expand }
     enum Header { case homeTitle(String), playlist }
 
@@ -502,6 +508,7 @@ final class SeamMaster: UIView {
     private var isPlaying94 = PlaybackEngine.shared.isPlaying
     private var playingCancellable: AnyCancellable?
 
+#if !STORE_EDITION
     private let qqClient94 = QQLoginClient()
     private let kugouClient94 = KugouLoginClient()
     private let coordinator94 = PollingCoordinator.shared
@@ -731,6 +738,7 @@ final class SeamMaster: UIView {
             }
         }
     }
+#endif
     private var qrAnimLink95: CADisplayLink?
     private var qrAnimLast95: CFTimeInterval = 0
     private var qrAnimMaxGap95: Double = 0
@@ -743,7 +751,9 @@ final class SeamMaster: UIView {
         // (94) 94-4 自证：每页缝构建落一行（avatar/qr 为母
         // 版槽位在岗标记：头像位与二维码切换区均已装配）。
         Breadcrumbs.log("p94 seam host=\(host) avatar=1 qr=1 ver=master")
+#if !STORE_EDITION
         prefetchQRKeys98()
+#endif
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
@@ -751,7 +761,9 @@ final class SeamMaster: UIView {
     deinit {
         playingCancellable?.cancel()
         qrAnimLink95?.invalidate()
+#if !STORE_EDITION
         if qrFlowActive { coordinator94.cancelActive(reason: "seam94-deinit") }
+#endif
     }
 
     override func didMoveToWindow() {
@@ -759,7 +771,9 @@ final class SeamMaster: UIView {
         guard window != nil else { return }
         refreshAccount94()
         applyQRVisibility()
+#if !STORE_EDITION
         if SeamState85.qrOpen94 && !qrFlowActive { startQRFlow() }
+#endif
     }
 
     // MARK: 装配
@@ -794,10 +808,12 @@ final class SeamMaster: UIView {
         avatarButton.layer.borderColor =
             UIColor.white.withAlphaComponent(0.35).cgColor
         avatarButton.clipsToBounds = true
+#if !STORE_EDITION
         avatarButton.accessibilityLabel = "账户头像，点击切换登录二维码"
         avatarButton.addTarget(self, action: #selector(avatarTapped),
                                for: .touchUpInside)
         contentView.addSubview(avatarButton)
+#endif
 
         // 主区（页签/入口/胶囊）：常态整幅呈现；横屏矮高时
         // 内容纵滚（见 layoutSubviews 的 wantsScrollHit94）。
@@ -843,10 +859,14 @@ final class SeamMaster: UIView {
         // 四入口图标行（(93) C2 字形工厂复用：爱心/云/书本/
         // 服务器，SeamGlyph93、1.7 线宽、16px 光学尺寸）。
         for (index, glyph, label) in [
+#if !STORE_EDITION
             (0, SeamGlyph93.Kind.heart, "我喜欢的音乐"),
             (1, SeamGlyph93.Kind.cloud, "云盘"),
+#endif
             (2, SeamGlyph93.Kind.book, "日记本"),
+#if !STORE_EDITION
             (3, SeamGlyph93.Kind.server, "Navidrome"),
+#endif
         ] as [(Int, SeamGlyph93.Kind, String)] {
             let button = UIButton(type: .system)
             button.setImage(SeamGlyph93.image(glyph), for: .normal)
@@ -886,7 +906,9 @@ final class SeamMaster: UIView {
         }
         refreshCapsule()
 
+#if !STORE_EDITION
         buildQRPanel()
+#endif
         buildFooter()
 
         // 播放态单一事实源：PlaybackEngine.$isPlaying（与两
@@ -902,6 +924,7 @@ final class SeamMaster: UIView {
         applyQRVisibility()
     }
 
+#if !STORE_EDITION
     private func buildQRPanel() {
         // 缝中区原地切换的登录二维码区（样片 .seam-qr）：替
         // 换主区呈现、无浮层无遮罩；点头像或关闭钮切回。
@@ -955,6 +978,7 @@ final class SeamMaster: UIView {
         refreshQRTabs()
     }
 
+#endif
     /// (110) D：播放钮白色圆盘（视觉盘面）——独立子视图
     /// 承载，盘径由 layout 按钮框内缩 8pt 结算（宽档
     /// 38 框→30 盘、窄档 30 框→22 盘），热区仍为整框。
@@ -1190,6 +1214,7 @@ final class SeamMaster: UIView {
     // 缓存 ProviderSessionStatusQuery＋同一 WorkbenchCover
     // .loadAvatar 加载链＋同款 enrichProfile 自愈链）
 
+#if !STORE_EDITION
     func refreshAccount94() {
         let statuses = ProviderSessionStatusQuery.allStatuses()
         let loggedIn = statuses.filter(\.isLoggedIn)
@@ -1289,16 +1314,23 @@ final class SeamMaster: UIView {
         return nil
     }
 
+#else
+    func refreshAccount94() {}
+#endif
+
     // MARK: 二维码（取码/轮询沿 LoginViewController 网页版
     // 登录流：QQLoginClient/KugouLoginClient 三步＋
     // PollingCoordinator 代次纪律＋落存前同款校验与复核；
     // 不新造端点、不新造落存形态）
 
+#if !STORE_EDITION
     private var qrProvider: NativeSessionStore.Provider {
         SeamState85.qrProvider94 == "kugou" ? .kugou : .qq
     }
+#endif
 
     private func applyQRVisibility() {
+#if !STORE_EDITION
         let open = SeamState85.qrOpen94
         if open { refreshQRTabs() }
         let incoming: UIView = open ? qrPanel : mainScroll
@@ -1349,6 +1381,12 @@ final class SeamMaster: UIView {
             self?.stopQRAnimProbe95()
         }
         animator.startAnimation()
+#else
+        mainScroll.isHidden = false
+        mainScroll.alpha = 1
+        mainScroll.transform = .identity
+        qrPanel.isHidden = true
+#endif
     }
 
     // (95) 10：帧间隔自证——CADisplayLink 记最大帧间隔，
@@ -1380,6 +1418,7 @@ final class SeamMaster: UIView {
         Breadcrumbs.log("p95 seam qr anim maxgap=\(maxgap) frames=\(qrAnimFrames95)")
     }
 
+#if !STORE_EDITION
     private func refreshQRTabs() {
         for (index, button) in qrTabButtons.enumerated() {
             let selected = (index == 0) == (qrProvider == .qq)
@@ -1851,8 +1890,10 @@ final class SeamMaster: UIView {
         return UIImage(cgImage: cgImage)
     }
 
+#endif
     // MARK: 点按
 
+#if !STORE_EDITION
     @objc private func avatarTapped() {
         if SeamState85.qrOpen94 {
             Breadcrumbs.log("p94 seam qr=close src=avatar")
@@ -1876,6 +1917,7 @@ final class SeamMaster: UIView {
         startQRFlow()
     }
 
+#endif
     @objc private func headerTitleTapped() { onHeaderTitleTap?() }
     @objc private func backTapped() { onBack?() }
     @objc private func foldTapped() { onFold?() }
@@ -1888,10 +1930,16 @@ final class SeamMaster: UIView {
 
     @objc private func entryTapped(_ sender: UIButton) {
         switch sender.tag {
+#if !STORE_EDITION
         case 0: onEntry?(.liked)
         case 1: onEntry?(.cloud)
+#endif
         case 2: onEntry?(.diary)
+#if !STORE_EDITION
         default: onEntry?(.navidrome)
+#else
+        default: break
+#endif
         }
     }
 
@@ -2031,9 +2079,11 @@ final class SeamMaster: UIView {
         wantsScrollHit94 = required > mainH + 1
         mainScroll.panGestureRecognizer.isEnabled = wantsScrollHit94
 
+#if !STORE_EDITION
         qrPanel.frame = CGRect(x: contentX, y: mainY,
                                width: contentW, height: mainH)
         layoutQRPanel(contentW: contentW, height: mainH)
+#endif
     }
 
     private func layoutTools(contentX: CGFloat, contentW: CGFloat,
@@ -2089,6 +2139,7 @@ final class SeamMaster: UIView {
         // (107) 第 7 项：成组分布间隙（名/计数组与四入口
         // 组之间；主页缝恒 0、排版不变）。
         y += groupGap107
+#if !STORE_EDITION
         // 四入口图标行：窄缝 2×2、宽档一行四枚（样片同式）。
         if contentW < 100 {
             for (index, button) in entryButtons.enumerated() {
@@ -2106,6 +2157,15 @@ final class SeamMaster: UIView {
             }
             y += 34
         }
+#else
+        // 商店版入口行只剩日记本：单行居中，不留空槽。
+        let entryStep = contentW / CGFloat(max(1, entryButtons.count))
+        for (index, button) in entryButtons.enumerated() {
+            button.frame = CGRect(
+                x: entryStep * CGFloat(index), y: y, width: entryStep, height: 34)
+        }
+        y += 34
+#endif
         y += 10
         // 排版胶囊：横排三段（窄缝 62 宽、宽档 132 宽）。
         // (106) 歌单缝隐藏胶囊：整段不占位（切换走顶行样式
@@ -2134,6 +2194,7 @@ final class SeamMaster: UIView {
         return y
     }
 
+#if !STORE_EDITION
     private func layoutQRPanel(contentW: CGFloat, height: CGFloat) {
         qrTitleLabel.frame = CGRect(x: 8, y: 6, width: contentW - 44, height: 16)
         qrCloseButton.frame = CGRect(x: contentW - 32, y: 2, width: 26, height: 26)
@@ -2164,6 +2225,7 @@ final class SeamMaster: UIView {
             x: 6, y: y + qrSize + 4, width: contentW - 12, height: statusH)
     }
 
+#endif
     /// 命中放行判定（适配类 hitTest 共用）：滚动视图仅在
     /// 内容溢出（横屏矮高）时接本体命中，其余背景穿透。
     func scrollHitView94(_ view: UIView) -> Bool {
@@ -2229,7 +2291,11 @@ final class HomeSeam85View: UIView {
 
     /// (89)B b-seam-tabs：一级页签标题（网页 resolveHome-
     /// Tabs 原序），tag 与下标同序 0-5。
+#if !STORE_EDITION
     private let tabTitles89 = ["歌单", "电台", "探索", "专辑", "本地", "Navidrome"]
+#else
+    private let tabTitles89 = ["本地"]
+#endif
 
     /// (89)B b-seam-tabs：当前选中页签下标（默认 0＝歌单）；
     /// 宿主赋值即转发母版回刷选中态。
@@ -2269,10 +2335,14 @@ final class HomeSeam85View: UIView {
         master.onTabSelected = { [weak self] index in self?.dispatchTab(index) }
         master.onEntry = { [weak self] entry in
             switch entry {
+#if !STORE_EDITION
             case .liked: self?.likedTapped()
             case .cloud: self?.cloudTapped()
+#endif
             case .diary: self?.diaryTapped93()
+#if !STORE_EDITION
             case .navidrome: self?.naviIconTapped93()
+#endif
             }
         }
         master.onLayoutMode = { [weak self] mode in
@@ -2318,6 +2388,7 @@ final class HomeSeam85View: UIView {
     }
 
     private func dispatchTab(_ index: Int) {
+#if !STORE_EDITION
         // (89)B b-seam-tabs：tag 与 tabTitles89 同序 0-5
         // （探索 2、Navidrome 5 为既有分发）。
         switch index {
@@ -2340,6 +2411,11 @@ final class HomeSeam85View: UIView {
             Breadcrumbs.log("sidebar85 tap dest=navidrome")
             onNavidrome?()
         }
+#else
+        // 商店版页签只剩「本地」（下标 0）。
+        Breadcrumbs.log("sidebar85 tap dest=local")
+        onLocal?()
+#endif
     }
 
     /// (89)B b-seam-narrow：点「书库」标题切换 64/120 档
@@ -2349,6 +2425,7 @@ final class HomeSeam85View: UIView {
         onToggleWide89?()
     }
 
+#if !STORE_EDITION
     @objc private func likedTapped() {
         Breadcrumbs.log("sidebar85 tap dest=liked")
         Breadcrumbs.log("p93 seam ent=liked")
@@ -2361,12 +2438,14 @@ final class HomeSeam85View: UIView {
         onCloud?()
     }
 
+#endif
     /// (93) C2：日记本入口（宿主接 DiaryBookViewController99，(100) 统一）。
     @objc private func diaryTapped93() {
         Breadcrumbs.log("p93 seam ent=diary")
         onDiary93?()
     }
 
+#if !STORE_EDITION
     /// (93) C2：Navidrome 图标入口（复用既有 onNavidrome
     /// 页签落点，不新造通路）。
     @objc private func naviIconTapped93() {
@@ -2374,6 +2453,7 @@ final class HomeSeam85View: UIView {
         onNavidrome?()
     }
 
+#endif
     /// (93) C1：控制台入口（宿主接 ConsolePanel82）。
     @objc private func consoleTapped93() {
         Breadcrumbs.log("sidebar85 tap dest=console")
@@ -2488,18 +2568,22 @@ final class PlaylistSeam85View: UIView {
         }
         master.onEntry = { [weak self] entry in
             switch entry {
+#if !STORE_EDITION
             case .liked:
                 Breadcrumbs.log("p94 seam ent=liked host=wall")
                 self?.onLiked?()
             case .cloud:
                 Breadcrumbs.log("p94 seam ent=cloud host=wall")
                 self?.onCloud?()
+#endif
             case .diary:
                 Breadcrumbs.log("p94 seam ent=diary host=wall")
                 self?.onDiary93?()
+#if !STORE_EDITION
             case .navidrome:
                 Breadcrumbs.log("p94 seam ent=navidrome host=wall")
                 self?.onNavidrome?()
+#endif
             }
         }
         master.onLayoutMode = { [weak self] mode in

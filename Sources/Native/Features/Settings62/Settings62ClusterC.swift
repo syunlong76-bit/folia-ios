@@ -121,6 +121,7 @@ enum Settings62ClusterC {
         report.addArrangedSubview(host.makeHairline())
         report.addArrangedSubview(secretRow(host: host, title: "Discord Webhook URL",
             account: SecretStore62C.discordWebhookAccount))
+        #if !STORE_EDITION
         report.addArrangedSubview(host.makeHairline())
         report.addArrangedSubview(switchRow(host: host, title: "上报播放记录（scrobble）",
             isOn: SettingsStore.scrobbleEnabled62) { on in
@@ -140,6 +141,7 @@ enum Settings62ClusterC {
         report.addArrangedSubview(host.makeHairline())
         report.addArrangedSubview(host.makeHintRow(
             "Discord 为桌面 RPC 的移动等价：切歌/暂停时向 Webhook POST 正在播放信息，Webhook URL 按凭据存 Keychain。scrobble 在听满 50%（或 4 分钟）时经自有代理上报；接口可用性待后端核对，失败如实显示。"))
+        #endif
         stack.addArrangedSubview(report)
         reg(report, 8)
 
@@ -403,6 +405,7 @@ enum Settings62ClusterC {
             SettingsStore.bridgeLogWriteEnabled62 = on
             Breadcrumbs.log("settings62c.bridgeLogWrite value=\(on)")
         })
+        #if !STORE_EDITION
         tools.addArrangedSubview(host.makeHairline())
         tools.addArrangedSubview(actionRow(host: host, title: "查看全量日志（分页）", valueLabel: nil) {
             BridgeLog62ViewController.present(from: host)
@@ -410,6 +413,7 @@ enum Settings62ClusterC {
         tools.addArrangedSubview(host.makeHairline())
         tools.addArrangedSubview(host.makeHintRow(
             "全量日志＝桥日志双轮换文件（2MB×2）的全部行，查看器内可翻页与导出分享。「运行日志采集」关时不再记录（控制台与落盘都停）；「写入本地文件」关时只进系统控制台、不落盘。"))
+        #endif
         tools.addArrangedSubview(host.makeHairline())
         tools.addArrangedSubview(host.makeSectionHeader(FoliaLanguage62.rowTitle("内存监控")))
         let sampler = MemorySampler62.shared
@@ -491,10 +495,12 @@ enum Settings62ClusterC {
             ai.modalPresentationStyle = .overFullScreen
             host.present(ai, animated: true)
         })
+        #if !STORE_EDITION
         support.addArrangedSubview(host.makeHairline())
         support.addArrangedSubview(actionRow(host: host, title: "大肥鱼陪伴", valueLabel: nil) {
             DafeiyuPanel62ViewController.present(from: host)
         })
+        #endif
         support.addArrangedSubview(host.makeHairline())
         support.addArrangedSubview(actionRow(host: host, title: "社区 · Discord（复制）",
             valueLabel: valueLabel(host: host, text: "网页版社区")) {
@@ -506,10 +512,12 @@ enum Settings62ClusterC {
         support.addArrangedSubview(actionRow(host: host, title: "思索帮助", valueLabel: nil) {
             Ponder62.presentList(from: host)
         })
+        #if !STORE_EDITION
         support.addArrangedSubview(host.makeHairline())
         support.addArrangedSubview(actionRow(host: host, title: "直播海报墙", valueLabel: nil) {
             LivePosterWall62ViewController.present(from: host)
         })
+        #endif
         support.addArrangedSubview(host.makeHairline())
         support.addArrangedSubview(host.makeHintRow(
             "AI 帮助为本地 FAQ 关键词检索（离线可用，不冒充在线 AI）。Discord 为网页版登记的社区渠道，App 内以复制说明行承接。思索帮助即教程列表（通用页签可关提示）。"))
@@ -724,9 +732,11 @@ final class AIHelp62ViewController: UIViewController, UITableViewDataSource, UIT
         QA(question: "OBS 直播怎么显示歌词海报？",
            answer: "设置「连接与集成」复制 OBS 浏览器源地址，在 OBS 新建浏览器源粘贴即可；页面每 5 秒刷新当前海报与歌词。",
            keywords: ["obs", "直播", "浏览器源", "海报"]),
+        #if !STORE_EDITION
         QA(question: "大肥鱼是谁？怎么找她？",
            answer: "大肥鱼是 QQ 机器人（3868261380），在 QQ 加好友或进群 1135730800 @ 她聊天；在线状态以 QQ 端为准。",
            keywords: ["大肥鱼", "机器人", "qq", "陪伴"]),
+        #endif
         QA(question: "同步服务怎么用？",
            answer: "设置「连接与集成」填同步地址与令牌，打开开关后手动推送/拉取；同步对象是设置与日记本，不含登录态。",
            keywords: ["同步", "r2", "备份", "令牌"]),
@@ -736,9 +746,11 @@ final class AIHelp62ViewController: UIViewController, UITableViewDataSource, UIT
         QA(question: "内存占用太高怎么办？",
            answer: "设置「开发者」可开内存持续采样看峰值；全应用峰值硬线 450MB，异常时导出桥日志便于定位。",
            keywords: ["内存", "占用", "卡", "峰值"]),
+        #if !STORE_EDITION
         QA(question: "日志在哪看？怎么导出？",
            answer: "设置「开发者」的「查看全量日志（分页）」可翻看全部桥日志并导出分享；「写入本地文件」关后不再落盘。",
            keywords: ["日志", "导出", "桥日志", "log"]),
+        #endif
         QA(question: "日记本是什么？",
            answer: "日记本是跨来源的歌曲暂存本：搜索行尾按钮收歌，左缘把手拉开抽屉，可分组、看历史、编队列草稿。",
            keywords: ["日记本", "暂存", "抽屉"]),
@@ -748,9 +760,11 @@ final class AIHelp62ViewController: UIViewController, UITableViewDataSource, UIT
         QA(question: "歌手页/专辑页在哪？",
            answer: "探索与搜索里点歌手进歌手页（热门歌曲＋专辑）；点专辑进专辑页，可播放全部、加入队列与分享信息。",
            keywords: ["歌手", "专辑", "页面"]),
+        #if !STORE_EDITION
         QA(question: "海报墙怎么开？",
            answer: "命令面板「面板」组的「直播海报墙」，或设置「帮助」的海报墙行；全屏轮播队列封面与当前歌信息。",
            keywords: ["海报墙", "直播", "全屏", "轮播"]),
+        #endif
     ]
 
     private let searchBar = UISearchBar()

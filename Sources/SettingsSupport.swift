@@ -164,13 +164,18 @@ enum ReleaseNotes62 {
     }
 
     static var bodyText: String {
-        """
+        var text = """
         \(versionText) 发行说明（62 全量迁移 · WC 簇部分）
 
         · 连接与集成：Navidrome 客户端（Subsonic 协议）落地——设置、连接测试、歌单/专辑浏览与点播、播放面板 Navidrome 页签。
         · 同步服务：通用 REST 同步（设置域＋日记本），手动推送/拉取，令牌存 Keychain。
         · Discord 播放状态以 Webhook 形式上报（桌面 RPC 的移动等价）；PlayerCap 按地址周期上报播放状态。
-        · scrobble 上报与网易云打卡：真发请求、结果诚实回显（接口可用性待后端核对）。
+        """
+        #if !STORE_EDITION
+        text += "\n· scrobble 上报与网易云打卡：真发请求、结果诚实回显（接口可用性待后端核对）。"
+        #endif
+        text += """
+
         · OBS 浏览器源：本机 /obs 页输出正在播放海报＋歌词；播放页透明背景与 OBS 保持动画两项设置落地。
         · 播放面板新增音质/本地/Navidrome 三页签；音质档位真接取流参数。
         · 存储：媒体缓存子系统（预缓存/上限 LRU/计数/全清）、听歌统计与智能平衡数据两类可清、本地曲库（文件/文件夹导入、四视图、重扫）。
@@ -180,6 +185,7 @@ enum ReleaseNotes62 {
         · 开发者：桥日志全量分页查看＋导出、写入本地文件开关、内存持续采样。
         · 帮助：AI 帮助（本地 FAQ 库）、思索帮助页、Discord 社区行、大肥鱼陪伴面板、直播海报墙。
         """
+        return text
     }
 }
 

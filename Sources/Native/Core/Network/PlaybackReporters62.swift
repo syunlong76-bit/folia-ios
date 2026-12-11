@@ -122,6 +122,7 @@ final class Scrobble62 {
     /// 阈值：已听 >= 曲长 50%（曲长未知/为 0 时 >= 240 秒），
     /// 与 Last.fm scrobble 惯例同口径。
     private func tick() {
+#if !STORE_EDITION
         guard SettingsStore.scrobbleEnabled62 else { return }
         let engine = PlaybackEngine.shared
         guard engine.isPlaying, let track = engine.currentTrack,
@@ -133,11 +134,13 @@ final class Scrobble62 {
         guard reached else { return }
         scrobbledTrackId = track.id
         Task { await self.reportScrobble(track: track, listenedSeconds: Int(position)) }
+#endif
     }
 
     /// 真发请求：经 EdgeOneAPIClient 既有通路打 /scrobble。
     /// 接口可用性待后端核对——成败都落面包屑并回显。
     func reportScrobble(track: FoliaTrack, listenedSeconds: Int) async {
+#if !STORE_EDITION
         let rawId = track.id.replacingOccurrences(of: "ncm_", with: "")
         do {
             _ = try await EdgeOneAPIClient.shared.requestData(
@@ -153,12 +156,14 @@ final class Scrobble62 {
             lastResultText = "上报失败：\(error.localizedDescription)（接口可用性待后端核对）"
             Breadcrumbs.log("scrobble62.report fail id=\(rawId) err=\(error.localizedDescription)")
         }
+#endif
     }
 
     /// 网易云听歌打卡（手动）：经同一通路打 /daily_signin。
     /// 同 scrobble 口径：真发、诚实回显。
     @discardableResult
     func performCheckIn() async -> String {
+#if !STORE_EDITION
         do {
             _ = try await EdgeOneAPIClient.shared.requestData(
                 provider: .netease, path: "/daily_signin",
@@ -169,6 +174,9 @@ final class Scrobble62 {
             Breadcrumbs.log("scrobble62.checkin fail err=\(error.localizedDescription)")
             return "打卡失败：\(error.localizedDescription)（接口可用性待后端核对）"
         }
+#else
+        return ""
+#endif
     }
 }
 

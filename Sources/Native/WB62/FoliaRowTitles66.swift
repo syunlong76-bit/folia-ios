@@ -42,7 +42,9 @@ extension FoliaLanguage62 {
         "命令面板": "Command Panel",
         "声音": "Sound",
         "声音与设备（音频输出）": "Sound & Devices (Audio Output)",
+#if !STORE_EDITION
         "大肥鱼陪伴": "Dafeiyu Companion",
+#endif
         "好": "OK",
         "媒体缓存": "Media Cache",
         "实验性动画帧率限制": "Experimental Animation FPS Limit",
@@ -105,7 +107,9 @@ extension FoliaLanguage62 {
         "界面微动效": "UI Micro Animations",
         "界面语言": "App Language",
         "直播与 OBS": "Live & OBS",
+#if !STORE_EDITION
         "直播海报墙": "Live Poster Wall",
+#endif
         "社区 · Discord（复制）": "Community · Discord (Copy)",
         "立即上报一次": "Report Now",
         "缓存上限（MB）": "Cache Limit (MB)",
@@ -113,7 +117,9 @@ extension FoliaLanguage62 {
         "缓存歌曲自动回填": "Auto-Refill Song Cache",
         "缓存歌曲（媒体缓存）": "Cache Songs (Media Cache)",
         "缓存目录（点按更换）": "Cache Folder (Tap to Change)",
+#if !STORE_EDITION
         "网易云听歌打卡": "NetEase Listen Check-in",
+#endif
         "署名块吸收相邻空行": "Credits Block Absorbs Blank Lines",
         "署名块处理": "Credits Block Handling",
         "署名块最少停留": "Credits Block Min Stay",

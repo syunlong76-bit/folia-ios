@@ -589,7 +589,11 @@ final class WallPrototypeViewController: UIViewController,
                 let banner: String
                 switch QueueManager.shared.lastErrorClass {
                 case "auth-missing":
+#if !STORE_EDITION
                     banner = "VIP 或版权受限，点播放重试"
+#else
+                    banner = "播放失败，点播放重试"
+#endif
                 case "timeout-or-nodes", "timeout":
                     banner = "网络超时，点播放重试"
                 case "network":
@@ -2524,6 +2528,7 @@ final class WallPrototypeViewController: UIViewController,
         // (94) 94-4 集成接线：母版新槽位与主页缝同款落点
         // （云盘/日记本/Navidrome 空态/搜索/设置逐项对齐
         // HomeWall 的 seam 接线，不许歌单页一页一个样）。
+#if !STORE_EDITION
         seam.onLiked = { [weak self] in self?.openLikedFromSeam94() }
         seam.onCloud = { [weak self] in
             guard let self else { return }
@@ -2531,6 +2536,7 @@ final class WallPrototypeViewController: UIViewController,
             drive.modalPresentationStyle = .fullScreen
             self.present(drive, animated: true)
         }
+#endif
         seam.onDiary93 = { [weak self] in
             guard let self else { return }
             let diary = DiaryBookViewController99(tagged: nil)
@@ -2543,12 +2549,14 @@ final class WallPrototypeViewController: UIViewController,
             }
             self.present(diary, animated: true)
         }
+#if !STORE_EDITION
         seam.onNavidrome = { [weak self] in
             guard let self else { return }
             let empty = SeamNavidromeEmpty89ViewController()
             empty.modalPresentationStyle = .fullScreen
             self.present(empty, animated: true)
         }
+#endif
         seam.onSearch94 = { [weak self] in
             guard let self else { return }
             SearchHostPresenter.presentSearch(from: self)
@@ -3353,6 +3361,7 @@ final class WallPrototypeViewController: UIViewController,
         })
     }
 
+#if !STORE_EDITION
     /// (94) 94-4：歌单缝「我喜欢」落点——与主页缝同目的
     /// 地（喜欢歌单的照片墙）：登录态取 userId → 用户歌
     /// 单中 specialType=5 者 → 全屏开墙。未登录/未找到/
@@ -3389,6 +3398,7 @@ final class WallPrototypeViewController: UIViewController,
         }
     }
 
+#endif
     /// 加入队列：已加载曲目整单追加（QueueManager
     /// .appendToQueue）；未加载时给可见反馈。
     private func appendPlaylistToQueue85() {
@@ -5468,8 +5478,13 @@ final class WallPrototypeViewController: UIViewController,
                               uniquingKeysWith: { first, _ in first })
         let queue: [FoliaTrack] = ids.map { tid in
             if let t = meta[tid] { return foliaTrack(for: t) }
+#if !STORE_EDITION
             return FoliaTrack(id: tid, sourceType: .netease, title: "",
                               artist: "", duration: 0)
+#else
+            return FoliaTrack(id: tid, sourceType: .local, title: "",
+                              artist: "", duration: 0)
+#endif
         }
         // 贴纸层（3.7 (25)）：点歌起播 = 点切歌手势，缓冲贴纸
         // 计时窗由此开窗（状态机见文件尾 extension）。
@@ -5485,11 +5500,19 @@ final class WallPrototypeViewController: UIViewController,
 
     /// NativeTrack → FoliaTrack 的唯一构造点（点播队列与预取共用）。
     private func foliaTrack(for track: NativeTrack) -> FoliaTrack {
-        FoliaTrack(
+#if !STORE_EDITION
+        return FoliaTrack(
             id: track.id, sourceType: .netease, title: track.name,
             artist: track.artists, album: track.albumName ?? "",
             duration: Double(track.durationMs) / 1000,
             artworkURL: track.picUrl.flatMap { URL(string: $0) })
+#else
+        return FoliaTrack(
+            id: track.id, sourceType: .local, title: track.name,
+            artist: track.artists, album: track.albumName ?? "",
+            duration: Double(track.durationMs) / 1000,
+            artworkURL: track.picUrl.flatMap { URL(string: $0) })
+#endif
     }
 
     /// 红心：本地真源乐观切换 → /like 同步账号，失败回滚本地与界面。

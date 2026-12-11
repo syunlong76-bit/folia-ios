@@ -221,10 +221,16 @@ final class DatabaseManager {
             sqlite3_bind_text(stmt, 1, id, -1, SQLITE_TRANSIENT)
             guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
             let trackId = Self.columnText(stmt, 0) ?? id
+#if !STORE_EDITION
             let sourceRaw = Self.columnText(stmt, 1) ?? "netease"
+            let sourceType = AudioSourceType(rawValue: sourceRaw) ?? .netease
+#else
+            let sourceRaw = Self.columnText(stmt, 1) ?? "local"
+            let sourceType = AudioSourceType(rawValue: sourceRaw) ?? .local
+#endif
             return FoliaTrack(
                 id: trackId,
-                sourceType: AudioSourceType(rawValue: sourceRaw) ?? .netease,
+                sourceType: sourceType,
                 title: Self.columnText(stmt, 2) ?? "",
                 artist: Self.columnText(stmt, 3) ?? "未知歌手",
                 album: Self.columnText(stmt, 4) ?? "",

@@ -584,20 +584,24 @@ final class HomeWallViewController: UIViewController,
             let local = WorkbenchLocalViewController()
             local.modalPresentationStyle = .fullScreen
             present(local, animated: true)
+#if !STORE_EDITION
         case "nav.explore":
             let browse = UIHostingController(rootView: NativeBrowseView())
             browse.modalPresentationStyle = .fullScreen
             present(browse, animated: true)
+#endif
         case "dir.rescanLocal":
             LocalLibrary62.shared.rescanFolders()
         case "dir.precache":
             Task { _ = await MediaCache62.shared.precacheQueue() }
         case "theme.park":
             ThemeParkViewController.present(from: self)
+#if !STORE_EDITION
         case "dafeiyu.open":
             DafeiyuPanel62ViewController.present(from: self)
         case "panel.posterwall":
             LivePosterWall62ViewController.present(from: self)
+#endif
         case "lyric.checkin":
             Task { _ = await Scrobble62.shared.performCheckIn() }
         default:
@@ -639,6 +643,7 @@ final class HomeWallViewController: UIViewController,
     /// - 最终加载失败：重置计数重新加载（3.7 (13) #3）。
     @objc private func failureStickerTapped() {
         if wallNotLoggedIn {
+#if !STORE_EDITION
             Breadcrumbs.log("home failure-sticker tap action=login")
             let login = LoginViewController()
             login.modalPresentationStyle = .overFullScreen
@@ -649,6 +654,11 @@ final class HomeWallViewController: UIViewController,
                 self.loadEntries()
             }
             present(login, animated: true)
+#else
+            wallNotLoggedIn = false
+            loadAttempts = 0
+            loadEntries()
+#endif
             return
         }
         guard loadFailed else { return }
@@ -1005,10 +1015,12 @@ final class HomeWallViewController: UIViewController,
                 // 用 loggedIn/userId、从不落盘，存量缓存头像键永
                 // 不回填（avatar=0 定因断点）。saveProfile 已改
                 // 合并语义，此处只传本次真值不会抹其余字段。
+#if !STORE_EDITION
                 NativeSessionStore.shared.saveProfile(
                     provider: .netease, accountId: userId,
                     displayName: status.nickname,
                     avatarURLString: status.avatarURL)
+#endif
                 let playlists = try await NativeDataClient.shared.fetchUserPlaylists(userId: userId)
                 await MainActor.run {
                     guard generation == self.entryLoadGeneration else { return }
@@ -1585,6 +1597,7 @@ final class HomeWallViewController: UIViewController,
     /// 目）以当前呈现列为队列起播；歌/推段（歌单形）打开该
     /// 歌单的曲目墙（下方既有通路）。
     private func seamOpenEntry(at queueIndex: Int) {
+#if !STORE_EDITION
         if seamSegment == .explore {
             guard queueIndex < seamVisibleTracks.count else { return }
             Breadcrumbs.log("wall.seam.explore play at=\(queueIndex) n=\(seamVisibleTracks.count)")
@@ -1594,6 +1607,7 @@ final class HomeWallViewController: UIViewController,
             routeAfterPlayback62()
             return
         }
+#endif
         guard queueIndex < playlistIds.count, queueIndex < entries.count else { return }
         let entry = entries[queueIndex]
         let wall = WallPrototypeViewController(
@@ -4021,7 +4035,11 @@ extension HomeWallViewController {
         let hidden = HiddenPlaylistsStore.shared.hiddenIds
         let filter = seamFilterText.trimmingCharacters(in: .whitespaces)
         switch seamSegment {
+#if !STORE_EDITION
         case .songs, .recommend:
+#else
+        case .songs:
+#endif
             var list = (seamSegment == .songs
                 ? seamRawPlaylists
                 : (seamRecommendedPlaylists ?? []))
@@ -4031,15 +4049,21 @@ extension HomeWallViewController {
             }
             playlistIds = list.map(\.id)
             entries = list.map { playlist in
-                WallPrototypeViewController.Entry(
+#if !STORE_EDITION
+                let subtitle = seamSegment == .songs
+                    ? "歌单 · \(playlist.trackCount)"
+                    : "推荐歌单 · \(playlist.trackCount)"
+#else
+                let subtitle = "歌单 · \(playlist.trackCount)"
+#endif
+                return WallPrototypeViewController.Entry(
                     id: playlist.id,
                     title: playlist.name,
                     picUrl: playlist.coverUrl,
-                    subtitle: seamSegment == .songs
-                        ? "歌单 · \(playlist.trackCount)"
-                        : "推荐歌单 · \(playlist.trackCount)")
+                    subtitle: subtitle)
             }
             seamVisibleTracks = []
+#if !STORE_EDITION
         case .explore:
             var tracks = seamExploreTracks ?? []
             if !filter.isEmpty {
@@ -4057,11 +4081,16 @@ extension HomeWallViewController {
                     picUrl: track.artworkURL?.absoluteString,
                     subtitle: track.artist)
             }
+#endif
         }
         // (62) 记住主页卡片位置：开时按落盘顺序重排呈现集（已存
         // 顺序优先、新条目随后），并把当前顺序回存。作用于条目
         // 顺序与网格滚动原点，不动 BravaisFinite 几何本体。
+#if !STORE_EDITION
         if SettingsStore.rememberCardPositions, seamSegment != .explore {
+#else
+        if SettingsStore.rememberCardPositions {
+#endif
             let saved = SettingsStore.wallCardOrder
             if !saved.isEmpty {
                 let rank = Dictionary(uniqueKeysWithValues:
@@ -4104,6 +4133,7 @@ extension HomeWallViewController {
         switch segment {
         case .songs:
             applyWallData()
+#if !STORE_EDITION
         case .recommend:
             if seamRecommendedPlaylists != nil {
                 applyWallData()
@@ -4116,11 +4146,13 @@ extension HomeWallViewController {
             } else {
                 loadSeamExplore()
             }
+#endif
         }
     }
 
     /// 推段加载失败的诚实回退：提示后回歌段（不留假段控、
     /// 不留空白墙假装有内容）。
+#if !STORE_EDITION
     private func seamSegmentLoadFailed(_ segment: SeamSegment) {
         Breadcrumbs.log("wall.seam.segment failed=\(segment.crumbName) revert=songs")
         seamSegment = .songs
@@ -4180,6 +4212,7 @@ extension HomeWallViewController {
         }
     }
 
+#endif
     // MARK: 布局切换（网格 ⇄ Bravais 墙）
 
     /// 网页 suite 切换版面过渡的原生落点：交叉淡化 + 0.98
@@ -4271,10 +4304,12 @@ extension HomeWallViewController {
     func applyHomeTabs62Visibility() {
         let master = SettingsStore.homeTabsEnabled
         seamSectionVisibility62 = [
+#if !STORE_EDITION
             "歌单": master && SettingsStore.showHomeTabPlaylists,
             "电台": master && SettingsStore.showHomeTabRecommend,
             "搜索": master && SettingsStore.showHomeTabExplore,
             "专辑": master && SettingsStore.showHomeTabAlbums,
+#endif
             "本地": master && SettingsStore.showHomeTabLocal,
         ]
         Breadcrumbs.log("wall62.homeTabs master=\(master ? 1 : 0) carrier=menu")
@@ -4304,7 +4339,9 @@ extension HomeWallViewController {
         // 探段是曲目、无歌单可隐藏；歌/推段两形态（墙/网格）
         // 同一菜单。隐藏经 HiddenPlaylistsStore 落盘 + 通知回
         // applyWallData 即时生效。
+#if !STORE_EDITION
         guard seamSegment != .explore else { return nil }
+#endif
         let entryIndex: Int
         if collectionView === gridCollectionView {
             entryIndex = indexPath.item
@@ -4509,6 +4546,7 @@ extension HomeWallViewController {
         // (89)B b-seam-present：四页签改走缝侧展开面板（分
         // 区 VC 以子 VC 嵌入面板内容区，不再全屏 present；
         // presentSidebarSection84 全屏路径保留给其他调用方）。
+#if !STORE_EDITION
         seam.onPlaylists = { [weak self] in
             self?.presentSeamPanel89(
                 tab: 0, title: "歌单", WorkbenchPlaylistListViewController())
@@ -4521,10 +4559,17 @@ extension HomeWallViewController {
             self?.presentSeamPanel89(
                 tab: 3, title: "专辑", WorkbenchAlbumListViewController())
         }
+#endif
         seam.onLocal = { [weak self] in
+#if !STORE_EDITION
             self?.presentSeamPanel89(
                 tab: 4, title: "本地", WorkbenchLocalViewController())
+#else
+            self?.presentSeamPanel89(
+                tab: 0, title: "本地", WorkbenchLocalViewController())
+#endif
         }
+#if !STORE_EDITION
         // (89)B b-seam-tabs：探索复用工具条段控的现行入口
         // （seamSegmentSelected(.explore)，与 SeamToolbar-
         // View 的 segment-explore 同一通路，不新造数据路）。
@@ -4547,10 +4592,12 @@ extension HomeWallViewController {
             empty.modalPresentationStyle = .fullScreen
             self.present(empty, animated: true)
         }
+#endif
         // (89)B b-seam-narrow：书库标题切换 64/120 档。
         seam.onToggleWide89 = { [weak self] in self?.toggleHomeSeamWide89() }
         // (89)B b-seam-narrow：宽档初值与持久化档同步。
         seam.displayWide89 = SeamState85.narrow120
+#if !STORE_EDITION
         seam.onLiked = { [weak self] in self?.openLikedPlaylist85() }
         // (86) 第 1 条：直达双列补云盘（呈现与命令面板
         // nav.cloud 同款：fullScreen）。
@@ -4560,6 +4607,7 @@ extension HomeWallViewController {
             drive.modalPresentationStyle = .fullScreen
             self.present(drive, animated: true)
         }
+#endif
         seam.onSearch = { [weak self] in
             guard let self else { return }
             SearchHostPresenter.presentSearch(from: self)
@@ -4774,6 +4822,7 @@ extension HomeWallViewController {
         }
     }
 
+#if !STORE_EDITION
     /// 中段直达入口「我喜欢的音乐」：在当前呈现集里找喜
     /// 欢歌单（网易云惯例：歌单名即「我喜欢的音乐」/以用
     /// 户名开头）打开其曲目墙（与点海报同路）；不在当前
@@ -4803,6 +4852,7 @@ extension HomeWallViewController {
         }
     }
 
+#endif
     /// 工具格「⋯」菜单（网页同位：本面项在前、app 级在
     /// 后）：管理隐藏（已隐藏歌单的恢复面，HiddenPlay-
     /// listsStore 真源）／回到播放页（有在播时开舞台）／
@@ -5052,6 +5102,7 @@ extension HomeWallViewController {
     /// 回程把网易云资料回填 NativeSessionStore（(62) 尾波
     /// 第 3 组口径：网络值落盘，侧栏账户区/设置页账户组同
     /// 源读它）。露面调用点不变（viewWillAppear）。
+#if !STORE_EDITION
     func seamRefreshAccount() {
         Task { [weak self] in
             guard let self else { return }
@@ -5068,6 +5119,10 @@ extension HomeWallViewController {
             }
         }
     }
+
+#else
+    func seamRefreshAccount() {}
+#endif
 
     // (77) ④「…」菜单整页取消：seamMoreTapped 与其专属落点
     // （喜欢歌单直达/分区页呈现）随页摘除；连带功能去向见
@@ -5127,6 +5182,7 @@ extension HomeWallViewController {
 /// (89)B b-seam-tabs：Navidrome 页签空态页——只呈标题与
 /// 「暂未接入」文案，不接 NavidromeClient62、不造假数据
 /// （真浏览入口在本地分区内，本页签待后续包接通）。
+#if !STORE_EDITION
 final class SeamNavidromeEmpty89ViewController: UIViewController {
 
     override func viewDidLoad() {
@@ -5184,3 +5240,4 @@ final class SeamNavidromeEmpty89ViewController: UIViewController {
         dismiss(animated: true)
     }
 }
+#endif

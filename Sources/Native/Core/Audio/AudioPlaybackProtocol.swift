@@ -9,9 +9,11 @@ import Foundation
 
 /// 音频来源。
 enum AudioSourceType: String, Codable {
+#if !STORE_EDITION
     case netease
     case qq
     case kugou
+#endif
     case local
 }
 

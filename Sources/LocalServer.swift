@@ -16,8 +16,10 @@ final class LocalServer {
 
     static let shared = LocalServer()
 
+    #if !STORE_EDITION
     /// API 代理的上游站点（前端构建里 API 基址为同源相对路径 /api/...，故只需换源）
     static let upstreamBase = "https://folia-music.netlify.app"
+    #endif
 
     static let preferredPort: UInt16 = 18765
     static let maxPortRetries = 10
@@ -342,6 +344,7 @@ final class LocalServer {
     fileprivate func route(_ request: HTTPRequest, for handler: ConnectionHandler) {
         let rawPath = request.pathWithoutQuery
 
+        #if !STORE_EDITION
         if rawPath == "/img" || rawPath.hasPrefix("/img/") {
             CoverImageProxy.handle(request: request, handler: handler)
             return
@@ -351,6 +354,7 @@ final class LocalServer {
             Proxy.proxy(request: request, handler: handler)
             return
         }
+        #endif
 
         // OBS 浏览器源（3.7 (62) WC 簇 §4.9/§8）：正在播放的纯
         // HTML 海报＋歌词页，OBS 浏览器源直读，5 秒自动刷新。
@@ -536,6 +540,7 @@ final class LocalServer {
             // 放大取图请求、出图更慢（review-367 取证 + DS 第十七轮）。
             var patchCap: Int? = nil
             let data: Data
+            #if !STORE_EDITION
             if WallRegistryPatch.isEnabled, url.pathExtension.lowercased() == "js" {
                 let (patched, usedCap) = WallRegistryPatch.apply(to: rawData, fileName: url.lastPathComponent)
                 data = patched
@@ -543,6 +548,9 @@ final class LocalServer {
             } else {
                 data = rawData
             }
+            #else
+            data = rawData
+            #endif
             let mime = LocalServer.mimeType(forExtension: url.pathExtension.lowercased())
             // 本地文件读取成本低，一律 no-cache，保证整包版本切换后不吃旧缓存
             var headers: [(String, String)] = [("Content-Type", mime),
@@ -843,6 +851,7 @@ enum FoliaFileLog {
     }
 }
 
+#if !STORE_EDITION
 // MARK: - /api 反向代理
 
 private enum Proxy {
@@ -1458,6 +1467,7 @@ private enum Proxy {
         return parts.joined(separator: "; ")
     }
 }
+#endif // !STORE_EDITION /api 反向代理
 
 // MARK: - 封面图本地代理（3.6 (3) 热修）
 
@@ -1504,8 +1514,10 @@ enum CoverPolicy {
         gateLevelUntil = Date().addingTimeInterval(180)
         lock.unlock()
         FoliaFileLog.write("cover", "gate level on (limit=2 for 180s) source=\(source)")
+        #if !STORE_EDITION
         CoverImageProxy.applyGateLimit()
         CoverImageProxy.trimCacheNow()
+        #endif
     }
 
     static func triggerLowTier(source: String) {
@@ -1516,7 +1528,9 @@ enum CoverPolicy {
         if !alreadyActive {
             FoliaFileLog.write("cover", "low tier on (wall=320 for 600s) source=\(source)")
         }
+        #if !STORE_EDITION
         CoverImageProxy.applyGateLimit()
+        #endif
     }
 
     /// 3.6 (7) P1：墙解码登记表上限。正常 128，低档期 64——页面被杀
@@ -1535,6 +1549,7 @@ enum CoverPolicy {
     }
 }
 
+#if !STORE_EDITION
 /// 3.6 (7) P1：供包时对 wall chunk 里 MAX_TRACKED_VARIANTS 做定点替换。
 /// 锚点是结构模式而非变量名（变量名随构建变）：cap 变量赋值 + 紧跟三张
 /// =new Map 登记表 + remember 驱逐函数（delete/set 后以 e.size>capVar
@@ -2020,3 +2035,4 @@ private enum CoverURLRewriter {
             .replacingOccurrences(of: "=", with: "")
     }
 }
+#endif // !STORE_EDITION 封面代理/改写段

@@ -548,6 +548,7 @@ struct CollectionView: View {
         isStarred = target
         Breadcrumbs.log("collection.star kind=\(collection.kind.rawValue) id=\(collection.id) on=\(target)")
         showFavoriteHint(target ? "已收藏" : "已取消收藏")
+#if !STORE_EDITION
         guard collection.kind != .artist else { return }
         let path = collection.kind == .playlist
             ? "/api/netease/playlist/subscribe" : "/api/netease/album/sub"
@@ -568,6 +569,7 @@ struct CollectionView: View {
                 showFavoriteHint(target ? "已记本机星标，云端收藏未同步" : "已取消本机星标，云端未同步")
             }
         }
+#endif
     }
 
     /// 收藏提示：2.5 秒后自清，代次守卫防连点时旧任务抹新提示。
@@ -627,6 +629,7 @@ struct CollectionView: View {
     }
 
     private func loadPlaylist() async {
+#if !STORE_EDITION
         do {
             let detail = try await EdgeOneAPIClient.shared.fetchPlaylistDetail(
                 playlistId: String(collection.id))
@@ -662,11 +665,15 @@ struct CollectionView: View {
         } catch {
             phase = .failed
         }
+#else
+        phase = .failed
+#endif
     }
 
     /// 后台续拉：每页 1000 首，进度由胶囊的 tracks.count 实时反映；
     /// 失败停在原地，点胶囊重试续拉。
     private func continueLoading() async {
+#if !STORE_EDITION
         guard collection.kind == .playlist, !isLoadingMore,
               loadedThrough < allIds.count else { return }
         isLoadingMore = true
@@ -683,9 +690,11 @@ struct CollectionView: View {
             }
         }
         isLoadingMore = false
+#endif
     }
 
     private func loadAlbum() async {
+#if !STORE_EDITION
         do {
             let detail = try await EdgeOneAPIClient.shared.fetchAlbumDetail(
                 albumId: String(collection.id))
@@ -708,11 +717,16 @@ struct CollectionView: View {
         } catch {
             phase = .failed
         }
+#else
+        phase = .failed
+#endif
     }
 
+#if !STORE_EDITION
     private static func numericId(of track: FoliaTrack) -> Int {
         Int(track.id.replacingOccurrences(of: "ncm_", with: "")) ?? -1
     }
+#endif
 }
 
 // MARK: - 拍立得卡

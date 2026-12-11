@@ -410,6 +410,7 @@ final class MiniBarQuickRowView: UIView {
     /// AddToPlaylist（与搜索页 pageSheet 同形态）；找不到宿主
     /// 时退到 keyWindow 顶层控制器。
     private func presentAddToPlaylist62(track: FoliaTrack) {
+#if !STORE_EDITION
         var responder: UIResponder? = self
         var host: UIViewController?
         while let current = responder {
@@ -433,6 +434,7 @@ final class MiniBarQuickRowView: UIView {
             rootViewController: AddToPlaylistViewController(track: track))
         nav.modalPresentationStyle = .pageSheet
         host.present(nav, animated: true)
+#endif
     }
 
     /// (81) 第 10 条：浮层爪印同步改单击切换（长按语义

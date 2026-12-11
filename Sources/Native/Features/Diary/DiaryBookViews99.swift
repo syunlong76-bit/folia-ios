@@ -4494,10 +4494,14 @@ struct DiaryShareView99: View {
             return
         }
         let source: AudioSourceType
+#if !STORE_EDITION
         if songId.hasPrefix("qq_") { source = .qq }
         else if songId.hasPrefix("kg_") { source = .kugou }
         else if songId.hasPrefix("local_") { source = .local }
         else { source = .netease }
+#else
+        source = .local
+#endif
         let track = FoliaTrack(
             id: songId, sourceType: source,
             title: entry.songTitle ?? "", artist: entry.songArtist ?? "",

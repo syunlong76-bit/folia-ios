@@ -138,7 +138,12 @@ final class MediaCache62: ObservableObject {
     @discardableResult
     func cache(track: FoliaTrack) async -> Bool {
         guard SettingsStore.mediaCacheEnabled62 else { return false }
-        guard track.sourceType == .netease else { return false }
+#if !STORE_EDITION
+        let cacheableSource = track.sourceType == .netease
+#else
+        let cacheableSource = false
+#endif
+        guard cacheableSource else { return false }
         if isCached(trackId: track.id) { return true }
         do {
             let stream = try await EdgeOneAPIClient.shared.fetchSongStreamURL(

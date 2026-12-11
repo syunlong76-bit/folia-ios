@@ -61,6 +61,7 @@ struct SearchWorkspaceView: View {
             }
         }
 
+#if !STORE_EDITION
         /// 网易云 /search 的 type 参数（cloudsearch 口径：1 单曲 / 10 专辑 / 1000 歌单）。
         var apiType: Int {
             switch self {
@@ -69,6 +70,7 @@ struct SearchWorkspaceView: View {
             case .playlist: return 1000
             }
         }
+#endif
     }
 
     private struct SongItem: Identifiable {
@@ -104,13 +106,16 @@ struct SearchWorkspaceView: View {
     @State private var expandedId98: String?
     /// 「收藏到歌单」弹层的目标歌曲（(55) 工作流 F）：加号点按
     /// 置入后由 sheet 呈 AddToPlaylistViewController。
+#if !STORE_EDITION
     @State private var addTarget: SongItem?
+#endif
     /// (62) §3 来源范围：网易云恒开，QQ/酷狗为多选开关
     /// （SettingsStore 两键持久化）。(108) 回滚：(107) 的
     /// 平台单选（provider107 / folia.search.provider107
     /// 持久化键）退役、不再读取，恢复本聚合模型；聚合
     /// 失败注记不进界面（(107) 第 4 项④口径保留），只
     /// 进面包屑。
+#if !STORE_EDITION
     @State private var qqEnabled62 = SettingsStore.searchProviderQQEnabled62
     @State private var kugouEnabled62 = SettingsStore.searchProviderKugouEnabled62
     /// (110) 追加（Miller 15:06 点名）：平台菜单开合——系统
@@ -119,6 +124,7 @@ struct SearchWorkspaceView: View {
     /// 玻璃下拉（(112) 改三胶囊 providerCapsules112），
     /// 开合走本状态。
     @State private var providerMenuOpen110 = false
+#endif
     /// (62) §7 批量收进：多选态与已选集（行长按进入）。
     @State private var selecting62 = false
     @State private var selectedIds62: Set<String> = []
@@ -241,6 +247,7 @@ struct SearchWorkspaceView: View {
             // (112) Miller 改版令（覆盖 (111) 油画菜单面）：
             // 展开体改三条独立胶囊（见 providerCapsules112），
             // 弹出/收起走系统弹簧＋缩放淡入（iOS 交互口径）。
+#if !STORE_EDITION
             if providerMenuOpen110 {
                 Color.black.opacity(0.001)
                     .ignoresSafeArea()
@@ -263,6 +270,7 @@ struct SearchWorkspaceView: View {
                 .transition(.opacity.combined(
                     with: .scale(scale: 0.92, anchor: .topTrailing)))
             }
+#endif
 
             // (62) §7 多选底栏：收进日记本（addBatch）/ 加入
             // 队列 / 取消。收进后退出多选态并 toast 回执。
@@ -320,9 +328,11 @@ struct SearchWorkspaceView: View {
             stageTheme101 = MiniPlayerTheme.effective
             logStageTheme101("notify")
         }
+#if !STORE_EDITION
         .sheet(item: $addTarget) { item in
             AddToPlaylistSheet(track: item.track)
         }
+#endif
         .onAppear {
             // (101) 第 2 项：进场读取主台当前主题（面包屑
             // 自证搜索页确实读了主台主题值）。
@@ -336,6 +346,7 @@ struct SearchWorkspaceView: View {
     /// SettingsStore 持久化 + 已搜重搜的通路与 (62) 胶囊
     /// 完全一致（(107) 单选时曾退役，(108) 按 (106) 原样
     /// 恢复）。
+#if !STORE_EDITION
     private func toggleQQ99() {
         qqEnabled62.toggle()
         SettingsStore.searchProviderQQEnabled62 = qqEnabled62
@@ -483,6 +494,7 @@ struct SearchWorkspaceView: View {
             + " kg=\(kugouEnabled62 ? 1 : 0)"
             + " sources=\(sources)")
     }
+#endif
 
     // MARK: - 头部（(101) 定版一行：搜索框 40 + 页签并排 + 平台胶囊）
 
@@ -542,7 +554,9 @@ struct SearchWorkspaceView: View {
                     }
                 }
 
+#if !STORE_EDITION
                 providerMenu108
+#endif
             }
             // (107) 第 4 项④／(108) 保留：(62) 聚合注记行不
             // 恢复——「后端未通」类内部状态文案不许以用户
@@ -551,9 +565,11 @@ struct SearchWorkspaceView: View {
 
             // 状态行（11px 等宽：来源名 + 结果数 + 发丝线延伸，信息保留）。
             HStack(spacing: 12) {
+#if !STORE_EDITION
                 Text("网易云")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .tracking(11 * 0.1)
+#endif
                 if hasSearched, !isSearching, totalCount > 0 {
                     Text("共 \(totalCount) 条")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -882,16 +898,22 @@ struct SearchWorkspaceView: View {
                         .foregroundColor(cardInk)
                         .frame(width: 36, height: 44)
                         .contentShape(Rectangle())
+#if !STORE_EDITION
                         .onTapGesture {
                             Breadcrumbs.log("search.row.addtoplaylist id=\(track.id)")
                             addTarget = item
                         }
+#endif
                         .onLongPressGesture(minimumDuration: 0.5) {
                             QueueManager.shared.appendToQueue([track])
                             Breadcrumbs.log("search.row.queue.longpress id=\(track.id)")
                             NativePlaybackFailureToast.show(message: "已加入播放队列")
                         }
+#if !STORE_EDITION
                         .accessibilityLabel("添加到歌单，长按加入播放队列")
+#else
+                        .accessibilityLabel("长按加入播放队列")
+#endif
                         .accessibilityAddTraits(.isButton)
                 }
 
@@ -928,10 +950,12 @@ struct SearchWorkspaceView: View {
                         }
                         .buttonStyle(.plain)
                         HStack(spacing: 8) {
+#if !STORE_EDITION
                             expandedAction98(icon: "plus.circle", label: "收藏到歌单") {
                                 Breadcrumbs.log("search.row.addtoplaylist id=\(track.id)")
                                 addTarget = item
                             }
+#endif
                             expandedAction98(
                                 icon: sketchbookStore.contains(trackId: track.id)
                                     ? "checkmark.circle.fill" : "note.text",
@@ -1091,6 +1115,7 @@ struct SearchWorkspaceView: View {
     }
 
     private func performSearch(generation: Int, offset: Int) async {
+#if !STORE_EDITION
         // (108) 落痕：搜索发起（首面）时记聚合开关态。
         // (117) 耗时埋点：begin/done 与 fetchSongPage 的 req/
         // detail 段、聚合 qq/kg 段、land 落表行成套，下一包
@@ -1199,6 +1224,16 @@ struct SearchWorkspaceView: View {
                     + " failed=\(searchFailed ? 1 : 0)")
             }
         }
+#else
+        // 商店版无平台搜索取数：落空结果态（不发任何请求）。
+        songs = []
+        collections = []
+        totalCount = 0
+        hasSearched = true
+        searchFailed = false
+        isSearching = false
+        isLoadingMore = false
+#endif
     }
 
     /// (62) §3 来源聚合取数（首面、单曲页）：QQ 真发请求——
@@ -1212,6 +1247,7 @@ struct SearchWorkspaceView: View {
     /// 果表；并入与去重在 performSearch 的合并点一次性做
     /// （与旧串行版口径一致：QQ 按曲 id、酷狗按标题+歌手）。
     /// 未启用/失败一律回空数组。
+#if !STORE_EDITION
     private func fetchQQItems62() async -> [SongItem] {
         guard qqEnabled62 else { return [] }
         let segT0 = Date()
@@ -1408,11 +1444,13 @@ struct SearchWorkspaceView: View {
             return ([], 0)
         }
     }
+#endif
 }
 
 /// 「收藏到歌单」弹层的 SwiftUI 挂载（(55) 工作流 F）：UIKit 本体
 /// AddToPlaylistViewController 包一层导航控制器以 pageSheet 呈出
 /// （系统下拉关闭 + 导航栏 ✕ 双通道），关闭后回搜索结果原位。
+#if !STORE_EDITION
 private struct AddToPlaylistSheet: UIViewControllerRepresentable {
     let track: FoliaTrack
 
@@ -1438,9 +1476,11 @@ private struct ProviderCapsulePressStyle112: ButtonStyle {
                        value: configuration.isPressed)
     }
 }
+#endif
 
 // MARK: - 网易云 /search 原始响应 DTO（按 2026-11-16 实测形状；新旧键互为回退）
 
+#if !STORE_EDITION
 private struct SearchSongResponse: Decodable {
     let result: Result?
     struct Result: Decodable {
@@ -1517,10 +1557,12 @@ private struct SearchPlaylistResponse: Decodable {
         struct Creator: Decodable { let nickname: String }
     }
 }
+#endif
 
 // MARK: - 小工具
 
 /// http → https + URL 化（与 EdgeOneAPIClient 的归一化同口径）。
+#if !STORE_EDITION
 private func searchSecureURL(_ text: String) -> URL? {
     URL(string: text.replacingOccurrences(of: "http://", with: "https://"))
 }
@@ -1532,6 +1574,7 @@ private func searchNumericId(of track: FoliaTrack) -> Int {
 private func searchYear(fromEpochMilliseconds ms: Int) -> Int {
     Calendar.current.component(.year, from: Date(timeIntervalSince1970: Double(ms) / 1000.0))
 }
+#endif
 
 /// mm:ss（与 SearchResultRow 的 formatDuration 同口径：四舍五入到秒）。
 private func searchFormatDuration(_ seconds: Double) -> String {

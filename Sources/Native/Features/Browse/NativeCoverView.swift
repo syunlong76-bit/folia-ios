@@ -78,6 +78,7 @@ struct NativeCoverView: View {
 
     /// music.126.net 支持 ?param=WxH 服务端缩放；已有查询串或外站图原样返回。
     static func resized(_ url: URL, pixels: Int) -> URL {
+#if !STORE_EDITION
         guard url.host?.contains("music.126.net") == true,
               url.query == nil,
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
@@ -85,5 +86,8 @@ struct NativeCoverView: View {
         }
         components.queryItems = [URLQueryItem(name: "param", value: "\(pixels)y\(pixels)")]
         return components.url ?? url
+#else
+        return url
+#endif
     }
 }

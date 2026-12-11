@@ -45,6 +45,7 @@ enum PlaylistLayout102 {
     /// 平台封面大图地址改写（任务书口径）。非平台地址
     /// 原样返回（走加载器档位体系）。
     static func largeCoverURLString(_ raw: String) -> String {
+#if !STORE_EDITION
         var s = raw
         // QQ 音乐：地址内 R300x300 尺寸段 → R1000x1000。
         if s.contains("qq.com") || s.contains("qpic.cn") {
@@ -73,6 +74,9 @@ enum PlaylistLayout102 {
             return s
         }
         return s
+#else
+        return raw
+#endif
     }
 }
 

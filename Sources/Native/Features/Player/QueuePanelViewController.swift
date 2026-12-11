@@ -332,9 +332,11 @@ final class QueuePanelViewController: UIViewController {
         // (87) 功能三件入口（对象＝当前播放曲）。
         let divider3 = divider()
         card.addSubview(divider3)
+#if !STORE_EDITION
         let commentsRow87 = actionRow(icon: "text.bubble", title: "评论",
                                       color: .white, action: #selector(commentsTapped87))
         card.addSubview(commentsRow87)
+#endif
         let infoRow87 = actionRow(icon: "info.circle", title: "歌曲资料",
                                   color: .white, action: #selector(infoTapped87))
         card.addSubview(infoRow87)
@@ -407,13 +409,19 @@ final class QueuePanelViewController: UIViewController {
             divider3.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
             divider3.topAnchor.constraint(equalTo: saveRow.bottomAnchor, constant: 2),
             divider3.heightAnchor.constraint(equalToConstant: 0.5),
+#if !STORE_EDITION
             commentsRow87.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             commentsRow87.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             commentsRow87.topAnchor.constraint(equalTo: divider3.bottomAnchor, constant: 2),
             commentsRow87.heightAnchor.constraint(equalToConstant: 38),
+#endif
             infoRow87.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             infoRow87.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+#if !STORE_EDITION
             infoRow87.topAnchor.constraint(equalTo: commentsRow87.bottomAnchor),
+#else
+            infoRow87.topAnchor.constraint(equalTo: divider3.bottomAnchor, constant: 2),
+#endif
             infoRow87.heightAnchor.constraint(equalToConstant: 38),
             statsRow87.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             statsRow87.trailingAnchor.constraint(equalTo: card.trailingAnchor),
@@ -1025,6 +1033,7 @@ extension QueuePanelViewController {
         return tracks.indices.contains(currentIndex) ? tracks[currentIndex] : nil
     }
 
+#if !STORE_EDITION
     @objc func commentsTapped87() {
         guard let track = currentTrack87() else {
             NativePlaybackFailureToast.show(message: "暂无正在播放的歌曲")
@@ -1033,6 +1042,7 @@ extension QueuePanelViewController {
         Breadcrumbs.log("queue87 open=cmt")
         CommentsPanel87ViewController.present(from: self, track: track)
     }
+#endif
 
     @objc func infoTapped87() {
         guard let track = currentTrack87() else {

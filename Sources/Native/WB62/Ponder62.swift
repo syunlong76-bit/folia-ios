@@ -35,8 +35,10 @@ enum Ponder62 {
 
     /// 真内容：只覆盖已落地的功能面，不给未迁面写假教程。
     static let tips: [Tip] = [
+#if !STORE_EDITION
         Tip(id: "login", chapter: "start", title: "登录三家",
             body: "点左上角白色横线打开工作台，点头像区扫码登录网易云 / QQ 音乐 / 酷狗；登录后头像区显示昵称、三家状态行各自亮绿点。未登录时只能播本地与已缓存曲目。"),
+#endif
         Tip(id: "wall", chapter: "wall", title: "照片墙漫游",
             body: "主页照片墙单指拖动平移浏览，点按任意封面卡展开——展开卡上直接出歌词与播放控制；歌词始终钉在正在播放歌曲自己的封面卡上，随卡一起移动。"),
         Tip(id: "lattice", chapter: "wall", title: "Lattice 拼贴墙",
@@ -44,7 +46,11 @@ enum Ponder62 {
         Tip(id: "sketchbook", chapter: "wall", title: "日记本",
             body: "屏幕左缘的小把手是日记本：搜索结果行尾第一个钮把歌暂存进来，抽屉里可分组、看历史、把草稿队列一键替换当前队列。"),
         Tip(id: "seam", chapter: "wall", title: "缝合工具条",
+#if !STORE_EDITION
             body: "墙顶工具条可切换歌 / 推 / 探三段、切换网格与墙面布局；「…」菜单里有喜欢的音乐、云盘、过滤与隐藏管理。"),
+#else
+            body: "墙顶工具条可切换歌 / 推 / 探三段、切换网格与墙面布局；「…」菜单里有喜欢的音乐、过滤与隐藏管理。"),
+#endif
         Tip(id: "queue", chapter: "player", title: "队列面板",
             body: "点播台上排「面板」键打开播放面板，队列页签里可拖动排序、左滑移除、批量多选，还能把当前队列存成本机歌单。"),
         Tip(id: "command", chapter: "player", title: "命令面板",
@@ -63,7 +69,11 @@ enum Ponder62 {
         Tip(id: "concert", chapter: "pets", title: "汪汪队开大会",
             body: "歌词样式选「汪汪队开大会」时，宠物全员上舞台列队轮唱，独唱者会跑到中央；此样式生效期间点播台与灵动岛的宠物会撤下，切走样式即恢复。"),
         Tip(id: "desk", chapter: "desk", title: "工作台（控制台）",
+#if !STORE_EDITION
             body: "屏幕左上角的白色横线是工作台把手：点开后顶部垂下控制设置台，灵动岛嵌在台顶的凹口里露出。台里有账户登录与三家状态、歌单 / 电台 / 搜索 / 专辑 / 本地分区、设置入口和本导播台；点台外区域或上拖即可收起，收起回到左上角白线。"),
+#else
+            body: "屏幕左上角的白色横线是工作台把手：点开后顶部垂下控制设置台，灵动岛嵌在台顶的凹口里露出。台里有歌单 / 搜索 / 专辑 / 本地分区、设置入口和本导播台；点台外区域或上拖即可收起，收起回到左上角白线。"),
+#endif
         Tip(id: "settings-tour", chapter: "settings", title: "设置导览",
             body: "设置共 12 个页签：外观、播放页、主页与歌单、动画与性能、播放控制、歌词、通用、快捷操作、连接与集成、存储与备份、开发者、帮助。想调什么先按页签找分组，组内每项都有一行说明；思索教程的开关与重置在「通用 → 思索」组。"),
         Tip(id: "theme-park", chapter: "settings", title: "主题乐园",
@@ -265,9 +275,11 @@ enum PinnedCommands62 {
         ("dir.rescanLocal", "重扫本地库"),
         ("dir.precache", "预缓存队列"),
         ("theme.park", "打开主题乐园"),
+#if !STORE_EDITION
         ("dafeiyu.open", "打开陪伴面板"),
         ("panel.posterwall", "直播海报墙"),
         ("lyric.checkin", "网易云听歌打卡"),
+#endif
     ]
 }
 

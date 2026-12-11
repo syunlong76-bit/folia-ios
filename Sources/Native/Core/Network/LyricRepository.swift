@@ -150,6 +150,7 @@ final class LyricRepository {
         // (110) F：kg_/qq_ 前缀在分发层就短路——这两家没有
         // /lyric/new 逐字通路（客户端只接了行级腿），「逐字
         // 没走」对它们是结构事实而非故障，落痕明示防误判。
+#if !STORE_EDITION
         if songId.hasPrefix("kg_") {
             Breadcrumbs.log("p110 lyric new track=\(songId) sent=0 skip=platformRoute")
             return await fetchKugouEntry(songId: songId)
@@ -158,8 +159,9 @@ final class LyricRepository {
             Breadcrumbs.log("p110 lyric new track=\(songId) sent=0 skip=platformRoute")
             return await fetchQQEntry(songId: songId)
         }
+#endif
         if songId.hasPrefix("local_") { return fetchLocalEntry(songId: songId) }
-        return await fetchNeteaseEntry(songId: songId)
+        return await fetchRemoteEntry(songId: songId)
     }
 
     /// EdgeOne 双腿结果（bundle 优先、text 回落、双腿皆败）。
@@ -237,7 +239,7 @@ final class LyricRepository {
         return .failed
     }
 
-    private func fetchNeteaseEntry(songId: String) async -> Entry {
+    private func fetchRemoteEntry(songId: String) async -> Entry {
         var parsed: [LyricLineData] = []
         var source = "none"
         var flip = "lrc"
@@ -458,6 +460,7 @@ final class LyricRepository {
         return (false, lines)
     }
 
+#if !STORE_EDITION
     /// 酷狗取词（3.7 (64) R-1）：kg_<hash> 走客户端两步链；
     /// 抛错重试 1 次（与网易云链同口径），仍败 = 请求失败型
     /// 负结果（30 秒短 TTL）；拿到空文本 = 源头无词。
@@ -553,6 +556,8 @@ final class LyricRepository {
                      fetchedAt: Date(),
                      estimatedBytes: Self.estimateBytes(lines: lines, lrcText: lrcText))
     }
+
+#endif
 
     /// (110) F 兜底过滤（DS 第 4 条排序的最后一步，保守口径）：
     /// 只按两条规则剔除「将进入本地估算逐字铺开」的行——

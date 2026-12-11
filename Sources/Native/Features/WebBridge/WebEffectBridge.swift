@@ -1578,6 +1578,11 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
     // MARK: - 加载
 
     private func loadLocalEffectBundle() {
+#if STORE_EDITION
+        // 商店版 WebEffect 资源包整包不进：直接走无特效兜底，
+        // 不定位资源、不起本地服务、不触发缺包断言。
+        return
+#endif
         guard Bundle.main.url(
             forResource: "index", withExtension: "html", subdirectory: "WebEffect") != nil else {
             // 包缺失必须暴露，不许静默白屏。
@@ -1814,10 +1819,12 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
     private func fetchLyricsIfNeeded(for track: FoliaTrack) {
         if lyricsProvider != nil { return }
         if lyricsCache[track.id] != nil { return }
+#if !STORE_EDITION
         guard track.sourceType == .netease else {
             lyricsCache[track.id] = ""
             return
         }
+#endif
         Task {
             // 取词改经共享仓库（3.7 (23)）：与墙面/舞台同一张
             // 缓存——任一面取过，本桥直接命中仓库的原始 LRC
@@ -2334,6 +2341,7 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
             let sourceType: AudioSourceType
             let prefixedId: String
             switch provider {
+#if !STORE_EDITION
             case "netease":
                 sourceType = .netease
                 prefixedId = "ncm_\(rawId)"
@@ -2343,6 +2351,7 @@ final class WebEffectBridge: NSObject, ObservableObject, WKScriptMessageHandler 
             case "kugou":
                 sourceType = .kugou
                 prefixedId = "kg_\(rawId)"
+#endif
             default:
                 sourceType = .local
                 prefixedId = "local_\(rawId)"

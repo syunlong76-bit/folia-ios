@@ -43,8 +43,10 @@ final class SettingsViewController: UIViewController {
     private let shellVersionLabel = UILabel()
     private let portLabel = UILabel()
     // 网易云账号段（(51) A 组）：状态行 + 登录/退出按钮。
+    #if !STORE_EDITION
     private let accountStatusLabel = UILabel()
     private let accountActionButton = UIButton(type: .system)
+    #endif
     private let themeSwitch = UISwitch()
     // 歌词特效增强（3.7 (49)）：逐词强调 / 粒子换行两开关。
     private let emphasisSwitch = UISwitch()
@@ -123,7 +125,9 @@ final class SettingsViewController: UIViewController {
     // (55) 开发者页签
     private let memoryLabel = UILabel()
     // (55) 帮助页签
+    #if !STORE_EDITION
     private let qqGroupLabel = UILabel()
+    #endif
 
     private let backdropView = UIView()
     private let cardView = UIView()
@@ -668,6 +672,7 @@ final class SettingsViewController: UIViewController {
         // ===== 三、应用组（网页：通用 / 交互 / 集成 / 存储）=====
         beginCheckGroup("连接与集成")
 
+        #if !STORE_EDITION
         // 网易云账号分组卡（(51) A 组）：状态行 + 扫码登录/
         // 退出登录按钮。登录态以 NativeSessionStore 为准。
         let accountGroup = makeGroupCard()
@@ -716,6 +721,7 @@ final class SettingsViewController: UIViewController {
         accountGroup.addArrangedSubview(accountCardWrap85)
         cardStack.addArrangedSubview(accountGroup)
         reg(accountGroup, tab: 8)
+        #endif
 
         // 贴纸伙伴分组卡（3.7 (24)）：门面猫（cat-01，点按换
         // cat-15 播一次再换回）+ 门面狗（dog-17，透明底承
@@ -939,7 +945,9 @@ final class SettingsViewController: UIViewController {
         let build = info?["CFBundleVersion"] as? String ?? "?"
         shellVersionLabel.text = "\(short) (\(build))"
         portLabel.text = LocalServer.shared.isRunning ? "127.0.0.1:\(LocalServer.shared.port)" : "未启动"
+        #if !STORE_EDITION
         refreshAccountSection()
+        #endif
         // 开关与控件状态一律回读存储/生效面，不靠构建时初值：
         // 外部改动（如队列面板改播放模式）后重开设置页即对齐。
         themeSwitch.isOn = SettingsStore.miniPlayerThemeEffectsEnabled
@@ -970,7 +978,9 @@ final class SettingsViewController: UIViewController {
         queuePositionControl.selectedSegmentIndex =
             SettingsStore.queueDefaultPosition == "next" ? 1 : 0
         autoPlaySwitch.isOn = SettingsStore.autoPlayOnLaunch
+        #if !STORE_EDITION
         qqGroupLabel.text = "1125072599"
+        #endif
         refreshMemoryLabel()
         refreshCacheLabels()
     }
@@ -999,6 +1009,7 @@ final class SettingsViewController: UIViewController {
         return "\(ms) ms"
     }
 
+    #if !STORE_EDITION
     /// 网易云账号段刷新：以 NativeSessionStore 是否有会话为准；
     /// 有会话时异步补昵称（/login/status），失败保留「已登录」。
     private func refreshAccountSection() {
@@ -1021,6 +1032,7 @@ final class SettingsViewController: UIViewController {
             accountActionButton.setTitleColor(FoliaUI.accent, for: .normal)
         }
     }
+    #endif
 
     // MARK: - 动作
 
@@ -1045,6 +1057,7 @@ final class SettingsViewController: UIViewController {
         })
     }
 
+    #if !STORE_EDITION
     /// (85) 第 2 条：账户卡入口（本页账户组）——与旧工具
     /// 条头像同一只 AccountCard62、同 present 形态
     /// （popover 锚本钮）；卡内登录/会话变化回刷本段。
@@ -1088,6 +1101,7 @@ final class SettingsViewController: UIViewController {
             present(login, animated: true)
         }
     }
+    #endif
 
     /// (98) 第 8 条：旋转转场盲测方式切换（方式一＝freeze、
     /// 方式二＝live；键与舞台侧同名。(100) 第 2 项起两方式
@@ -1481,6 +1495,7 @@ extension SettingsViewController {
         let helpGroup = makeGroupCard()
         helpGroup.addArrangedSubview(makeGroupButton(
             "发行说明", #selector(releaseNotesTapped)))
+        #if !STORE_EDITION
         helpGroup.addArrangedSubview(makeHairline())
         helpGroup.addArrangedSubview(makeInfoRow(
             title: "社区 · QQ 群", valueLabel: qqGroupLabel))
@@ -1489,6 +1504,7 @@ extension SettingsViewController {
         helpGroup.addArrangedSubview(makeHairline())
         helpGroup.addArrangedSubview(makeHintRow(
             "QQ 群为网页版帮助页登记的社区群号，点「复制群号」后到 QQ 里搜索加入。"))
+        #endif
         cardStack.addArrangedSubview(helpGroup)
         reg(helpGroup, tab: 11)
 
@@ -1653,10 +1669,12 @@ extension SettingsViewController {
         present(page, animated: true)
     }
 
+    #if !STORE_EDITION
     @objc private func qqCopyTapped() {
         UIPasteboard.general.string = "1125072599"
         Breadcrumbs.log("settings.help qqCopied=1")
     }
+    #endif
 }
 
 

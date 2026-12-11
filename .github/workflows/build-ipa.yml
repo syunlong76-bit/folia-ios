@@ -6,7 +6,7 @@ name: Build unsigned IPA
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, store-edition-dual-target ]
 
 jobs:
   build:
@@ -58,4 +58,25 @@ jobs:
         with:
           name: Folia-unsigned-ipa
           path: Folia-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Build store edition (unsigned)
+        run: |
+          xcodebuild             -project Folia.xcodeproj             -scheme FoliaStore             -configuration Release             -sdk iphoneos             -derivedDataPath build/DDStore             CODE_SIGNING_ALLOWED=NO             CODE_SIGNING_REQUIRED=NO             CODE_SIGN_IDENTITY=""             build
+
+      - name: Package store edition IPA
+        run: |
+          APP_PATH="build/DDStore/Build/Products/Release-iphoneos/VirelaiStore.app"
+          test -d "$APP_PATH"
+          rm -rf PayloadStore VirelaiStore-unsigned.ipa
+          mkdir -p PayloadStore/Payload
+          cp -R "$APP_PATH" PayloadStore/Payload/
+          cd PayloadStore && zip -qry ../VirelaiStore-unsigned.ipa Payload && cd ..
+          ls -lh VirelaiStore-unsigned.ipa
+
+      - name: Upload store artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VirelaiStore-unsigned-ipa
+          path: VirelaiStore-unsigned.ipa
           if-no-files-found: error

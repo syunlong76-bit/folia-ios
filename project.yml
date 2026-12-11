@@ -187,3 +187,128 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+
+  # 商店版 target（2026-12-11 双 target 砍码）：同一代码库，
+  # STORE_EDITION 编译条件隔离三平台面；31 个平台整文件不进
+  # 本 target（excludes 清单与 store-edition-cut-audit.md
+  # 「必须砍」一致），WebEffect 网页包与猫狗贴纸资产包
+  # （未授权）不进资源。内测版 Folia target 原样不动。
+  FoliaStore:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+        excludes:
+        - "Native/Core/Network/EdgeOneAPIClient.swift"
+        - "Native/Core/Network/NativeDataClient.swift"
+        - "Native/Core/Network/NativeSessionStore.swift"
+        - "Native/Core/Network/WebSession.swift"
+        - "Native/Core/Network/CookieSync.swift"
+        - "Native/Core/Network/SessionMigrator.swift"
+        - "Native/Core/Network/APICacheClass66.swift"
+        - "Native/Core/Network/RangeStreamResourceLoader.swift"
+        - "Native/Features/Workbench/NativeDataClient+Workbench.swift"
+        - "Native/Features/Stage/LyricTranslation62.swift"
+        - "Native/Features/Auth/LoginViewController.swift"
+        - "Native/Features/Auth/KugouLoginClient.swift"
+        - "Native/Features/Auth/QQLoginClient.swift"
+        - "Native/Features/Auth/ProviderLoginTransport.swift"
+        - "Native/Features/Auth/NeteaseQRLoginClient.swift"
+        - "Native/Features/Auth/PollingCoordinator.swift"
+        - "Native/Features/Auth/ProviderSessionStatus.swift"
+        - "Native/Features/Wall/AccountCard62.swift"
+        - "Native/Features/Browse/ExploreView.swift"
+        - "Native/Features/Browse/ExploreModels.swift"
+        - "Native/Features/Browse/Panels62.swift"
+        - "Native/Features/Browse/AddToPlaylistViewController.swift"
+        - "Native/Features/Player/Comments87.swift"
+        - "Native/Features/Wall/CloudDriveViewController.swift"
+        - "Native/Features/Workbench/WorkbenchOverlayHostView.swift"
+        - "Native/Features/Workbench/WorkbenchCommon.swift"
+        - "Native/Features/Workbench/WorkbenchRadioViewController.swift"
+        - "Native/Features/Workbench/WorkbenchPlaylistListViewController.swift"
+        - "Native/Features/Workbench/WorkbenchAlbumListViewController.swift"
+        - "Native/Features/Workbench/WorkbenchModels.swift"
+        - "Native/Features/Workbench/WorkbenchTrackListViewController.swift"
+      - path: Widgets/FoliaIslandActivity.swift
+      - path: Assets.xcassets
+      - path: Resources/ThemeArt
+        type: folder
+      - path: Resources/EntryVideo
+        type: folder
+      - path: Resources/FxMedia
+        type: folder
+      - path: Resources/Diary
+        type: folder
+      - path: Resources/ChristmasTown
+        type: folder
+      - path: Resources/ChristmasWeb
+        type: folder
+      - path: Resources/DiaryFonts/MaShanZheng-Regular.ttf
+      - path: Resources/DiaryFonts/ZhiMangXing-Regular.ttf
+      - path: Resources/DiaryFonts/LongCang-Regular.ttf
+      - path: Resources/DiaryFonts/LiuJianMaoCao-Regular.ttf
+      - path: Resources/DiaryFonts/LXGWWenKai-Regular.ttf
+      - path: Resources/DiaryFonts/Caveat-Regular.ttf
+      - path: Resources/DiaryFonts/DancingScript-Regular.ttf
+    info:
+      path: InfoStore.plist
+      properties:
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleDisplayName: Virelai
+        CFBundleShortVersionString: "3.7"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UIViewControllerBasedStatusBarAppearance: true
+        UILaunchScreen:
+          UIColorName: LaunchBlack
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default Configuration
+                UISceneDelegateClassName: "$(PRODUCT_MODULE_NAME).SceneDelegate"
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIBackgroundModes:
+          - audio
+        UIAppFonts:
+          - MaShanZheng-Regular.ttf
+          - ZhiMangXing-Regular.ttf
+          - LongCang-Regular.ttf
+          - LiuJianMaoCao-Regular.ttf
+          - LXGWWenKai-Regular.ttf
+          - Caveat-Regular.ttf
+          - DancingScript-Regular.ttf
+        NSSupportsLiveActivities: true
+        NSFaceIDUsageDescription: "解锁你的音乐日记本"
+        NSPhotoLibraryAddUsageDescription: "把打印好的日记页存进你的相册"
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            127.0.0.1:
+              NSExceptionAllowsInsecureHTTPLoads: true
+              NSIncludesSubdomains: false
+            localhost:
+              NSExceptionAllowsInsecureHTTPLoads: true
+              NSIncludesSubdomains: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.miller.virelai.store
+        PRODUCT_NAME: VirelaiStore
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "3.7"
+        CURRENT_PROJECT_VERSION: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        OTHER_LDFLAGS: "-lsqlite3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) STORE_EDITION"
