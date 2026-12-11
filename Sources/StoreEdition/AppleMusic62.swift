@@ -365,8 +365,7 @@ final class AppleMusicBridge {
     private func pollOnce() {
         guard isActive else { return }
         let queue = QueueManager.shared
-        guard let entry = player.queue.currentEntry,
-              case .song(let song) = entry.item else {
+        guard let entry = player.queue.currentEntry else {
             // 系统队列被外部清空/换掉：镜像落暂停，不抢。
             PlaybackEngine.shared.updateExternalPlayback(
                 state: .paused,
@@ -374,30 +373,34 @@ final class AppleMusicBridge {
                 duration: PlaybackEngine.shared.duration)
             return
         }
-        let trackId = "am_\(song.id.rawValue)"
+        let trackId = "am_\(entry.id.rawValue)"
         if trackId != mirroredTrackId {
             mirroredTrackId = trackId
-            if let index = queue.queue.firstIndex(where: { $0.id == trackId }) {
+            // entry.id 与曲目 id 对不上时按标题+艺人兜底匹配。
+            let matchedIndex = queue.queue.firstIndex(where: { $0.id == trackId })
+                ?? queue.queue.firstIndex(where: {
+                    $0.title == entry.title && $0.artist == (entry.subtitle ?? "")
+                })
+            if let index = matchedIndex {
                 queue.syncExternalCurrentIndex(index)
                 let track = queue.queue[index]
                 PlaybackEngine.shared.beginExternalPlayback(track: track)
                 fetchArtwork(for: track)
             } else {
                 // 系统在播的不是我方队列里的歌（用户在音乐 App
-                // 换了内容）：镜像其元数据，下标不动。
+                // 换了内容）：镜像条目元数据，下标不动。
                 let track = FoliaTrack(
                     id: trackId, sourceType: .appleMusic,
-                    title: song.title, artist: song.artistName,
-                    album: song.albumTitle ?? "",
-                    duration: song.duration ?? 0,
-                    artworkURL: song.artwork?.url(width: 1024, height: 1024))
+                    title: entry.title, artist: entry.subtitle ?? "",
+                    album: "",
+                    duration: 0,
+                    artworkURL: entry.artwork?.url(width: 1024, height: 1024))
                 PlaybackEngine.shared.beginExternalPlayback(track: track)
                 fetchArtwork(for: track)
             }
             Breadcrumbs.log("am.bridge mirror track=\(trackId)")
         }
-        let duration = song.duration
-            ?? PlaybackEngine.shared.currentTrack?.duration ?? 0
+        let duration = PlaybackEngine.shared.currentTrack?.duration ?? 0
         PlaybackEngine.shared.updateExternalPlayback(
             state: mirroredState(),
             time: player.playbackTime,
