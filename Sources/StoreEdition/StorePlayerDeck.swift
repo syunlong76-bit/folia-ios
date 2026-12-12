@@ -100,29 +100,40 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         rim.strokeColor = UIColor.white.withAlphaComponent(0.75).cgColor
         rim.lineWidth = 1
         blur.contentView.layer.addSublayer(rim)
-        // v1.13 同心玻璃波纹：只学波纹，台面背景随唱片颜色变。
-        for i in 0..<4 {
+        // 台面水波纹（Miller 2026-12-12 改水波样式）：椭圆
+        // 水面涟漪自台面中心一圈圈扩散、变细淡出，像水面
+        // 被轻轻点开；背景随唱片颜色变，切歌时新色波纹动一次。
+        for i in 0..<6 {
             let ring = CAShapeLayer()
             ring.fillColor = UIColor.clear.cgColor
-            ring.strokeColor = UIColor.white.withAlphaComponent(0.35).cgColor
-            ring.lineWidth = 1.2
+            ring.strokeColor = UIColor.white.withAlphaComponent(0.5).cgColor
+            ring.lineWidth = 1.0
             blur.contentView.layer.insertSublayer(ring, at: 1)
             rippleRings.append(ring)
             let anim = CABasicAnimation(keyPath: "transform.scale")
-            anim.fromValue = 0.25
-            anim.toValue = 1.6
-            anim.duration = 2.4
+            anim.fromValue = 0.16
+            anim.toValue = 1.75
+            anim.duration = 3.6
             anim.timeOffset = Double(i) * 0.6
             anim.repeatCount = .infinity
-            anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            anim.timingFunction = CAMediaTimingFunction(
+                controlPoints: 0.16, 0.72, 0.30, 1)
             ring.add(anim, forKey: "ripple")
             let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0.55
+            fade.fromValue = 0.65
             fade.toValue = 0
-            fade.duration = 2.4
+            fade.duration = 3.6
             fade.timeOffset = Double(i) * 0.6
             fade.repeatCount = .infinity
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
             ring.add(fade, forKey: "rippleFade")
+            let thin = CABasicAnimation(keyPath: "lineWidth")
+            thin.fromValue = 1.6
+            thin.toValue = 0.4
+            thin.duration = 3.6
+            thin.timeOffset = Double(i) * 0.6
+            thin.repeatCount = .infinity
+            ring.add(thin, forKey: "rippleThin")
         }
         for _ in 0..<3 {
             let ring = CAShapeLayer()
@@ -219,20 +230,16 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         tint.frame = bounds
-        for ring in rippleRings {
-            let d = max(bounds.width, bounds.height) * 0.9
-            ring.frame = CGRect(x: bounds.midX - d / 2, y: bounds.midY - d / 2,
-                                width: d, height: d)
+        // 水波椭圆：宽 0.62 倍台宽、高 0.86 倍台高，扩散时
+        // 横向铺满台面、纵向不溢出，像水面涟漪。
+        for ring in rippleRings + burstRings {
+            let w = bounds.width * 0.62
+            let h = bounds.height * 0.86
+            ring.frame = CGRect(x: bounds.midX - w / 2,
+                                y: bounds.midY - h / 2,
+                                width: w, height: h)
             ring.path = UIBezierPath(ovalIn: CGRect(
-                x: 1, y: 1, width: d - 2, height: d - 2)).cgPath
-            ring.isHidden = form == .thin
-        }
-        for ring in burstRings {
-            let d = max(bounds.width, bounds.height) * 0.9
-            ring.frame = CGRect(x: bounds.midX - d / 2, y: bounds.midY - d / 2,
-                                width: d, height: d)
-            ring.path = UIBezierPath(ovalIn: CGRect(
-                x: 1, y: 1, width: d - 2, height: d - 2)).cgPath
+                x: 1, y: 1, width: w - 2, height: h - 2)).cgPath
             ring.isHidden = form == .thin
         }
         let radius = form == .thin ? bounds.height / 2 : 34
@@ -258,9 +265,9 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
                                       width: btn, height: btn)
             let textX = coverView.frame.maxX + 12
             let textW = max(playButton.frame.minX - textX - 4, 40)
-            titleLabel.frame = CGRect(x: textX, y: 10, width: textW, height: 20)
-            artistLabel.frame = CGRect(x: textX, y: 30, width: textW, height: 16)
-            progress.frame = CGRect(x: textX, y: 46, width: textW, height: 20)
+            titleLabel.frame = CGRect(x: textX, y: 7, width: textW, height: 20)
+            artistLabel.frame = CGRect(x: textX, y: 26, width: textW, height: 15)
+            progress.frame = CGRect(x: textX, y: 33, width: textW, height: 34)
         }
     }
 
@@ -271,9 +278,9 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         let barY = bounds.height - 5
         thinFill.frame = CGRect(x: 0, y: barY, width: 134 * f, height: 5)
         // v1.12：把手钳在细条内整只展示，不被两端裁掉。
-        thinKnob.frame = CGRect(x: min(max(134 * f - 13, 0), 108),
-                                 y: barY + 2.5 - 13,
-                                 width: 26, height: 26)
+        thinKnob.frame = CGRect(x: min(max(134 * f - 16, 0), 102),
+                                 y: barY + 2.5 - 16,
+                                 width: 32, height: 32)
     }
 
     // MARK: 形态
@@ -608,7 +615,7 @@ final class StoreDeckIconButton: UIControl {
 }
 
 /// 展开态细进度条：2.5 轨＋深色填充＋把手，拖动 seek，
-/// 点把手切款（热区 44 只露 20 图形）。
+/// 点把手切款（把手 38 整只露出，粒子外圈环绕不遮挡）。
 final class StoreLiquidProgressView: UIView {
     var onSeek: ((Double) -> Void)?
     var onKnobTap: (() -> Void)?
@@ -649,8 +656,10 @@ final class StoreLiquidProgressView: UIView {
         let f = CGFloat(min(max(fraction, 0), 1))
         fill.frame = CGRect(x: 0, y: bounds.height / 2 - 1.25,
                             width: bounds.width * f, height: 2.5)
-        knob.frame = CGRect(x: bounds.width * f - 14,
-                            y: bounds.height / 2 - 14, width: 28, height: 28)
+        let k: CGFloat = 38
+        let cx = min(max(bounds.width * f, k / 2), max(bounds.width - k / 2, k / 2))
+        knob.frame = CGRect(x: cx - k / 2,
+                            y: bounds.height / 2 - k / 2, width: k, height: k)
     }
     func setFraction(_ f: Double) {
         if !scrubbing { fraction = f; applyFraction() }
