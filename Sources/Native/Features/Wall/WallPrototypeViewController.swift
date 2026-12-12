@@ -6127,6 +6127,11 @@ final class WallPosterCell: UICollectionViewCell {
     /// v1.7：本砖当前是否功能卡（layoutSubviews 据此持续隐藏
     /// 标题/爱心/日记钮，不被通用布局复活盖住面板）。
     private var isStoreFunctionCard = false
+    /// 照片墙高低差立体感（Miller 2026-12-12）：对角受光
+    /// 渐变层（左上受光、右下暗角）盖封面不盖标题，
+    /// 与按面积分档的投影一起做层叠高低差。
+    private let storeDepthView = UIView()
+    private let storeDepthGradient = CAGradientLayer()
 #endif
     private var loadTask: Task<Void, Never>?
     /// (79) 第 3 条：URL 早退后的重配置重试计数（每次
@@ -6250,6 +6255,18 @@ final class WallPosterCell: UICollectionViewCell {
         storeStackEdge.isUserInteractionEnabled = false
         storeStackEdge.isHidden = true
         contentView.addSubview(storeStackEdge)
+        storeDepthGradient.colors = [
+            UIColor.white.withAlphaComponent(0.17).cgColor,
+            UIColor.clear.cgColor,
+            UIColor.clear.cgColor,
+            UIColor.black.withAlphaComponent(0.22).cgColor,
+        ]
+        storeDepthGradient.locations = [0, 0.30, 0.74, 1]
+        storeDepthGradient.startPoint = CGPoint(x: 0, y: 0)
+        storeDepthGradient.endPoint = CGPoint(x: 1, y: 1)
+        storeDepthView.layer.addSublayer(storeDepthGradient)
+        storeDepthView.isUserInteractionEnabled = false
+        shadowView.insertSubview(storeDepthView, aboveSubview: lightDimView82)
 #endif
         titleLabel.font = .systemFont(ofSize: 10, weight: .medium)
         titleLabel.textColor = .white
@@ -6578,7 +6595,26 @@ final class WallPosterCell: UICollectionViewCell {
         // 造成的发丝缝/角缝全盖住，无缝满铺。
         imageView.layer.cornerRadius = 0
         lightDimView82.layer.cornerRadius = 0
-        shadowView.layer.shadowOpacity = 0
+        // 高低差立体感：按封面面积分四档高度——大封面抬高
+        // （投影浓、偏移大、压在邻卡之上），小封面贴墙
+        // （投影淡而近）；无缝满铺不变，阴影落到邻卡上
+        // 形成层叠高低差。展开卡恒最高。
+        let side = sqrt(max(contentView.bounds.width, 1)
+                        * max(contentView.bounds.height, 1))
+        let tier = side > 260 ? 3 : side > 180 ? 2 : side > 110 ? 1 : 0
+        shadowView.layer.shadowColor = UIColor.black.cgColor
+        shadowView.layer.shadowOpacity =
+            [0.16, 0.27, 0.38, 0.48][tier]
+        shadowView.layer.shadowRadius = [3, 6, 10, 15][tier]
+        shadowView.layer.shadowOffset = CGSize(
+            width: CGFloat(tier) * 1.6,
+            height: 2 + CGFloat(tier) * 3.2)
+        shadowView.layer.shadowPath = UIBezierPath(
+            rect: contentView.bounds).cgPath
+        layer.zPosition = controlsVisible ? 5 : CGFloat(tier) * 0.1
+        storeDepthView.frame = shadowView.bounds
+        storeDepthGradient.frame = shadowView.bounds
+        storeDepthGradient.opacity = [0.55, 0.75, 0.92, 1.0][tier]
         if imageView.transform == .identity {
             imageView.frame = coverContainer85.bounds
                 .insetBy(dx: -1, dy: -1)
