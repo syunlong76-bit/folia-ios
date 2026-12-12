@@ -27,13 +27,14 @@ enum StorePrefs {
     static func setInt(_ key: String, _ v: Int) {
         UserDefaults.standard.set(v, forKey: "store." + key); post()
     }
-    /// 进度把手四款（Miller 点名序）：0 花朵/1 星星/2 满月/3 雪花。
-    /// 点按把手循环切换，设置页同选。
+    /// v1.13 心态图标八形态（mood-icons-v6 审定）：爱心/叶子/
+    /// 蘑菇/铃铛/梨子/灯笼/贝壳/雪人，点按粒子贴满变形切换。
     static var knobStyle: Int {
-        get { min(max(int("knobStyle11", 0), 0), 3) }
-        set { setInt("knobStyle11", min(max(newValue, 0), 3)) }
+        get { min(max(int("knobStyle13", 0), 0), 7) }
+        set { setInt("knobStyle13", min(max(newValue, 0), 7)) }
     }
-    static let knobNames = ["花朵", "星星", "满月", "雪花"]
+    static let knobNames = ["爱心", "叶子", "蘑菇", "铃铛",
+                            "梨子", "灯笼", "贝壳", "雪人"]
 }
 
 /// 液态玻璃播放台（v1.11，蓝本 liquid-deck-sample 验收版）：
@@ -56,6 +57,9 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         effect: UIBlurEffect(style: .systemThinMaterial))
     private let tint = CAGradientLayer()
     private let rim = CAShapeLayer()
+    private var rippleRings: [CAShapeLayer] = []
+    private var albumTint = UIColor(red: 0.85, green: 0.88, blue: 0.82, alpha: 1)
+    private var pausedSince: Date?
     private let content = UIView()
     private var widthC: NSLayoutConstraint!
     private var heightC: NSLayoutConstraint!
@@ -94,6 +98,30 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         rim.strokeColor = UIColor.white.withAlphaComponent(0.75).cgColor
         rim.lineWidth = 1
         blur.contentView.layer.addSublayer(rim)
+        // v1.13 同心玻璃波纹：只学波纹，台面背景随唱片颜色变。
+        for i in 0..<4 {
+            let ring = CAShapeLayer()
+            ring.fillColor = UIColor.clear.cgColor
+            ring.strokeColor = UIColor.white.withAlphaComponent(0.35).cgColor
+            ring.lineWidth = 1.2
+            blur.contentView.layer.insertSublayer(ring, at: 1)
+            rippleRings.append(ring)
+            let anim = CABasicAnimation(keyPath: "transform.scale")
+            anim.fromValue = 0.25
+            anim.toValue = 1.6
+            anim.duration = 2.4
+            anim.timeOffset = Double(i) * 0.6
+            anim.repeatCount = .infinity
+            anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            ring.add(anim, forKey: "ripple")
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.55
+            fade.toValue = 0
+            fade.duration = 2.4
+            fade.timeOffset = Double(i) * 0.6
+            fade.repeatCount = .infinity
+            ring.add(fade, forKey: "rippleFade")
+        }
         content.translatesAutoresizingMaskIntoConstraints = false
         blur.contentView.addSubview(content)
         NSLayoutConstraint.activate([
@@ -181,6 +209,14 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         tint.frame = bounds
+        for ring in rippleRings {
+            let d = max(bounds.width, bounds.height) * 0.9
+            ring.frame = CGRect(x: bounds.midX - d / 2, y: bounds.midY - d / 2,
+                                width: d, height: d)
+            ring.path = UIBezierPath(ovalIn: CGRect(
+                x: 1, y: 1, width: d - 2, height: d - 2)).cgPath
+            ring.isHidden = form == .thin
+        }
         let radius = form == .thin ? bounds.height / 2 : 34
         blur.layer.cornerRadius = radius
         rim.path = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
@@ -217,9 +253,9 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         let barY = bounds.height - 5
         thinFill.frame = CGRect(x: 0, y: barY, width: 134 * f, height: 5)
         // v1.12：把手钳在细条内整只展示，不被两端裁掉。
-        thinKnob.frame = CGRect(x: min(max(134 * f - 10, 0), 114),
-                                 y: barY + 2.5 - 10,
-                                 width: 20, height: 20)
+        thinKnob.frame = CGRect(x: min(max(134 * f - 13, 0), 108),
+                                 y: barY + 2.5 - 13,
+                                 width: 26, height: 26)
     }
 
     // MARK: 形态
@@ -232,13 +268,13 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         return (wide, 68)
     }
 
-    /// 底部锚点随形态：展开态底距安全区 30；收起态细条
-    /// 底边距屏底 27（小白线底距 8、高 5，把手下缘与
-    /// 小白线上缘留约 6.5 小圆点距离）。
+    /// v1.13 批注：播放台贴苹果横线，横竖屏同口径——台底
+    /// 距屏底 20（横线底距 8、高 5，间隙 7 只留小圆点距离），
+    /// 展开/收起两态一致。
     private func adjustBottomAnchor() {
         guard let host = superview else { return }
         let inset = window?.safeAreaInsets.bottom ?? host.safeAreaInsets.bottom
-        let constant = form == .thin ? inset - 27 : -30
+        let constant = inset - 20
         for c in host.constraints
         where (c.firstItem as? UIView) === self
             && c.firstAttribute == .bottom {
@@ -330,17 +366,12 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     @objc private func thinKnobTapped() { cycleKnob() }
     private func cycleKnob() {
         poke()
-        StorePrefs.knobStyle = (StorePrefs.knobStyle + 1) % 4
+        StorePrefs.knobStyle = (StorePrefs.knobStyle + 1) % 8
         Breadcrumbs.log("store.deck knob=\(StorePrefs.knobNames[StorePrefs.knobStyle])")
-        for knob in [progress.knob, thinKnob] {
-            knob.transform = CGAffineTransform(scaleX: 0.4, y: 0.4)
-            UIView.animate(withDuration: 0.45, delay: 0,
-                           usingSpringWithDamping: 0.5,
-                           initialSpringVelocity: 0.6,
-                           options: [.allowUserInteraction, .beginFromCurrentState]) {
-                knob.transform = .identity
-            }
-        }
+        // 粒子聚拢贴满覆盖→旋变下一个形态→散去环绕。
+        progress.knob.morphToNext()
+        thinKnob.morphToNext()
+        pulseRipple()
     }
 
     private func refresh(trackChanged: Bool) {
@@ -355,6 +386,22 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
             poke()
         }
         playButton.kind = e.isPlaying ? .pause : .play
+        if e.isPlaying { pausedSince = nil }
+        else if pausedSince == nil { pausedSince = Date() }
+        let mood: StoreKnobView.Mood = e.isPlaying ? .playing
+            : (track == nil || Date().timeIntervalSince(pausedSince ?? Date()) > 30
+               ? .sleep : .idle)
+        progress.knob.mood = mood
+        thinKnob.mood = mood
+        if let art = e.currentArtwork {
+            albumTint = Self.averageColor(art)
+            tint.colors = [albumTint.withAlphaComponent(0.55).cgColor,
+                           UIColor.white.withAlphaComponent(0.28).cgColor,
+                           albumTint.withAlphaComponent(0.35).cgColor]
+            for ring in rippleRings {
+                ring.strokeColor = albumTint.withAlphaComponent(0.55).cgColor
+            }
+        }
         if e.isPlaying {
             if coverView.layer.animation(forKey: "spin") == nil {
                 let spin = CABasicAnimation(keyPath: "transform.rotation.z")
@@ -371,6 +418,45 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         tickProgress()
     }
 
+    private func pulseRipple() {
+        for ring in rippleRings {
+            ring.removeAnimation(forKey: "ripple")
+            ring.removeAnimation(forKey: "rippleFade")
+        }
+        setNeedsLayout()
+        layoutIfNeeded()
+        for (i, ring) in rippleRings.enumerated() {
+            let anim = CABasicAnimation(keyPath: "transform.scale")
+            anim.fromValue = 0.2; anim.toValue = 1.7
+            anim.duration = 2.4; anim.timeOffset = Double(i) * 0.6
+            anim.repeatCount = .infinity
+            anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            ring.add(anim, forKey: "ripple")
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.7; fade.toValue = 0
+            fade.duration = 2.4; fade.timeOffset = Double(i) * 0.6
+            fade.repeatCount = .infinity
+            ring.add(fade, forKey: "rippleFade")
+        }
+        Breadcrumbs.log("store.deck ripple-pulse tint=album")
+    }
+    private static func averageColor(_ image: UIImage) -> UIColor {
+        let size = CGSize(width: 1, height: 1)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let px = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let cg = px.cgImage,
+              let data = cg.dataProvider?.data,
+              CFDataGetLength(data) >= 4,
+              let bytes = CFDataGetBytePtr(data) else {
+            return UIColor(red: 0.85, green: 0.88, blue: 0.82, alpha: 1)
+        }
+        // 1×1 位图字节序按 RGBA/BGRA 均可近似取色（台面底色）。
+        return UIColor(red: CGFloat(bytes[0]) / 255,
+                       green: CGFloat(bytes[1]) / 255,
+                       blue: CGFloat(bytes[2]) / 255, alpha: 1)
+    }
     private func tickProgress() {
         let e = PlaybackEngine.shared
         let f = e.duration > 0 ? e.currentTime / e.duration : 0
@@ -460,103 +546,6 @@ final class StoreDeckIconButton: UIControl {
     }
 }
 
-/// 进度把手四款细线图标带柔光晕呼吸（花/星星/满月/雪花）。
-final class StoreKnobView: UIView {
-    var style: Int = StorePrefs.knobStyle {
-        didSet { setNeedsDisplay(); updateGlow() }
-    }
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        isOpaque = false
-        updateGlow()
-        let breath = CABasicAnimation(keyPath: "shadowOpacity")
-        breath.fromValue = 0.45
-        breath.toValue = 0.95
-        breath.duration = 1.3
-        breath.autoreverses = true
-        breath.repeatCount = .infinity
-        layer.add(breath, forKey: "breath")
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:)") }
-    private var glowColor: UIColor {
-        switch style {
-        case 0: return UIColor(red: 0.95, green: 0.55, blue: 0.68, alpha: 1)
-        case 1: return UIColor(red: 0.92, green: 0.72, blue: 0.28, alpha: 1)
-        case 2: return UIColor(red: 0.88, green: 0.72, blue: 0.36, alpha: 1)
-        default: return UIColor(red: 0.45, green: 0.72, blue: 0.95, alpha: 1)
-        }
-    }
-    private func updateGlow() {
-        layer.shadowColor = glowColor.cgColor
-        layer.shadowRadius = 6
-        layer.shadowOffset = .zero
-        layer.shadowOpacity = 0.8
-    }
-    override func draw(_ rect: CGRect) {
-        let c = CGPoint(x: rect.midX, y: rect.midY)
-        let ink = glowColor
-        ink.setStroke()
-        switch style {
-        case 0: // 花朵五瓣加圆心
-            for i in 0..<5 {
-                let ang = CGFloat(i) * 2 * .pi / 5 - .pi / 2
-                let p = CGPoint(x: c.x + cos(ang) * 4.6,
-                                y: c.y + sin(ang) * 4.6)
-                let petal = UIBezierPath(ovalIn: CGRect(
-                    x: p.x - 3.4, y: p.y - 3.4, width: 6.8, height: 6.8))
-                petal.lineWidth = 1.4
-                petal.stroke()
-            }
-            UIBezierPath(ovalIn: CGRect(x: c.x - 1.8, y: c.y - 1.8,
-                                        width: 3.6, height: 3.6)).stroke()
-        case 1: // 星星圆角五角
-            let star = UIBezierPath()
-            for i in 0..<10 {
-                let ang = CGFloat(i) * .pi / 5 - .pi / 2
-                let rad: CGFloat = i % 2 == 0 ? 8 : 3.6
-                let p = CGPoint(x: c.x + cos(ang) * rad,
-                                y: c.y + sin(ang) * rad)
-                if i == 0 { star.move(to: p) } else { star.addLine(to: p) }
-            }
-            star.close()
-            star.lineWidth = 1.5
-            star.lineJoinStyle = .round
-            star.stroke()
-        case 2: // 满月加月坑
-            let moon = UIBezierPath(ovalIn: CGRect(
-                x: c.x - 7.5, y: c.y - 7.5, width: 15, height: 15))
-            moon.lineWidth = 1.5
-            moon.stroke()
-            for (dx, dy, r) in [(-2.5, -2.0, 1.7), (2.8, 1.2, 1.3),
-                                (-0.8, 3.4, 1.1)] as [(CGFloat, CGFloat, CGFloat)] {
-                UIBezierPath(ovalIn: CGRect(x: c.x + dx - r, y: c.y + dy - r,
-                                            width: r * 2, height: r * 2)).stroke()
-            }
-        default: // 雪花六枝
-            for i in 0..<6 {
-                let ang = CGFloat(i) * .pi / 3
-                let end = CGPoint(x: c.x + cos(ang) * 8,
-                                  y: c.y + sin(ang) * 8)
-                let p = UIBezierPath()
-                p.move(to: c)
-                p.addLine(to: end)
-                for s in [-0.7, 0.7] as [CGFloat] {
-                    let base = CGPoint(x: c.x + cos(ang) * 5,
-                                       y: c.y + sin(ang) * 5)
-                    p.move(to: base)
-                    p.addLine(to: CGPoint(
-                        x: base.x + cos(ang + s) * 3,
-                        y: base.y + sin(ang + s) * 3))
-                }
-                p.lineWidth = 1.4
-                p.lineCapStyle = .round
-                p.stroke()
-            }
-        }
-    }
-}
-
 /// 展开态细进度条：2.5 轨＋深色填充＋把手，拖动 seek，
 /// 点把手切款（热区 44 只露 20 图形）。
 final class StoreLiquidProgressView: UIView {
@@ -599,8 +588,8 @@ final class StoreLiquidProgressView: UIView {
         let f = CGFloat(min(max(fraction, 0), 1))
         fill.frame = CGRect(x: 0, y: bounds.height / 2 - 1.25,
                             width: bounds.width * f, height: 2.5)
-        knob.frame = CGRect(x: bounds.width * f - 10,
-                            y: bounds.height / 2 - 10, width: 20, height: 20)
+        knob.frame = CGRect(x: bounds.width * f - 14,
+                            y: bounds.height / 2 - 14, width: 28, height: 28)
     }
     func setFraction(_ f: Double) {
         if !scrubbing { fraction = f; applyFraction() }

@@ -756,11 +756,11 @@ final class AppleMusicBridge {
         let mode = QueueManager.shared.playMode
         let repeatMode: MusicKit.MusicPlayer.RepeatMode
         let shuffleMode: MusicKit.MusicPlayer.ShuffleMode
+        // v1.13 批注：下一首随机不重复——除单曲循环外，
+        // 系统队列恒 shuffle+repeatAll，手动/自动下一首均随机。
         switch mode {
-        case .loopAll: repeatMode = .all; shuffleMode = .off
         case .repeatOne: repeatMode = .one; shuffleMode = .off
-        case .shuffle: repeatMode = .all; shuffleMode = .songs
-        case .off: repeatMode = .none; shuffleMode = .off
+        default: repeatMode = .all; shuffleMode = .songs
         }
         if player.state.repeatMode != repeatMode
             || player.state.shuffleMode != shuffleMode {

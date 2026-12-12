@@ -12,6 +12,7 @@ final class StoreSoftWheelView: UIView {
     private var buttons: [UIButton] = []
     private var open = false
     private static let items: [(icon: String, name: String, action: String)] = [
+        ("photo.on.rectangle", "切换墙面", "wall-style"),
         ("folder", "本地", "local"),
         ("book", "日记", "diary"),
         ("magnifyingglass", "搜索", "search"),
@@ -34,11 +35,11 @@ final class StoreSoftWheelView: UIView {
         addSubview(hub)
         for item in Self.items {
             let b = UIButton(type: .system)
-            b.frame = CGRect(x: 2, y: 2, width: 32, height: 32)
+            b.frame = CGRect(x: 3, y: 3, width: 30, height: 30)
             styleGlass(b)
             b.setImage(UIImage(systemName: item.icon,
                 withConfiguration: UIImage.SymbolConfiguration(
-                    pointSize: 14, weight: .light)), for: .normal)
+                    pointSize: 13, weight: .light)), for: .normal)
             b.tintColor = UIColor(red: 0.15, green: 0.15, blue: 0.17, alpha: 0.92)
             b.accessibilityLabel = item.name
             b.alpha = 0
@@ -94,9 +95,10 @@ final class StoreSoftWheelView: UIView {
         open.toggle()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         Breadcrumbs.log("store.wheel open=\(open ? 1 : 0)")
-        // 双环扇形：内环半径 78、外环 132，自正下向左展开。
-        let angles: [CGFloat] = [86, 58, 30, 2, 86, 62, 38, 14]
-        let radii: [CGFloat] = [60, 60, 60, 60, 102, 102, 102, 102]
+        // v1.13 批注挤兑优化：钮 32→30、双环 66/116 拉开，
+        // 9 钮（含进总设置台的墙面样式切换）角度均布无重叠。
+        let angles: [CGFloat] = [84, 56, 28, 0, 88, 68, 48, 28, 8]
+        let radii: [CGFloat] = [66, 66, 66, 66, 116, 116, 116, 116, 116]
         for (i, b) in buttons.enumerated() {
             let target: CGPoint
             if open {

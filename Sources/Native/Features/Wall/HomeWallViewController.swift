@@ -4187,17 +4187,14 @@ extension HomeWallViewController {
             }
             seamVisibleTracks = []
 #if STORE_EDITION
-            // v1.6 功能海报卡合成条目恒置首（平铺每周期一张，
-            // 与海报卡同尺寸同节奏）；playlistIds 同序对齐。
-            entries.insert(WallPrototypeViewController.Entry(
-                id: StoreFunctionCard.entryId, title: "书库",
-                picUrl: nil, subtitle: "Virelai 功能"), at: 0)
-            playlistIds.insert(StoreFunctionCard.entryId, at: 0)
+            // v1.13 批注：封面所有图标删除、设置台撤掉（与总
+            // 设置台软轮盘重复）——功能海报卡不再进墙，功能
+            // 全走右上角软轮盘。封面只留歌名/歌手。
             // v1.10 本地我喜欢入口卡（爱心集合可播可取消）。
             entries.insert(WallPrototypeViewController.Entry(
                 id: "store_liked", title: "我喜欢",
-                picUrl: nil, subtitle: "本地"), at: 1)
-            playlistIds.insert("store_liked", at: 1)
+                picUrl: nil, subtitle: "本地"), at: 0)
+            playlistIds.insert("store_liked", at: 0)
 #endif
         } else {
             var tracks = seamExploreTracks ?? []
@@ -4282,6 +4279,10 @@ extension HomeWallViewController {
             guard let self else { return }
             Breadcrumbs.log("store.funccard dispatch=\(action)")
             switch action {
+            case "wall-style":
+                // v1.13 批注：页面样式切换进总设置台（软轮盘），
+                // 不再单独摆在封面外。
+                self.storeThemeChanged11()
             case "local":
                 // v1.8：原 presentSeamPanel89 锚缝定位，商店版
                 // 缝恒关、layoutSeamPanel89 直接隐藏面板——本地
@@ -4588,40 +4589,13 @@ extension HomeWallViewController {
             wheel.widthAnchor.constraint(equalToConstant: 36),
             wheel.heightAnchor.constraint(equalToConstant: 36),
             wheel.trailingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10),
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
             wheel.topAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+                equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
         ])
         storeWheel = wheel
-        // v1.12：照片墙/黑胶墙统一极简图标钮（与轮盘主钮
-        // 同尺寸同玻璃面），按一下切换，旧文字段控删除。
-        let theme = UIButton(type: .system)
-        theme.backgroundColor = UIColor.white.withAlphaComponent(0.55)
-        theme.layer.cornerRadius = 18
-        theme.layer.borderWidth = 1
-        theme.layer.borderColor = UIColor.white.withAlphaComponent(0.8).cgColor
-        theme.layer.shadowColor = UIColor.black.cgColor
-        theme.layer.shadowOpacity = 0.14
-        theme.layer.shadowRadius = 10
-        theme.layer.shadowOffset = CGSize(width: 0, height: 4)
-        theme.tintColor = UIColor(red: 0.15, green: 0.15, blue: 0.17, alpha: 0.92)
-        theme.setImage(UIImage(systemName: "photo.on.rectangle",
-            withConfiguration: UIImage.SymbolConfiguration(
-                pointSize: 15, weight: .light)), for: .normal)
-        theme.accessibilityLabel = "切换墙面"
-        theme.translatesAutoresizingMaskIntoConstraints = false
-        theme.addTarget(self, action: #selector(storeThemeChanged11),
-                        for: .touchUpInside)
-        view.addSubview(theme)
-        NSLayoutConstraint.activate([
-            theme.widthAnchor.constraint(equalToConstant: 36),
-            theme.heightAnchor.constraint(equalToConstant: 36),
-            theme.leadingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 10),
-            theme.topAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
-        ])
-        storeThemeButton = theme
+        // v1.13 批注：样式切换钮撤出封面外，进总设置台软轮盘
+        // 第一钮（wall-style），此处不再单独摆钮。
     }
 
     @objc private func storeThemeChanged11() {
@@ -4630,15 +4604,10 @@ extension HomeWallViewController {
         storeVinylWall?.isHidden = !vinylOn
         // 黑胶墙自带播放条，液态播放台在黑胶态收起不打架。
         storeDeck?.isHidden = vinylOn
-        storeThemeButton?.setImage(UIImage(
-            systemName: vinylOn ? "record.circle" : "photo.on.rectangle",
-            withConfiguration: UIImage.SymbolConfiguration(
-                pointSize: 15, weight: .light)), for: .normal)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if vinylOn {
             view.bringSubviewToFront(storeVinylWall!)
             if let wheel = storeWheel { view.bringSubviewToFront(wheel) }
-            if let theme = storeThemeButton { view.bringSubviewToFront(theme) }
         }
         Breadcrumbs.log("store.theme vinyl=\(vinylOn ? 1 : 0)")
     }

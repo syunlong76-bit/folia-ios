@@ -1,0 +1,329 @@
+#if STORE_EDITION
+import UIKit
+import QuartzCore
+
+/// v1.13 心态图标（Miller 2026-12-12 审定 mood-icons-v6）：
+/// 原创八形态爱心/叶子/蘑菇/铃铛/梨子/灯笼/贝壳/雪人，
+/// 哑光、大眼、无嘴、无外圈。休息闭眼睡觉、播放与光粒子
+/// 玩耍蹦跳、暂停发呆。暖金光粒子环绕；点击粒子聚拢贴满
+/// 覆盖当前形状，旋变成下一个形态后散去继续环绕。
+final class StoreKnobView: UIView {
+    enum Mood { case sleep, playing, idle }
+    var style: Int = StorePrefs.knobStyle {
+        didSet { setNeedsDisplay() }
+    }
+    var mood: Mood = .idle {
+        didSet { if mood != oldValue { setNeedsDisplay(); updateEmitter() } }
+    }
+    private let emitter = CAEmitterLayer()
+    private let burst = CAEmitterLayer()
+    private let zzz = UILabel()
+    private var link: CADisplayLink?
+    private var phase: CGFloat = 0
+    private var morphing = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        clipsToBounds = false
+        zzz.text = "z"
+        zzz.font = .systemFont(ofSize: 9, weight: .semibold)
+        zzz.textColor = UIColor(red: 0.45, green: 0.55, blue: 0.75, alpha: 0.9)
+        zzz.isHidden = true
+        addSubview(zzz)
+        setupEmitter(emitter, birth: 14)
+        setupEmitter(burst, birth: 0)
+        layer.addSublayer(emitter)
+        layer.addSublayer(burst)
+        link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link?.add(to: .main, forMode: .common)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:)") }
+    deinit { link?.invalidate() }
+
+    private func dotImage() -> CGImage? {
+        let s = CGSize(width: 8, height: 8)
+        return UIGraphicsImageRenderer(size: s).image { _ in
+            UIColor(red: 1, green: 0.82, blue: 0.45, alpha: 1).setFill()
+            UIBezierPath(ovalIn: CGRect(x: 2, y: 2, width: 4, height: 4)).fill()
+        }.cgImage
+    }
+    private func setupEmitter(_ e: CAEmitterLayer, birth: Float) {
+        e.emitterShape = .circle
+        e.emitterMode = .outline
+        e.renderMode = .additive
+        let cell = CAEmitterCell()
+        cell.contents = dotImage()
+        cell.birthRate = birth
+        cell.lifetime = 2.4
+        cell.velocity = 4
+        cell.velocityRange = 3
+        cell.emissionRange = .pi * 2
+        cell.scale = 0.55
+        cell.scaleRange = 0.3
+        cell.alphaSpeed = -0.35
+        cell.spin = 0.6
+        e.emitterCells = [cell]
+    }
+    private func updateEmitter() {
+        let cell = emitter.emitterCells?.first
+        switch mood {
+        case .playing: cell?.birthRate = 26; cell?.velocity = 9
+        case .idle: cell?.birthRate = 14; cell?.velocity = 4
+        case .sleep: cell?.birthRate = 6; cell?.velocity = 2
+        }
+        zzz.isHidden = mood != .sleep
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for e in [emitter, burst] {
+            e.frame = bounds
+            e.emitterPosition = CGPoint(x: bounds.midX, y: bounds.midY)
+            e.emitterSize = CGSize(width: bounds.width * 0.92,
+                                   height: bounds.height * 0.92)
+        }
+        zzz.frame = CGRect(x: bounds.width - 8, y: -4, width: 10, height: 12)
+    }
+    @objc private func tick(_ l: CADisplayLink) {
+        guard window != nil, !isHidden else { return }
+        phase += CGFloat(l.duration) * (mood == .playing ? 2.2 : 1)
+        if mood == .playing, !morphing {
+            let b = abs(sin(phase * 3)) * 0.10
+            transform = CGAffineTransform(scaleX: 1 - b * 0.5, y: 1 + b)
+                .translatedBy(x: 0, y: -b * 18)
+        } else if mood == .sleep {
+            let b = sin(phase * 1.4) * 0.03
+            transform = CGAffineTransform(scaleX: 1 + b, y: 1 - b)
+            zzz.alpha = 0.45 + 0.55 * abs(sin(phase * 1.4))
+        } else if !morphing {
+            transform = CGAffineTransform(
+                rotationAngle: sin(phase * 0.8) * 0.05)
+        }
+        if mood == .idle, Int(phase * 10) % 6 == 0 { setNeedsDisplay() } // 视线游移降频省内存/电量
+    }
+
+    /// 点击变形：粒子聚拢贴满覆盖→换形态→散去环绕。
+    func morphToNext() {
+        guard !morphing else { return }
+        morphing = true
+        let cell = burst.emitterCells?.first
+        cell?.birthRate = 220
+        cell?.lifetime = 0.9
+        cell?.velocity = -14 // 向心聚拢贴满
+        cell?.scale = 0.8
+        UIView.animate(withDuration: 0.38, delay: 0,
+                       options: [.allowUserInteraction]) {
+            self.alpha = 0.15
+            self.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
+        } completion: { _ in
+            self.style = StorePrefs.knobStyle
+            cell?.velocity = 22 // 散去
+            UIView.animate(withDuration: 0.55, delay: 0.08,
+                           usingSpringWithDamping: 0.55,
+                           initialSpringVelocity: 0.6,
+                           options: [.allowUserInteraction]) {
+                self.alpha = 1
+                self.transform = .identity
+            } completion: { _ in
+                cell?.birthRate = 0
+                self.morphing = false
+            }
+        }
+    }
+
+    private var palette: (UIColor, UIColor) {
+        switch style {
+        case 0: return (.init(red: 0.93, green: 0.58, blue: 0.65, alpha: 1),
+                        .init(red: 0.72, green: 0.31, blue: 0.42, alpha: 1))
+        case 1: return (.init(red: 0.64, green: 0.78, blue: 0.53, alpha: 1),
+                        .init(red: 0.36, green: 0.54, blue: 0.27, alpha: 1))
+        case 2: return (.init(red: 0.90, green: 0.54, blue: 0.40, alpha: 1),
+                        .init(red: 0.66, green: 0.31, blue: 0.18, alpha: 1))
+        case 3: return (.init(red: 0.93, green: 0.78, blue: 0.50, alpha: 1),
+                        .init(red: 0.72, green: 0.54, blue: 0.23, alpha: 1))
+        case 4: return (.init(red: 0.78, green: 0.85, blue: 0.49, alpha: 1),
+                        .init(red: 0.52, green: 0.59, blue: 0.24, alpha: 1))
+        case 5: return (.init(red: 0.93, green: 0.53, blue: 0.40, alpha: 1),
+                        .init(red: 0.71, green: 0.29, blue: 0.19, alpha: 1))
+        case 6: return (.init(red: 0.90, green: 0.68, blue: 0.78, alpha: 1),
+                        .init(red: 0.68, green: 0.41, blue: 0.54, alpha: 1))
+        default: return (.init(red: 0.89, green: 0.93, blue: 0.96, alpha: 1),
+                         .init(red: 0.56, green: 0.69, blue: 0.80, alpha: 1))
+        }
+    }
+
+    private func shapePath(center c: CGPoint, r: CGFloat) -> UIBezierPath {
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: c.x + x * r, y: c.y + y * r)
+        }
+        let path = UIBezierPath()
+        switch style {
+        case 0: // 爱心（底尖修圆）
+            path.move(to: p(0, 0.72))
+            path.addCurve(to: p(-0.82, -0.18), controlPoint1: p(-0.55, 0.38),
+                          controlPoint2: p(-0.95, 0.05))
+            path.addCurve(to: p(0, -0.42), controlPoint1: p(-0.78, -0.78),
+                          controlPoint2: p(-0.28, -0.82))
+            path.addCurve(to: p(0.82, -0.18), controlPoint1: p(0.28, -0.82),
+                          controlPoint2: p(0.78, -0.78))
+            path.addCurve(to: p(0, 0.72), controlPoint1: p(0.95, 0.05),
+                          controlPoint2: p(0.55, 0.38))
+        case 1: // 叶子斜置
+            path.move(to: p(-0.62, 0.62))
+            path.addCurve(to: p(0.72, -0.72), controlPoint1: p(-0.75, -0.25),
+                          controlPoint2: p(0.05, -0.72))
+            path.addCurve(to: p(-0.62, 0.62), controlPoint1: p(0.55, 0.35),
+                          controlPoint2: p(0.05, 0.72))
+        case 2: // 蘑菇帽+柄
+            path.move(to: p(-0.88, 0.05))
+            path.addCurve(to: p(0.88, 0.05), controlPoint1: p(-0.85, -0.85),
+                          controlPoint2: p(0.85, -0.85))
+            path.addCurve(to: p(0.42, 0.30), controlPoint1: p(0.55, 0.22),
+                          controlPoint2: p(0.48, 0.22))
+            path.addLine(to: p(0.38, 0.72))
+            path.addCurve(to: p(-0.38, 0.72), controlPoint1: p(0.2, 0.88),
+                          controlPoint2: p(-0.2, 0.88))
+            path.addLine(to: p(-0.42, 0.30))
+            path.addCurve(to: p(-0.88, 0.05), controlPoint1: p(-0.48, 0.22),
+                          controlPoint2: p(-0.55, 0.22))
+        case 3: // 铃铛
+            path.move(to: p(-0.28, -0.78))
+            path.addCurve(to: p(0.28, -0.78), controlPoint1: p(-0.1, -0.95),
+                          controlPoint2: p(0.1, -0.95))
+            path.addCurve(to: p(0.72, 0.48), controlPoint1: p(0.55, -0.45),
+                          controlPoint2: p(0.55, 0.15))
+            path.addCurve(to: p(-0.72, 0.48), controlPoint1: p(0.35, 0.68),
+                          controlPoint2: p(-0.35, 0.68))
+            path.addCurve(to: p(-0.28, -0.78), controlPoint1: p(-0.55, 0.15),
+                          controlPoint2: p(-0.55, -0.45))
+        case 4: // 梨子
+            path.move(to: p(0, -0.62))
+            path.addCurve(to: p(0.78, 0.42), controlPoint1: p(0.42, -0.55),
+                          controlPoint2: p(0.88, -0.05))
+            path.addCurve(to: p(-0.78, 0.42), controlPoint1: p(0.65, 0.88),
+                          controlPoint2: p(-0.65, 0.88))
+            path.addCurve(to: p(0, -0.62), controlPoint1: p(-0.88, -0.05),
+                          controlPoint2: p(-0.42, -0.55))
+        case 5: // 灯笼
+            path.addArc(withCenter: c, radius: r * 0.80,
+                        startAngle: 0, endAngle: .pi * 2, clockwise: true)
+        case 6: // 贝壳扇形
+            path.move(to: p(0, 0.78))
+            path.addCurve(to: p(-0.85, -0.35), controlPoint1: p(-0.55, 0.45),
+                          controlPoint2: p(-0.95, 0.05))
+            path.addCurve(to: p(0.85, -0.35), controlPoint1: p(-0.45, -0.92),
+                          controlPoint2: p(0.45, -0.92))
+            path.addCurve(to: p(0, 0.78), controlPoint1: p(0.95, 0.05),
+                          controlPoint2: p(0.55, 0.45))
+        default: // 雪人双圆
+            path.addArc(withCenter: p(0, -0.38), radius: r * 0.52,
+                        startAngle: 0, endAngle: .pi * 2, clockwise: true)
+            path.move(to: p(0.68, 0.42))
+            path.addArc(withCenter: p(0, 0.42), radius: r * 0.68,
+                        startAngle: 0, endAngle: .pi * 2, clockwise: true)
+        }
+        path.close()
+        return path
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let r = min(rect.width, rect.height) / 2 * 0.80
+        let path = shapePath(center: c, r: r)
+        let (light, deep) = palette
+        ctx.saveGState()
+        path.addClip()
+        let colors = [light.cgColor, deep.cgColor] as CFArray
+        if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                 colors: colors, locations: [0, 1]) {
+            ctx.drawLinearGradient(grad,
+                start: CGPoint(x: c.x - r * 0.4, y: c.y - r),
+                end: CGPoint(x: c.x + r * 0.3, y: c.y + r), options: [])
+        }
+        // 哑光顶部柔光（无镜面高光）
+        UIColor.white.withAlphaComponent(0.20).setFill()
+        UIBezierPath(ovalIn: CGRect(x: c.x - r * 0.62, y: c.y - r * 0.92,
+                                    width: r * 1.1, height: r * 0.62)).fill()
+        ctx.restoreGState()
+        // 细节：蘑菇斑点 / 灯笼帽檐 / 雪人围巾（减线条）
+        if style == 2 {
+            UIColor(red: 1, green: 0.96, blue: 0.90, alpha: 0.85).setFill()
+            for (dx, dy, rr) in [(-0.45, -0.45, 0.16), (0.42, -0.58, 0.13),
+                                 (0.05, -0.78, 0.11)] as [(CGFloat, CGFloat, CGFloat)] {
+                UIBezierPath(ovalIn: CGRect(
+                    x: c.x + (dx - rr) * r, y: c.y + (dy - rr) * r,
+                    width: rr * 2 * r, height: rr * 2 * r)).fill()
+            }
+        } else if style == 5 {
+            deep.setFill()
+            UIBezierPath(roundedRect: CGRect(
+                x: c.x - r * 0.42, y: c.y - r * 0.98,
+                width: r * 0.84, height: r * 0.20),
+                cornerRadius: r * 0.09).fill()
+            UIBezierPath(roundedRect: CGRect(
+                x: c.x - r * 0.42, y: c.y + r * 0.78,
+                width: r * 0.84, height: r * 0.20),
+                cornerRadius: r * 0.09).fill()
+        } else if style == 7 {
+            UIColor(red: 0.85, green: 0.38, blue: 0.38, alpha: 1).setFill()
+            UIBezierPath(roundedRect: CGRect(
+                x: c.x - r * 0.52, y: c.y + r * 0.02,
+                width: r * 1.04, height: r * 0.22),
+                cornerRadius: r * 0.11).fill()
+        }
+        drawFace(center: c, r: r)
+    }
+
+    private func drawFace(center c: CGPoint, r: CGFloat) {
+        let faceY: CGFloat = style == 7 ? -0.42 : (style == 2 ? -0.30 : -0.02)
+        let eyeY = c.y + faceY * r
+        let eyeDX = r * 0.30
+        let ink = UIColor(red: 0.16, green: 0.14, blue: 0.15, alpha: 0.92)
+        // 腮红
+        UIColor(red: 0.96, green: 0.55, blue: 0.55, alpha: 0.45).setFill()
+        for s in [-1, 1] as [CGFloat] {
+            UIBezierPath(ovalIn: CGRect(
+                x: c.x + s * r * 0.52 - r * 0.13, y: eyeY + r * 0.16,
+                width: r * 0.26, height: r * 0.15)).fill()
+        }
+        ink.setStroke()
+        ink.setFill()
+        switch mood {
+        case .sleep: // 宽闭眼弧，无嘴
+            for s in [-1, 1] as [CGFloat] {
+                let p = UIBezierPath()
+                p.addArc(withCenter: CGPoint(x: c.x + s * eyeDX, y: eyeY - r * 0.06),
+                         radius: r * 0.16, startAngle: .pi * 0.15,
+                         endAngle: .pi * 0.85, clockwise: true)
+                p.lineWidth = max(r * 0.09, 1.4)
+                p.lineCapStyle = .round
+                p.stroke()
+            }
+        case .playing: // 大开心弧
+            for s in [-1, 1] as [CGFloat] {
+                let p = UIBezierPath()
+                p.addArc(withCenter: CGPoint(x: c.x + s * eyeDX, y: eyeY + r * 0.08),
+                         radius: r * 0.17, startAngle: .pi * 1.12,
+                         endAngle: .pi * 1.88, clockwise: true)
+                p.lineWidth = max(r * 0.10, 1.5)
+                p.lineCapStyle = .round
+                p.stroke()
+            }
+        case .idle: // 大竖椭圆眼＋双高光＋视线游移
+            let gaze = sin(phase * 0.7) * r * 0.05
+            for s in [-1, 1] as [CGFloat] {
+                UIBezierPath(ovalIn: CGRect(
+                    x: c.x + s * eyeDX + gaze - r * 0.11,
+                    y: eyeY - r * 0.20, width: r * 0.22, height: r * 0.40)).fill()
+                UIColor.white.setFill()
+                UIBezierPath(ovalIn: CGRect(
+                    x: c.x + s * eyeDX + gaze - r * 0.05,
+                    y: eyeY - r * 0.14, width: r * 0.09, height: r * 0.09)).fill()
+                ink.setFill()
+            }
+        }
+    }
+}
+#endif

@@ -769,6 +769,21 @@ final class QueueManager: ObservableObject {
                 return
             }
 #endif
+#if STORE_EDITION
+            // v1.13 批注：下一首随机且不重复当前曲（单曲队列
+            // 起播已在 AppleMusic 侧补随机全队，见 playWallSong）。
+            if self.queue.count > 1 {
+                var next = self.currentIndex
+                while next == self.currentIndex {
+                    next = Int.random(in: 0..<self.queue.count)
+                }
+                Breadcrumbs.log("store.next random from=\(self.currentIndex) to=\(next) n=\(self.queue.count)")
+                self.currentIndex = next
+            } else {
+                Breadcrumbs.log("store.next single-queue repeat id=\(self.currentTrack?.id ?? "none")")
+                self.currentIndex = 0
+            }
+#else
             if self.playMode == .shuffle, self.queue.count > 1 {
                 var next = self.currentIndex
                 while next == self.currentIndex {
@@ -778,6 +793,7 @@ final class QueueManager: ObservableObject {
             } else {
                 self.currentIndex = (self.currentIndex + 1) % self.queue.count
             }
+#endif
             self.loadIsManual = false
             self.updateCommandAvailability()
             self.persistQueueSnapshot()
