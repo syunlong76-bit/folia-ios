@@ -670,13 +670,10 @@ final class WallLayout: UICollectionViewLayout {
         let coveredNow114 = finiteQueueMode
             || visibleRectCoveredByInstances()
         if driftX > limit || driftY > limit || !coveredNow114 {
-            // (72) 滚动期禁 rebase：(71) 日志实证滚动大帧
-            // （max 125.8ms）与 rebase+reload 同秒相撞。滚动
-            // 中只记待办、纯平移呈现，停滚后 flush 结清（覆
-            // 盖外区域在停滚瞬间补齐，滚动中靠 overscan 兜底
-            // ——与 Miller (72) 口径一致：延到滚动停）。
-            if collectionView.isDragging || collectionView.isDecelerating
-                || collectionView.isTracking {
+            // 仍有覆盖时延后漂移维护。越界则当次补齐，避免等到停滚。
+            let scrolling = collectionView.isDragging || collectionView.isDecelerating
+                || collectionView.isTracking
+            if scrolling && coveredNow114 {
                 if !pendingRebase {
                     pendingRebase = true
                     scheduleRebaseFlush()
@@ -693,12 +690,15 @@ final class WallLayout: UICollectionViewLayout {
             // (72) 覆盖实测优先于漂移代理量：实例集仍完整覆
             // 盖可见窗（旋转后常见）时不重算，只前移锚点把
             // 漂移基准归零——旋转落地不再整墙重算 252 实例。
-            if visibleRectCoveredByInstances() {
+            if coveredNow114 && (!finiteQueueMode || visibleRectCoveredByInstances()) {
                 anchorOrigin = worldOrigin
                 rebuildAttributes()
                 lastIdentityChanged = false
                 return false
             }
+            let started = CACurrentMediaTime()
+            rebaseFlushWork?.cancel()
+            rebaseFlushWork = nil
             pendingRebase = false
             let oldIds = instances.map(\.instanceId)
             let result = computeInstanceSet(anchor: worldOrigin)
@@ -732,6 +732,12 @@ final class WallLayout: UICollectionViewLayout {
             rebuildAttributes()
             let changed = oldIds != instances.map(\.instanceId)
             lastIdentityChanged = changed
+            if !finiteQueueMode {
+                let elapsed = Int((CACurrentMediaTime() - started) * 1000)
+                Breadcrumbs.log("wall.cover scrolling=\(scrolling ? 1 : 0) before=0"
+                    + " after=\(visibleRectCoveredByInstances() ? 1 : 0)"
+                    + " changed=\(changed ? 1 : 0) rebaseMs=\(elapsed)")
+            }
             return changed
         }
         rebuildAttributes()

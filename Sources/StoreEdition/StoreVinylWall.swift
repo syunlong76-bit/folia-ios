@@ -9,7 +9,7 @@ import Combine
 /// 不做（Miller 令先撤），无文字标签堆叠。
 final class StoreVinylWallView: UIView, UIScrollViewDelegate {
 
-    struct Item {
+    struct Item: Equatable {
         let index: Int
         let title: String
         let artist: String
@@ -35,7 +35,22 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
     private var cards: [StoreVinylCardView] = []
     private var cancellables = Set<AnyCancellable>()
     private var tick: Timer?
-    private static var imageCache: [String: UIImage] = [:]
+    private var stageIndex = 0
+    private var generation = 0
+    private var requests: [UUID: URLSessionDataTask] = [:]
+    private let imageCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 16 * 1024 * 1024
+        cache.countLimit = 64
+        return cache
+    }()
+
+    override var isHidden: Bool {
+        didSet {
+            guard oldValue != isHidden else { return }
+            refreshCards()
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -93,23 +108,47 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
     deinit { tick?.invalidate() }
 
     func setItems(_ newItems: [Item]) {
-        guard newItems.map(\.index) != items.map(\.index) else { return }
+        guard newItems != items else { return }
         items = newItems
+        selected = min(2, max(items.count - 1, 0))
+        stageIndex = selected
+        refreshCards()
+    }
+
+    private func refreshCards() {
+        generation += 1
+        let batch = generation
+        let cancelled = requests.count
+        requests.values.forEach { $0.cancel() }
+        requests.removeAll()
+        imageCache.removeAllObjects()
         cards.forEach { $0.removeFromSuperview() }
+        cards.removeAll()
+        sleeve.image = nil
+        disc.centerImage = nil
+        defer {
+            Breadcrumbs.log("store.mem vinyl=\(isHidden ? 0 : 1) items=\(items.count)"
+                + " cards=\(cards.count) requests=\(requests.count) cancelled=\(cancelled)"
+                + " cacheLimitBytes=\(imageCache.totalCostLimit)")
+        }
+        guard !isHidden else { return }
         cards = items.enumerated().map { i, item in
             let card = StoreVinylCardView()
             card.configure(title: item.title, seed: item.index)
-            loadImage(item.picUrl) { [weak card] img in
+            loadImage(item.picUrl) { [weak self, weak card] img in
+                guard card != nil else { return }
                 if let image = img ?? StoreMediaCover.image(
                     albumTitle: item.title, artist: item.artist)
                     ?? StoreMediaCover.image(
                         songTitle: item.title, artist: item.artist) {
                     card?.setImage(image)
                 } else {
-                    Task { @MainActor in
+                    Task { @MainActor [weak self, weak card] in
+                        guard self?.generation == batch else { return }
                         let image = await AppleMusicService.shared
                             .catalogCover(title: item.title,
                                           artist: item.artist)
+                        guard self?.generation == batch else { return }
                         card?.setImage(image)
                     }
                 }
@@ -119,7 +158,6 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
             crate.addSubview(card)
             return card
         }
-        selected = min(2, max(items.count - 1, 0))
         setNeedsLayout()
         layoutIfNeeded()
         scrollToSelected(animated: false)
@@ -197,26 +235,39 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
               url.isFileURL || url.scheme == "https" else {
             done(nil); return
         }
-        if let cached = Self.imageCache[urlString] { done(cached); return }
-        URLSession.shared.dataTask(with: url) { data, _, _ in
+        let key = urlString as NSString
+        if let cached = imageCache.object(forKey: key) { done(cached); return }
+        let batch = generation
+        let requestID = UUID()
+        let task = URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
             let image = data.flatMap { UIImage(data: $0) }
             DispatchQueue.main.async {
-                if let image { Self.imageCache[urlString] = image }
+                guard let self, self.generation == batch, !self.isHidden else { return }
+                self.requests.removeValue(forKey: requestID)
+                if let image, let cg = image.cgImage {
+                    let cost = cg.bytesPerRow * cg.height
+                    if cost <= self.imageCache.totalCostLimit {
+                        self.imageCache.setObject(image, forKey: urlString as NSString, cost: cost)
+                    }
+                }
                 done(image)
             }
-        }.resume()
+        }
+        requests[requestID] = task
+        task.resume()
     }
 
     private func syncStage() {
-        guard items.indices.contains(selected) else { return }
-        let item = items[selected]
+        guard !isHidden, items.indices.contains(stageIndex) else { return }
+        let batch = generation
+        let item = items[stageIndex]
         titleLabel.text = item.title
         artistLabel.text = item.artist
         sleeve.image = nil
         sleeve.backgroundColor = StoreVinylCardView.pastel(seed: item.index)
         loadImage(item.picUrl) { [weak self] img in
-            guard let self, self.items.indices.contains(self.selected),
-                  self.items[self.selected].index == item.index else { return }
+            guard let self, self.generation == batch, self.items.indices.contains(self.stageIndex),
+                  self.items[self.stageIndex].index == item.index else { return }
             let image = img ?? StoreMediaCover.image(
                 albumTitle: item.title, artist: item.artist)
                 ?? StoreMediaCover.image(
@@ -225,11 +276,12 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
             self.disc.centerImage = image
             if image == nil {
                 Task { @MainActor [weak self] in
+                    guard self?.generation == batch else { return }
                     let cover = await AppleMusicService.shared
                         .catalogCover(title: item.title,
                                       artist: item.artist)
-                    guard let self, self.items.indices.contains(self.selected),
-                          self.items[self.selected].index == item.index
+                    guard let self, self.generation == batch, self.items.indices.contains(self.stageIndex),
+                          self.items[self.stageIndex].index == item.index
                     else { return }
                     self.sleeve.image = cover
                     self.disc.centerImage = cover
@@ -291,6 +343,7 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
     private func fly(_ i: Int) {
         guard items.indices.contains(i) else { return }
         selected = i
+        stageIndex = i
         syncStage()
         Breadcrumbs.log("store.vinylwall play index=\(items[i].index)")
         onPlay?(items[i].index)
