@@ -79,6 +79,7 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     private let thinFill = UIView()
     private let thinKnob = StoreKnobView()
     private var lastTrackId: String?
+    private var lastHostSize: CGSize = .zero
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -229,6 +230,15 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // 横竖屏旋转：宿主尺寸变了就重算台宽与贴横线底距，
+        // 所有页面（墙面/歌单/舞台）同一口径。
+        if let host = superview, host.bounds.size != lastHostSize,
+           host.bounds.width > 0 {
+            lastHostSize = host.bounds.size
+            DispatchQueue.main.async { [weak self] in
+                self?.applyForm(animated: false)
+            }
+        }
         tint.frame = bounds
         // 水波椭圆：宽 0.62 倍台宽、高 0.86 倍台高，扩散时
         // 横向铺满台面、纵向不溢出，像水面涟漪。
@@ -298,13 +308,30 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     /// 展开/收起两态一致。
     private func adjustBottomAnchor() {
         guard let host = superview else { return }
+        // 约束口径：deck.bottom = safeArea.bottom + constant，
+        // 台底距屏底 = inset - constant，恒定 20 即贴苹果横线
+        // （横线底距 8、高 5，间隙 7）。竖屏 inset 34、
+        // 横屏 21、无横线机型 0，公式自动适配、所有页面一致。
         let inset = window?.safeAreaInsets.bottom ?? host.safeAreaInsets.bottom
         let constant = inset - 20
         for c in host.constraints
         where (c.firstItem as? UIView) === self
-            && c.firstAttribute == .bottom {
+            && c.firstAttribute == .bottom
+            && abs(c.constant - constant) > 0.5 {
             c.constant = constant
+            Breadcrumbs.log(
+                "store.deck anchor inset=\(Int(inset)) gap=20")
         }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { applyForm(animated: false) }
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        adjustBottomAnchor()
     }
 
     private func applyForm(animated: Bool = true) {

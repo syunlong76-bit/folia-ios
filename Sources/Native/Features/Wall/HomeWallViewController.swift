@@ -4578,8 +4578,10 @@ extension HomeWallViewController {
         view.addSubview(deck)
         NSLayoutConstraint.activate([
             deck.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            // 底距由播放台统一贴苹果横线（距屏底恒 20，
+            // 横竖屏/所有页面一致），此处初值与歌单/舞台同口径。
             deck.bottomAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -30),
+                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -6),
         ])
         storeDeck = deck
         let wheel = StoreSoftWheelView()
