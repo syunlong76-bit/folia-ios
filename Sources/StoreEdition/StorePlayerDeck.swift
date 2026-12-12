@@ -60,6 +60,8 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     private var rippleRings: [CAShapeLayer] = []
     private var albumTint = UIColor(red: 0.85, green: 0.88, blue: 0.82, alpha: 1)
     private var pausedSince: Date?
+    private var pendingRippleTrackId: String?
+    private var burstRings: [CAShapeLayer] = []
     private let content = UIView()
     private var widthC: NSLayoutConstraint!
     private var heightC: NSLayoutConstraint!
@@ -121,6 +123,14 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
             fade.timeOffset = Double(i) * 0.6
             fade.repeatCount = .infinity
             ring.add(fade, forKey: "rippleFade")
+        }
+        for _ in 0..<3 {
+            let ring = CAShapeLayer()
+            ring.fillColor = UIColor.clear.cgColor
+            ring.lineWidth = 1.6
+            ring.opacity = 0
+            blur.contentView.layer.addSublayer(ring)
+            burstRings.append(ring)
         }
         content.translatesAutoresizingMaskIntoConstraints = false
         blur.contentView.addSubview(content)
@@ -210,6 +220,14 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         super.layoutSubviews()
         tint.frame = bounds
         for ring in rippleRings {
+            let d = max(bounds.width, bounds.height) * 0.9
+            ring.frame = CGRect(x: bounds.midX - d / 2, y: bounds.midY - d / 2,
+                                width: d, height: d)
+            ring.path = UIBezierPath(ovalIn: CGRect(
+                x: 1, y: 1, width: d - 2, height: d - 2)).cgPath
+            ring.isHidden = form == .thin
+        }
+        for ring in burstRings {
             let d = max(bounds.width, bounds.height) * 0.9
             ring.frame = CGRect(x: bounds.midX - d / 2, y: bounds.midY - d / 2,
                                 width: d, height: d)
@@ -383,6 +401,7 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         coverView.image = e.currentArtwork
         if trackChanged, track?.id != lastTrackId {
             lastTrackId = track?.id
+            pendingRippleTrackId = track?.id
             poke()
         }
         playButton.kind = e.isPlaying ? .pause : .play
@@ -394,10 +413,31 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         progress.knob.mood = mood
         thinKnob.mood = mood
         if let art = e.currentArtwork {
-            albumTint = Self.averageColor(art)
-            tint.colors = [albumTint.withAlphaComponent(0.55).cgColor,
-                           UIColor.white.withAlphaComponent(0.28).cgColor,
-                           albumTint.withAlphaComponent(0.35).cgColor]
+            let newTint = Self.averageColor(art)
+            let isSwitch = pendingRippleTrackId != nil
+                && pendingRippleTrackId == track?.id
+            if isSwitch {
+                // 切歌：台面变色渐变过渡＋波纹动一次。
+                let oldColors = tint.colors
+                albumTint = newTint
+                tint.colors = [albumTint.withAlphaComponent(0.55).cgColor,
+                               UIColor.white.withAlphaComponent(0.28).cgColor,
+                               albumTint.withAlphaComponent(0.35).cgColor]
+                let colorAnim = CABasicAnimation(keyPath: "colors")
+                colorAnim.fromValue = oldColors
+                colorAnim.toValue = tint.colors
+                colorAnim.duration = 0.65
+                colorAnim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                tint.add(colorAnim, forKey: "albumTintSwitch")
+                pendingRippleTrackId = nil
+                rippleOnce()
+                Breadcrumbs.log("store.deck switch-ripple track=\(track?.id ?? "none")")
+            } else {
+                albumTint = newTint
+                tint.colors = [albumTint.withAlphaComponent(0.55).cgColor,
+                               UIColor.white.withAlphaComponent(0.28).cgColor,
+                               albumTint.withAlphaComponent(0.35).cgColor]
+            }
             for ring in rippleRings {
                 ring.strokeColor = albumTint.withAlphaComponent(0.55).cgColor
             }
@@ -418,6 +458,27 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         tickProgress()
     }
 
+    /// 切歌波纹只动一次：三圈同心环以新唱片色依次扩散消退。
+    private func rippleOnce() {
+        layoutIfNeeded()
+        for (i, ring) in burstRings.enumerated() {
+            ring.strokeColor = albumTint.withAlphaComponent(0.85).cgColor
+            ring.removeAllAnimations()
+            let begin = CACurrentMediaTime() + Double(i) * 0.16
+            let scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.fromValue = 0.18; scale.toValue = 1.65
+            scale.duration = 1.15; scale.beginTime = begin
+            scale.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            scale.fillMode = .backwards
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.85; fade.toValue = 0
+            fade.duration = 1.15; fade.beginTime = begin
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            fade.fillMode = .backwards
+            ring.add(scale, forKey: "switchRippleScale")
+            ring.add(fade, forKey: "switchRippleFade")
+        }
+    }
     private func pulseRipple() {
         for ring in rippleRings {
             ring.removeAnimation(forKey: "ripple")
