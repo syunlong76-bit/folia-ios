@@ -5,7 +5,7 @@ import UIKit
 /// 36 小主钮（v1.12 缩小腾空间贴角落）（两线两圆极简滑杆，清透液态玻璃），点按扇形
 /// 展开八功能钮向左下（双环错角），设置项极简齿轮；再点
 /// 主钮或点钮后收回。动作走 StoreFunctionCard.handler 同
-/// 落点（本地/日记/搜索/设置/队列/更多/控制台/视图）。
+/// 落点（本地/日记/搜索/设置/更多/控制台/视图）。
 final class StoreSoftWheelView: UIView {
 
     private let hub = UIButton(type: .system)
@@ -17,7 +17,6 @@ final class StoreSoftWheelView: UIView {
         ("book", "日记", "diary"),
         ("magnifyingglass", "搜索", "search"),
         ("gearshape", "设置", "settings"),
-        ("list.bullet", "队列", "queue"),
         ("ellipsis", "更多", "more"),
         ("music.note.list", "控制台", "console"),
         ("square.grid.2x2", "视图", "layout-cycle"),
@@ -95,10 +94,10 @@ final class StoreSoftWheelView: UIView {
         open.toggle()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         Breadcrumbs.log("store.wheel open=\(open ? 1 : 0)")
-        // v1.13 批注挤兑优化：钮 32→30、双环 66/116 拉开，
-        // 9 钮（含进总设置台的墙面样式切换）角度均布无重叠。
-        let angles: [CGFloat] = [84, 56, 28, 0, 88, 68, 48, 28, 8]
-        let radii: [CGFloat] = [66, 66, 66, 66, 116, 116, 116, 116, 116]
+        // 钮 30、双环 66/116 拉开；列表（队列）钮已删
+        // （Miller 2026-12-12），剩 8 钮双环各 4 角度均布。
+        let angles: [CGFloat] = [84, 56, 28, 0, 88, 62, 36, 10]
+        let radii: [CGFloat] = [66, 66, 66, 66, 116, 116, 116, 116]
         for (i, b) in buttons.enumerated() {
             let target: CGPoint
             if open {
