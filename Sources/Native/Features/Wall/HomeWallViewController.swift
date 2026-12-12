@@ -1374,6 +1374,14 @@ final class HomeWallViewController: UIViewController,
         return wallLayout.instances.count
     }
 
+#if STORE_EDITION
+    // 预加载后可能错过灯光广播，上屏前按最新状态同步。
+    func collectionView(_ collectionView: UICollectionView,
+                        willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        (cell as? WallPosterCell)?.applyLight82(animated: false)
+    }
+#endif
+
     func collectionView(_ collectionView: UICollectionView,
                         cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(

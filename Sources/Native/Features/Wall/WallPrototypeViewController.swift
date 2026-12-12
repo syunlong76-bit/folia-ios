@@ -4781,6 +4781,14 @@ final class WallPrototypeViewController: UIViewController,
         return wallLayout.instances.count
     }
 
+#if STORE_EDITION
+    // 预加载后可能错过灯光广播，上屏前按最新状态同步。
+    func collectionView(_ collectionView: UICollectionView,
+                        willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        (cell as? WallPosterCell)?.applyLight82(animated: false)
+    }
+#endif
+
     func collectionView(_ collectionView: UICollectionView,
                         cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         // port91（任务 8）：B 唱片架格（大封面＋爱心＋➕＋在播标识）。
@@ -6266,7 +6274,7 @@ final class WallPosterCell: UICollectionViewCell {
         storeDepthGradient.endPoint = CGPoint(x: 1, y: 1)
         storeDepthView.layer.addSublayer(storeDepthGradient)
         storeDepthView.isUserInteractionEnabled = false
-        shadowView.insertSubview(storeDepthView, aboveSubview: lightDimView82)
+        shadowView.insertSubview(storeDepthView, belowSubview: lightDimView82)
 #endif
         titleLabel.font = .systemFont(ofSize: 10, weight: .medium)
         titleLabel.textColor = .white
@@ -6581,6 +6589,14 @@ final class WallPosterCell: UICollectionViewCell {
         // transform 设帧再原样挂回（对带 transform 视图设
         // frame 行为未定义，必须绕开）。
         coverContainer85.frame = shadowView.bounds
+#if STORE_EDITION
+        // 外扩部分也要压暗。旋转时共用同一几何，聚焦缩放期间不写 frame。
+        let coverRect = coverContainer85.bounds.insetBy(dx: -1, dy: -1)
+        imageView.bounds.size = coverRect.size
+        imageView.center = CGPoint(x: coverRect.midX, y: coverRect.midY)
+        lightDimView82.bounds.size = coverRect.size
+        lightDimView82.center = imageView.center
+#else
         if imageView.frame.size != coverContainer85.bounds.size {
             let zoom = imageView.transform
             imageView.transform = .identity
@@ -6588,6 +6604,7 @@ final class WallPosterCell: UICollectionViewCell {
             imageView.transform = zoom
         }
         lightDimView82.frame = shadowView.bounds
+#endif
 #if STORE_EDITION
         storeFunctionView?.frame = shadowView.bounds
         // v1.12 小缝隙打补丁：卡片直角＋封面四边各外扩
@@ -6615,10 +6632,6 @@ final class WallPosterCell: UICollectionViewCell {
         storeDepthView.frame = shadowView.bounds
         storeDepthGradient.frame = shadowView.bounds
         storeDepthGradient.opacity = [0.55, 0.75, 0.92, 1.0][tier]
-        if imageView.transform == .identity {
-            imageView.frame = coverContainer85.bounds
-                .insetBy(dx: -1, dy: -1)
-        }
         storeStackEdge.frame = contentView.bounds.insetBy(dx: 3, dy: 3)
             .offsetBy(dx: 3, dy: -3)
         // v1.13 批注：图钉全部去掉，立体无缝封面整页填满
@@ -6867,7 +6880,8 @@ final class WallPosterCell: UICollectionViewCell {
                         // cell 已被复用给别的 entry（currentUrl
                         // 已立）时不许覆盖新内容。
                         guard self.currentUrl == nil else { return }
-                        self.configure(entry: retryEntry, tier: retryTier)
+                        guard !Task.isCancelled, self.lightEntryId82 == retryEntry.id else { return }
+                        self.configure(entry: retryEntry, tier: retryTier, wall: wall)
                     }
                 }
             }
@@ -6959,6 +6973,7 @@ final class WallPosterCell: UICollectionViewCell {
                 self.lightDimView82.alpha = target
             }
         } else {
+            lightDimView82.layer.removeAnimation(forKey: "opacity")
             lightDimView82.alpha = target
         }
         let focused = !WallLight82.isOn && WallLight82.focusEnabled82
@@ -7084,9 +7099,15 @@ final class WallPosterCell: UICollectionViewCell {
                            options: [.allowUserInteraction,
                                      .beginFromCurrentState]) {
                 self.imageView.transform = target
+#if STORE_EDITION
+                self.lightDimView82.transform = target
+#endif
             }
         } else {
             imageView.transform = target
+#if STORE_EDITION
+            lightDimView82.transform = target
+#endif
         }
         // (85) light85 存活见证：落定后 0.6s 读 transform
         // 实际值——仍为目标 scale＝放大存活；被布局吃掉
@@ -7174,6 +7195,9 @@ final class WallPosterCell: UICollectionViewCell {
         lightZoomed83 = false
         layer.zPosition = 0
         imageView.transform = .identity
+#if STORE_EDITION
+        lightDimView82.transform = .identity
+#endif
         imageView.image = nil
         stopPlaceholderPulse()
         contentView.alpha = 1

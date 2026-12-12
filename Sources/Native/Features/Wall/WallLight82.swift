@@ -55,7 +55,7 @@ enum WallLight82 {
     /// 点砖是否被聚焦消费（consumeTapIfNeeded）与焦点放大。
     static func dimAlpha(wall: String, entryId: String) -> CGFloat {
         if isOn { return 0 }
-        return focusByWall[wall] == entryId ? 0 : 0.78
+        return focusEnabled82 && focusByWall[wall] == entryId ? 0 : 0.78
     }
 
     /// 控制台灯钮切换入口（落 light82 见证＋广播）。
@@ -133,6 +133,7 @@ enum WallLight82 {
         }
         for (index, cell) in sorted.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(index) * 0.045) {
+                guard WallLight82.isOn else { return }
                 cell.applyLight82(animated: true)
                 cell.playLightFlash82()
             }
