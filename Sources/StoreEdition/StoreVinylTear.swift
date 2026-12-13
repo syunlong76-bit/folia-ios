@@ -1197,7 +1197,7 @@ private final class VinylInnerDrawView: UIView {
 
 // MARK: - 唱片（沟纹＋静态反光楔＋中心标真专辑图＋中孔）
 
-private final class VinylDiscView: UIView {
+final class VinylDiscView: UIView {
     private let rotor = UIView()
     private let grooves = VinylGrooveDrawView()
     private let label = UIImageView()

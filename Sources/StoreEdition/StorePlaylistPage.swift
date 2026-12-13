@@ -1,5 +1,6 @@
 #if STORE_EDITION
 import MusicKit
+import Combine
 import UIKit
 
 /// v1.6 商店版歌单页（Miller 2026-12-11 18:33：列表展示全
@@ -63,11 +64,19 @@ final class StorePlaylistPageViewController: UIViewController,
         super.viewDidLoad()
         view.backgroundColor = .black
         overrideUserInterfaceStyle = .dark
-        EdgeBack101.install(on: self, page: "store-playlist16") { [weak self] in
+        let edge = EdgeBack101.install(on: self, page: "store-playlist16") { [weak self] in
             self?.dismiss(animated: true)
         }
         buildTopBar()
         buildCollection()
+        if let pan = edge.pan { collection.panGestureRecognizer.require(toFail:pan) }
+        trackObserver = PlaybackEngine.shared.$currentTrack.receive(on:DispatchQueue.main)
+            .sink { [weak self] track in
+                guard let self, self.mode == 1 else { return }
+                for case let cell as StoreTrackCell16 in self.collection.visibleCells {
+                    cell.highlightPlaying(track?.id)
+                }
+            }
         buildDeck()
         spinner.color = .white
         spinner.translatesAutoresizingMaskIntoConstraints = false
@@ -193,6 +202,7 @@ final class StorePlaylistPageViewController: UIViewController,
 
     private func switchMode(_ i: Int) {
         guard i != mode else { return }
+        collapseRows()
         mode = i
         Breadcrumbs.log("store.playlist16 mode=\(i)")
         UIView.transition(with: collection, duration: 0.35,
@@ -265,6 +275,7 @@ final class StorePlaylistPageViewController: UIViewController,
     }
 
     private func applyFilter(_ text: String) {
+        expandedRows = 0..<0
         let q = text.trimmingCharacters(in: .whitespaces)
         filtered = tracks.indices.filter { i in
             q.isEmpty
@@ -307,11 +318,74 @@ final class StorePlaylistPageViewController: UIViewController,
 
     // MARK: 集合与四形态布局
 
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell,
+                        forItemAt indexPath: IndexPath) {
+        guard expandedRows.contains(indexPath.item), !UIAccessibility.isReduceMotionEnabled else { return }
+        var fold = CATransform3DIdentity
+        fold.m34 = -1 / 550
+        cell.layer.transform = CATransform3DRotate(fold,-82 * .pi/180,1,0,0)
+        UIView.animate(withDuration:0.38,delay:0,usingSpringWithDamping:0.88,initialSpringVelocity:0,
+                       options:[.beginFromCurrentState,.allowUserInteraction]) {
+            cell.layer.transform = CATransform3DIdentity
+        }
+    }
+
+    private var trackObserver: AnyCancellable?
+    private var expandedRows: Range<Int> = 0..<0
+    private func collapseRows() {
+        filtered.removeSubrange(expandedRows)
+        expandedRows = 0..<0
+    }
+
+    @objc private func held(_ g: UILongPressGestureRecognizer) {
+        if g.state == .cancelled || g.state == .failed { Breadcrumbs.log("v4.album.cancel") }
+        guard g.state == .began, mode < 2,
+              let path = collection.indexPathForItem(at: g.location(in: collection)),
+              let cell = collection.cellForItem(at: path) as? StoreTrackCell16 else { return }
+        Breadcrumbs.log("v4.album.begin mode=\(mode)")
+        let selected = filtered[path.item]
+        let t = tracks[selected]
+        let ids = tracks.indices.filter {
+            wallId.hasPrefix("am_album_") || $0 == selected ||
+                (!t.album.isEmpty && tracks[$0].album == t.album && tracks[$0].artist == t.artist)
+        }
+        if mode == 1 {
+            let closing = !expandedRows.isEmpty
+            let first = path.item + 1
+            let rows = closing ? expandedRows : (first..<(first+ids.count))
+            let paths = rows.map { IndexPath(item:$0,section:0) }
+            collection.performBatchUpdates {
+                if closing {
+                    self.collapseRows()
+                    self.collection.deleteItems(at:paths)
+                } else {
+                    self.expandedRows = rows
+                    self.filtered.insert(contentsOf:ids,at:first)
+                    self.collection.insertItems(at:paths)
+                }
+            } completion: { [weak self] _ in
+                guard let self, !closing, self.expandedRows == rows else { return }
+                self.collection.scrollToItem(at:path,at:.top,animated:!UIAccessibility.isReduceMotionEnabled)
+            }
+        } else {
+            let book = StoreSleeve(image:cell.coverImage,tracks:ids.map { tracks[$0] }) { [weak self] row in
+                self?.play(at:ids[row])
+            }
+            present(book,animated:true)
+        }
+        Breadcrumbs.log("v4.album.end")
+    }
+
     private func buildCollection() {
         let layout = UICollectionViewFlowLayout()
         collection = UICollectionView(frame: .zero,
                                       collectionViewLayout: layout)
         collection.backgroundColor = .clear
+        let hold = UILongPressGestureRecognizer(target:self,action:#selector(held))
+        hold.minimumPressDuration = 0.46
+        hold.allowableMovement = 6
+        collection.addGestureRecognizer(hold)
+        collection.register(UICollectionViewCell.self,forCellWithReuseIdentifier:"albumRow")
         collection.dataSource = self
         collection.delegate = self
         collection.register(StoreTrackCell16.self,
@@ -321,16 +395,17 @@ final class StorePlaylistPageViewController: UIViewController,
         collection.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(collection)
         NSLayoutConstraint.activate([
-            collection.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            collection.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            collection.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            collection.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             collection.topAnchor.constraint(
                 equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 58),
-            collection.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            collection.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
         ])
         applyLayout()
     }
 
     private func applyLayout() {
+        collection.backgroundColor = mode == 1 ? UIColor(white:0.095,alpha:1) : .clear
         let layout = UICollectionViewFlowLayout()
         switch mode {
         case 0: // 网格
@@ -342,7 +417,7 @@ final class StorePlaylistPageViewController: UIViewController,
             collection.isPagingEnabled = false
         case 1: // 列表
             layout.scrollDirection = .vertical
-            layout.minimumLineSpacing = 4
+            layout.minimumLineSpacing = 7
             layout.sectionInset = UIEdgeInsets(
                 top: 8, left: 16, bottom: 120, right: 16)
             collection.isPagingEnabled = false
@@ -383,11 +458,29 @@ final class StorePlaylistPageViewController: UIViewController,
         -> UICollectionViewCell {
         let trackIndex = filtered[indexPath.item]
         let track = tracks[trackIndex]
+        if expandedRows.contains(indexPath.item) {
+            let cell = cv.dequeueReusableCell(withReuseIdentifier:"albumRow",for:indexPath)
+            var config = UIListContentConfiguration.cell()
+            let n = indexPath.item-expandedRows.lowerBound+1
+            config.text = String(format:"%02d   ",n)+track.title
+            config.textProperties.color = .white
+            config.image = UIImage(systemName:"play.fill")
+            config.imageProperties.tintColor = .white
+            if n == 1 { config.secondaryText = track.album+" · "+track.artist }
+            cell.contentConfiguration = config
+            return cell
+        }
         if mode == 3 {
             let cell = cv.dequeueReusableCell(
                 withReuseIdentifier: "poster16",
                 for: indexPath) as! StorePosterCell16
             cell.configure(track: track)
+            cell.onDesign = { [weak self,weak cell] in
+                guard let self, let image = cell?.coverImage else { return }
+                let studio = StorePrint(track:track,image:image)
+                cell?.followArtwork { [weak studio] image in studio?.updateArt(image) }
+                self.present(studio,animated:true)
+            }
             return cell
         }
         let cell = cv.dequeueReusableCell(
@@ -404,6 +497,12 @@ final class StorePlaylistPageViewController: UIViewController,
 
     func collectionView(_ cv: UICollectionView,
                         didSelectItemAt indexPath: IndexPath) {
+        if mode == 1 && !expandedRows.isEmpty && !expandedRows.contains(indexPath.item) {
+            let paths = expandedRows.map { IndexPath(item:$0,section:0) }
+            collapseRows()
+            cv.deleteItems(at:paths)
+            return
+        }
         let cell = cv.cellForItem(at: indexPath)
         let image = (cell as? StoreTrackCell16)?.coverImage
             ?? (cell as? StorePosterCell16)?.coverImage
@@ -420,7 +519,7 @@ final class StorePlaylistPageViewController: UIViewController,
             let side = (w - 32 - 24) / 3
             return CGSize(width: side, height: side + 42)
         case 1:
-            return CGSize(width: w - 32, height: 76)
+            return CGSize(width: w - 32, height: expandedRows.contains(indexPath.item) ? 56 : 70)
         case 2:
             let side = (w - 32 - 14) / 2
             return CGSize(width: side, height: side + 64)
@@ -440,9 +539,20 @@ extension StorePlaylistPageViewController: UISearchBarDelegate {
 }
 
 /// 封面图加载（与墙面同通路：直连＋降档重试＋MP 兜底）。
-private func storeLoadCover16(into imageView: UIImageView,
+private final class StoreArtworkView: UIImageView {
+    var request = UUID()
+    var didLoad: ((UIImage) -> Void)?
+    override var image: UIImage? {
+        didSet { if let image { didLoad?(image) } }
+    }
+}
+
+private func storeLoadCover16(into imageView: StoreArtworkView,
                               track: FoliaTrack) {
-    imageView.image = nil
+    let token = UUID()
+    imageView.didLoad = nil
+    imageView.request = token
+    imageView.image = NativeCoverLoader.shared.placeholderImage(for:track.id)
     imageView.backgroundColor = UIColor(white: 0.16, alpha: 1)
     guard let raw = track.artworkURL?.absoluteString,
           let urlString = NativeCoverLoader.shared
@@ -462,7 +572,7 @@ private func storeLoadCover16(into imageView: UIImageView,
         let image = await NativeCoverLoader.shared
             .image(for: urlString, tier: 512)
         await MainActor.run {
-            guard let imageView else { return }
+            guard let imageView, imageView.request == token else { return }
             if let image {
                 imageView.image = image
             } else if let mp = StoreMediaCover.image(
@@ -476,8 +586,9 @@ private func storeLoadCover16(into imageView: UIImageView,
 /// 网格/列表/拍立得共用 cell（mode 切排版）。
 final class StoreTrackCell16: UICollectionViewCell {
     var onPlay: (() -> Void)?
+    private let spine = CAGradientLayer()
     private let indexLabel = UILabel()
-    private let cover = UIImageView()
+    private let cover = StoreArtworkView()
     var coverImage: UIImage? { cover.image }
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
@@ -488,7 +599,18 @@ final class StoreTrackCell16: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        indexLabel.font = .systemFont(ofSize: 15)
+        spine.colors = [0.34,0.06,-0.13,-0.33,0.2,-0.6].map {
+            UIColor(white:$0 < 0 ? 0 : 1,alpha:CGFloat(abs($0))).cgColor
+        }
+        spine.locations = [0,0.08,0.48,0.91,0.94,1]
+        spine.cornerRadius = 5
+        contentView.layer.insertSublayer(spine,at:0)
+        indexLabel.font = .monospacedDigitSystemFont(ofSize:13,weight:.regular)
+        indexLabel.adjustsFontSizeToFitWidth = true
+        indexLabel.layer.borderColor = UIColor.white.withAlphaComponent(0.5).cgColor
+        indexLabel.layer.borderWidth = 1
+        indexLabel.layer.cornerRadius = 16
+        indexLabel.clipsToBounds = true
         indexLabel.textColor = UIColor.white.withAlphaComponent(0.45)
         indexLabel.textAlignment = .center
         cover.contentMode = .scaleAspectFill
@@ -519,12 +641,23 @@ final class StoreTrackCell16: UICollectionViewCell {
     func configure(track: FoliaTrack, index: Int, mode: Int) {
         self.mode = mode
         trackId = track.id
+        spine.isHidden = mode != 1
+        let seed = track.album.isEmpty ? track.title : track.album
+        let hue = seed.utf8.reduce(0) { ($0*31+Int($1))%360 }
+        spine.backgroundColor = UIColor(hue:CGFloat(hue)/360,saturation:0.36,brightness:0.43,alpha:1).cgColor
+        highlightPlaying(PlaybackEngine.shared.currentTrack?.id)
         indexLabel.text = String(format: "%02d", index + 1)
         titleLabel.text = track.title
         artistLabel.text = track.artist
         refreshHeart()
         storeLoadCover16(into: cover, track: track)
         setNeedsLayout()
+    }
+
+    func highlightPlaying(_ id: String?) {
+        let active = id != nil && id == trackId
+        indexLabel.textColor = active ? .black : .white
+        indexLabel.backgroundColor = active ? .white : .clear
     }
 
     private func refreshHeart() {
@@ -559,19 +692,17 @@ final class StoreTrackCell16: UICollectionViewCell {
             heartButton.isHidden = false
             plusButton.isHidden = false
             contentView.backgroundColor = .clear
-            cover.layer.cornerRadius = 10
-            indexLabel.frame = CGRect(x: 0, y: 0, width: 36, height: b.height)
-            cover.frame = CGRect(x: 42, y: 6, width: 64, height: 64)
-            heartButton.frame = CGRect(x: b.width - 84, y: (b.height - 36) / 2,
-                                       width: 36, height: 36)
-            plusButton.frame = CGRect(x: b.width - 42, y: (b.height - 36) / 2,
-                                      width: 36, height: 36)
-            titleLabel.frame = CGRect(x: 118, y: 14,
-                                      width: b.width - 118 - 92, height: 24)
-            artistLabel.frame = CGRect(x: 118, y: 40,
-                                       width: b.width - 118 - 92, height: 20)
-            titleLabel.font = .systemFont(ofSize: 17, weight: .medium)
-            artistLabel.font = .systemFont(ofSize: 14)
+            contentView.layer.cornerRadius = 5
+            spine.frame = b
+            cover.layer.cornerRadius = 1
+            cover.frame = CGRect(x:7,y:6,width:58,height:58)
+            indexLabel.frame = CGRect(x:b.width-42,y:19,width:32,height:32)
+            heartButton.frame = CGRect(x:b.width-134,y:13,width:44,height:44)
+            plusButton.frame = CGRect(x:b.width-90,y:13,width:44,height:44)
+            titleLabel.frame = CGRect(x:78,y:12,width:max(1,b.width-212),height:24)
+            artistLabel.frame = CGRect(x:78,y:39,width:max(1,b.width-212),height:18)
+            titleLabel.font = .systemFont(ofSize:17,weight:.semibold)
+            artistLabel.font = .systemFont(ofSize:13)
         case 2: // 拍立得：白框＋下方歌名歌手
             indexLabel.isHidden = true
             heartButton.isHidden = true
@@ -611,7 +742,10 @@ final class StoreTrackCell16: UICollectionViewCell {
 
 /// 海报形态 cell：整页大封面＋歌名歌手（左右滑选歌，点按起播）。
 final class StorePosterCell16: UICollectionViewCell {
-    private let cover = UIImageView()
+    var onDesign: (() -> Void)?
+    func followArtwork(_ action: @escaping (UIImage) -> Void) { cover.didLoad = action }
+    private let design = UIButton(type:.system)
+    private let cover = StoreArtworkView()
     var coverImage: UIImage? { cover.image }
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
@@ -620,13 +754,19 @@ final class StorePosterCell16: UICollectionViewCell {
         super.init(frame: frame)
         cover.contentMode = .scaleAspectFill
         cover.clipsToBounds = true
+        design.setImage(UIImage(systemName:"photo.artframe"),for:.normal)
+        design.tintColor = .white
+        design.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        design.layer.cornerRadius = 23
+        design.accessibilityLabel = "海报样式"
+        design.addAction(UIAction { [weak self] _ in self?.onDesign?() },for:.touchUpInside)
         cover.layer.cornerRadius = 12
         titleLabel.font = .systemFont(ofSize: 30, weight: .bold)
         titleLabel.textColor = .white
         titleLabel.numberOfLines = 2
         artistLabel.font = .systemFont(ofSize: 17)
         artistLabel.textColor = UIColor.white.withAlphaComponent(0.6)
-        for v in [cover, titleLabel, artistLabel] {
+        for v in [cover, titleLabel, artistLabel, design] {
             contentView.addSubview(v)
         }
     }
@@ -642,15 +782,14 @@ final class StorePosterCell16: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         let b = contentView.bounds
-        let landscape = b.width > b.height
-        let side = landscape ? min(b.height - 140, b.width * 0.5)
-                             : b.width - 56
-        cover.frame = CGRect(x: (b.width - side) / 2, y: 24,
-                             width: side, height: side)
-        titleLabel.frame = CGRect(x: 28, y: 24 + side + 20,
-                                  width: b.width - 56, height: 76)
-        artistLabel.frame = CGRect(x: 28, y: 24 + side + 102,
-                                   width: b.width - 56, height: 24)
+        let wide = b.width > b.height
+        let side = max(1,min(b.width-56,b.height-(wide ? 32 : 216)))
+        cover.frame = CGRect(x:wide ? 24 : (b.width-side)/2,y:16,width:side,height:side)
+        let x = wide ? cover.frame.maxX+20 : 28
+        let y = wide ? max(0,b.midY-72) : cover.frame.maxY+12
+        titleLabel.frame = CGRect(x:x,y:y,width:b.width-x-20,height:74)
+        artistLabel.frame = CGRect(x:x,y:y+76,width:b.width-x-20,height:24)
+        design.frame = CGRect(x:12,y:12,width:46,height:46)
     }
 }
 #endif

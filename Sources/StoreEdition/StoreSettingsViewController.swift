@@ -412,10 +412,10 @@ final class StoreSettingsViewController: UIViewController {
                            get: @escaping () -> Bool,
                            set: @escaping (Bool) -> Void) -> UIView {
         let (row, h) = rowBase(icon, title, sub)
-        let sw = UISwitch()
-        sw.isOn = get()
-        sw.onTintColor = .systemPurple
-        sw.addAction(UIAction { _ in set(sw.isOn) }, for: .valueChanged)
+        let sw = StoreGlassSwitch(get(), title: title)
+        sw.addAction(UIAction { [weak sw] _ in
+            if let sw { set(sw.isOn) }
+        }, for: .valueChanged)
         h.addArrangedSubview(sw)
         return row
     }
