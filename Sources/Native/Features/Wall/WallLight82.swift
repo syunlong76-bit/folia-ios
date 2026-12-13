@@ -55,7 +55,11 @@ enum WallLight82 {
     /// 点砖是否被聚焦消费（consumeTapIfNeeded）与焦点放大。
     static func dimAlpha(wall: String, entryId: String) -> CGFloat {
         if isOn { return 0 }
+#if STORE_EDITION
+        return 0.18
+#else
         return focusEnabled82 && focusByWall[wall] == entryId ? 0 : 0.78
+#endif
     }
 
     /// 控制台灯钮切换入口（落 light82 见证＋广播）。
@@ -105,10 +109,15 @@ enum WallLight82 {
     /// 消费（点亮/转移），宿主不再走原动作；已亮砖再点返
     /// 回 false 放行原动作。开灯态恒 false。
     static func consumeTapIfNeeded(wall: String, entryId: String) -> Bool {
+#if STORE_EDITION
+        // 商店版关灯只改变亮度，首点仍走宿主选择逻辑。
+        return false
+#else
         if isOn || !focusEnabled82 { return false }
         if focusByWall[wall] == entryId { return false }
         setFocus(wall: wall, entryId: entryId)
         return true
+#endif
     }
 
     // MARK: 宿主辅助（两墙共用，cell 均为 WallPosterCell）

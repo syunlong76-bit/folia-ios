@@ -1382,6 +1382,17 @@ final class HomeWallViewController: UIViewController,
     }
 #endif
 
+    private func gridCoverExtent(_ frame: CGRect) -> CGFloat {
+#if STORE_EDITION
+        switch StoreFunctionCard.homeMode {
+        case 1: return frame.height
+        case 2: return max(1, frame.width - 16)
+        default: break
+        }
+#endif
+        return max(frame.width, frame.height)
+    }
+
     func collectionView(_ collectionView: UICollectionView,
                         cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(
@@ -1391,15 +1402,22 @@ final class HomeWallViewController: UIViewController,
             let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame ?? .zero
             // (84) 修 a：单源（网格无相机：世界边长＝帧边长、cameraScale=1）。
             let pixelExtent = NativeCoverLoader.wallPixelExtent(
-                worldExtent: Double(max(frame.width, frame.height)), cameraScale: 1)
+                worldExtent: Double(gridCoverExtent(frame)), cameraScale: 1)
             let tier = entry.picUrl.map { NativeCoverLoader.wallTier(raw: $0, pixelExtent: pixelExtent) }
                 ?? NativeCoverLoader.tier(forPixelExtent: pixelExtent)
+#if STORE_EDITION
+            cell.storeHomeMode = StoreFunctionCard.homeMode
+#endif
             cell.configure(entry: entry, tier: tier, wall: "home")
             cell.playEntranceIfNeeded(key: entry.id)
             // (62) 网格卡片样式消费：最小透明度（cell alpha 下限由
             // 设置给，呈现取 max）＋3D 卡片（透视倾斜＋高光近似：
             // 绕 X 轴轻倾 6°、m34 透视，诚实近似非真 3D 渲染）。
+#if STORE_EDITION
+            cell.alpha = 1
+#else
             cell.alpha = CGFloat(SettingsStore.gridCardMinOpacity)
+#endif
             if SettingsStore.grid3DCardStyle {
                 var transform = CATransform3DIdentity
                 transform.m34 = -1.0 / 600
@@ -1438,7 +1456,7 @@ final class HomeWallViewController: UIViewController,
                 let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame ?? .zero
                 // (84) 修 a：单源（网格 cameraScale=1）。
                 let pixelExtent = NativeCoverLoader.wallPixelExtent(
-                    worldExtent: Double(max(frame.width, frame.height)), cameraScale: 1)
+                    worldExtent: Double(gridCoverExtent(frame)), cameraScale: 1)
                 let tier = NativeCoverLoader.wallTier(raw: pic, pixelExtent: pixelExtent)
                 guard let urlString = NativeCoverLoader.shared.proxiedURLString(pic, tier: tier)
                 else { continue }
@@ -4282,6 +4300,18 @@ extension HomeWallViewController {
     /// 控制台→ConsolePanel82、视图四形态→歌单页视图键、
     /// 上一首/播放/下一首→队列/引擎（与缝底三键同路）。
     /// 书库标题翻档与折叠缝随缝取消（无缝可翻/可折）。
+    private func applyStoreHomeMode(_ mode: Int) {
+        guard let grid = gridCollectionView, (0...3).contains(mode) else { return }
+        if storeVinylOn { storeThemeChanged11() }
+        StoreFunctionCard.homeMode = mode
+        if !seamGridMode { seamToggleLayout() }
+        grid.collectionViewLayout.invalidateLayout()
+        grid.reloadData()
+        grid.setContentOffset(CGPoint(x: -grid.adjustedContentInset.left,
+                                      y: -grid.adjustedContentInset.top), animated: false)
+        Breadcrumbs.log("store.home layout=\(mode) grid=\(seamGridMode)")
+    }
+
     private func installStoreFunctionCard16() {
         StoreFunctionCard.handler = { [weak self] action in
             guard let self else { return }
@@ -4332,18 +4362,7 @@ extension HomeWallViewController {
                 ConsolePanel82.present(from: self)
             case "layout0", "layout1", "layout2", "layout3":
                 let mode = Int(action.suffix(1)) ?? 0
-                UserDefaults.standard.set(mode,
-                    forKey: "store.playlistViewMode16")
-                if mode < 3 {
-                    UserDefaults.standard.set(mode,
-                        forKey: "foliaPlaylistLayout91")
-                } else {
-                    UserDefaults.standard.set(true,
-                        forKey: "foliaPosterRequest110")
-                }
-                Breadcrumbs.log("store.funccard layout=\(mode)")
-                self.collectionView.reloadData()
-                self.gridCollectionView?.reloadData()
+                self.applyStoreHomeMode(mode)
             case "prev":
                 QueueManager.shared.playPrevious()
             case "play":
@@ -4384,7 +4403,11 @@ extension HomeWallViewController {
                                 : "墙面形态：照片墙（切网格）",
             style: .default) { [weak self] _ in
                 guard let self else { return }
+                StoreFunctionCard.homeMode = 0
                 self.seamToggleLayout()
+                self.gridCollectionView?.collectionViewLayout.invalidateLayout()
+                self.gridCollectionView?.reloadData()
+                self.collectionView.reloadData()
                 Breadcrumbs.log("store.entry19 grid=\(self.seamGridMode ? 1 : 0)")
             })
         sheet.addAction(UIAlertAction(
@@ -4419,7 +4442,7 @@ extension HomeWallViewController {
                 Breadcrumbs.log("store.entry19 recent=open")
             })
         sheet.addAction(UIAlertAction(
-            title: WallLight82.isOn ? "灯：开（关灯聚焦）" : "灯：关（开灯整墙亮）",
+            title: WallLight82.isOn ? "灯：开（关灯）" : "灯：关（开灯）",
             style: .default) { _ in
                 let next = !WallLight82.isOn
                 WallLight82.setOn(next, source: "store-more19")
@@ -4806,8 +4829,8 @@ extension HomeWallViewController {
             self.collectionView.transform = .identity
         } completion: { [weak self] _ in
             guard let self else { return }
-            grid.isHidden = !showGrid
-            self.collectionView.isHidden = showGrid
+            grid.isHidden = !self.seamGridMode
+            self.collectionView.isHidden = self.seamGridMode
             grid.alpha = 1
             self.collectionView.alpha = 1
             // (61) 第 1.5 条 trace 接线：布局切换完成收口（入口
@@ -4826,6 +4849,29 @@ extension HomeWallViewController {
         // (62) 网格卡片项消费：卡片最小尺寸决定列数下限；正方形
         // 开关关时卡片改 4:5 竖幅；全画幅封面开时列数按整宽算。
         let width = collectionView.bounds.width
+#if STORE_EDITION
+        if let flow = collectionViewLayout as? UICollectionViewFlowLayout {
+            let inset = collectionView.adjustedContentInset
+            let usable = max(1, floor(width - inset.left - inset.right
+                - flow.sectionInset.left - flow.sectionInset.right))
+            let mode = StoreFunctionCard.homeMode
+            if entries.indices.contains(indexPath.item),
+               entries[indexPath.item].id == StoreFunctionCard.entryId {
+                return CGSize(width: usable, height: 128)
+            }
+            switch mode {
+            case 1: return CGSize(width: usable, height: 76)
+            case 2:
+                let columns = max(1, floor((usable + 10) / 155))
+                let side = floor((usable + 10) / columns) - 10
+                return CGSize(width: side, height: side + 46)
+            case 3:
+                let side = min(usable, max(1, floor(collectionView.bounds.height * 0.65)))
+                return CGSize(width: side, height: floor(side * 1.25))
+            default: break
+            }
+        }
+#endif
         let bleed = SettingsStore.gridFullBleedCover
         let available = width - (bleed ? 0 : 28) - 20
         let minSide = CGFloat(SettingsStore.gridCardMinSize)

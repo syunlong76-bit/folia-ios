@@ -3,7 +3,7 @@ import UIKit
 #if STORE_EDITION
 private let storeStripH12: CGFloat = 0
 private let storeStripHL12: CGFloat = 0
-private let storeFxH12: CGFloat = 0
+private let storeFxH12: CGFloat = 44
 #else
 private let storeStripH12: CGFloat = 86
 private let storeStripHL12: CGFloat = 82
@@ -415,7 +415,7 @@ final class ConsolePanel82: UIViewController,
         mainView87.addSubview(polaroidZone90)
 #if STORE_EDITION
         // v1.12（图五标注）：下方正在播放条带去掉、底部
-        // 特效行删除，高度归零不留空档。
+        // 特效行只恢复雪花和刮风。
         stripScroll87.isHidden = true
         clearButton.isHidden = true
 #endif
@@ -563,11 +563,14 @@ final class ConsolePanel82: UIViewController,
         let fxLabels = ["烟花", "孔明灯", "下雪", "刮风"]
         fxButtons87 = []
         for (index, kind) in fxKinds.enumerated() {
+#if STORE_EDITION
+            guard index >= 2 else { continue }
+#endif
             let button = UIButton(type: .system)
             button.setImage(DeckGlyph82.image(kind, pointSize: 16), for: .normal)
             button.tintColor = .white
             button.backgroundColor = UIColor.white.withAlphaComponent(0.10)
-            button.layer.cornerRadius = 15
+            button.layer.cornerRadius = storeFxH12 / 2
             button.layer.borderWidth = 0.5
             button.layer.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
             button.accessibilityLabel = fxLabels[index]
@@ -575,13 +578,15 @@ final class ConsolePanel82: UIViewController,
             button.translatesAutoresizingMaskIntoConstraints = false
             button.addTarget(self, action: #selector(fxKindTapped87(_:)), for: .touchUpInside)
             NSLayoutConstraint.activate([
-                button.widthAnchor.constraint(equalToConstant: 30),
-                button.heightAnchor.constraint(equalToConstant: 30),
+                button.widthAnchor.constraint(equalToConstant: storeFxH12),
+                button.heightAnchor.constraint(equalToConstant: storeFxH12),
             ])
+#if !STORE_EDITION
             fxGroup87.addArrangedSubview(button)
+#endif
             fxButtons87.append(button)
             // port91（任务 3）：特效钮面换 A4 玻璃面。
-            A4Chrome91.apply(to: button, cornerRadius: 15)
+            A4Chrome91.apply(to: button, cornerRadius: storeFxH12 / 2)
         }
         // 聚焦开关（30×18 胶囊、开态金底）并入同一行行尾。
         focusToggle89.isOn = WallLight82.focusEnabled82
@@ -590,16 +595,18 @@ final class ConsolePanel82: UIViewController,
         focusToggle89.onToggle = { [weak self] on in
             self?.focusToggled89(on)
         }
+#if STORE_EDITION
+        let fxRow90 = UIStackView(arrangedSubviews: fxButtons87)
+#else
         let fxRow90 = UIStackView(arrangedSubviews: [
             layers, segContainer, fxGroup87, focusToggle89])
+#endif
         fxRow90.axis = .horizontal
         fxRow90.alignment = .center
         fxRow90.distribution = .equalSpacing
         fxRow90.translatesAutoresizingMaskIntoConstraints = false
         mainView87.addSubview(fxRow90)
-#if STORE_EDITION
-        fxRow90.isHidden = true
-#endif
+
 
         // 底部行：灯钮＋帮助钮。
         lightSwitch.translatesAutoresizingMaskIntoConstraints = false
@@ -923,8 +930,8 @@ final class ConsolePanel82: UIViewController,
         guard !fxButtons87.isEmpty else { return }
         let keys95 = ["fw", "ln", "sn", "wd"]
         var frames95: [String: CGRect] = [:]
-        for (index, button) in fxButtons87.enumerated() where index < keys95.count {
-            frames95[keys95[index]] = button.convert(button.bounds, to: win)
+        for button in fxButtons87 where keys95.indices.contains(button.tag) {
+            frames95[keys95[button.tag]] = button.convert(button.bounds, to: win)
         }
         Self.fxFrames95 = frames95
     }
@@ -1557,7 +1564,8 @@ final class ConsolePanel82: UIViewController,
             UIColor(red: 0.49, green: 0.77, blue: 1, alpha: 1),
             UIColor(red: 0.37, green: 0.83, blue: 0.75, alpha: 1),
         ]
-        for (index, button) in fxButtons87.enumerated() {
+        for button in fxButtons87 {
+            let index = button.tag
             let on = states[index]
             button.tintColor = on ? colors[index] : .white
             button.backgroundColor = on

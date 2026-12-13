@@ -429,13 +429,20 @@ final class FxPanicWindow96: UIWindow {
         closeButton.accessibilityLabel = "关闭特效"
         closeButton.addTarget(self, action: #selector(panicClose96), for: .touchUpInside)
         vc.view.addSubview(closeButton)
+#if STORE_EDITION
+        // 避开右上方软轮盘和左侧返回边缘。
+        let horizontal = closeButton.leadingAnchor.constraint(
+            equalTo: vc.view.safeAreaLayoutGuide.leadingAnchor, constant: 64)
+#else
+        let horizontal = closeButton.trailingAnchor.constraint(
+            equalTo: vc.view.safeAreaLayoutGuide.trailingAnchor, constant: -16)
+#endif
         NSLayoutConstraint.activate([
             closeButton.widthAnchor.constraint(equalToConstant: 44),
             closeButton.heightAnchor.constraint(equalToConstant: 44),
             closeButton.topAnchor.constraint(
                 equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: 12),
-            closeButton.trailingAnchor.constraint(
-                equalTo: vc.view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            horizontal,
         ])
     }
 

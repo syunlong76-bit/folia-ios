@@ -20,6 +20,10 @@ import UIKit
 /// 动作经静态 handler 回宿主，与原缝回调同一落点。
 enum StoreFunctionCard {
     static let entryId = "store_function_card"
+    static var homeMode: Int {
+        get { min(3, max(0, UserDefaults.standard.integer(forKey: "store.homeViewMode"))) }
+        set { UserDefaults.standard.set(newValue, forKey: "store.homeViewMode") }
+    }
     /// 动作键：local/diary/search/settings/queue/more/console/
     /// layout0..3（网格/列表/拍立得/海报，视图循环钮发出）。
     static var handler: ((String) -> Void)?
@@ -154,8 +158,7 @@ final class StoreFunctionCardView: UIView {
                                 title: "视图", action: "layout-cycle")
         // 通用 handler 发 layout-cycle，宿主算下一形态。
         layout.addAction(UIAction { [weak self] _ in
-            let cur = UserDefaults.standard.integer(
-                forKey: "store.playlistViewMode16")
+            let cur = StoreFunctionCard.homeMode
             let next = (cur + 1) % 4
             Breadcrumbs.log("store.funccard tap=layout\(next)")
             StoreFunctionCard.handler?("layout\(next)")
@@ -196,10 +199,9 @@ final class StoreFunctionCardView: UIView {
         }
     }
 
-    /// 视图形态选中态与歌单页同一持久键（store.playlistViewMode16）。
+    /// 首页形态独立于歌单内的布局选择。
     func refreshLayoutSelection() {
-        let mode = min(max(UserDefaults.standard.integer(
-            forKey: "store.playlistViewMode16"), 0), 3)
+        let mode = StoreFunctionCard.homeMode
         var cfg = UIButton.Configuration.plain()
         cfg.image = UIImage(systemName: Self.layoutIcons[mode],
             withConfiguration: UIImage.SymbolConfiguration(

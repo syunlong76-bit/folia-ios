@@ -132,8 +132,7 @@ final class StoreSoftWheelView: UIView {
         if open { hubTapped() }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if action == "layout-cycle" {
-            let cur = UserDefaults.standard.integer(
-                forKey: "store.playlistViewMode16")
+            let cur = StoreFunctionCard.homeMode
             let next = (cur + 1) % 4
             Breadcrumbs.log("store.wheel tap=layout\(next)")
             StoreFunctionCard.handler?("layout\(next)")

@@ -6135,11 +6135,8 @@ final class WallPosterCell: UICollectionViewCell {
     /// v1.7：本砖当前是否功能卡（layoutSubviews 据此持续隐藏
     /// 标题/爱心/日记钮，不被通用布局复活盖住面板）。
     private var isStoreFunctionCard = false
-    /// 照片墙高低差立体感（Miller 2026-12-12）：对角受光
-    /// 渐变层（左上受光、右下暗角）盖封面不盖标题，
-    /// 与按面积分档的投影一起做层叠高低差。
-    private let storeDepthView = UIView()
-    private let storeDepthGradient = CAGradientLayer()
+    // 首页 flow 布局与照片墙共用复用池的卡片绘制逻辑。
+    var storeHomeMode = 0 { didSet { setNeedsLayout() } }
 #endif
     private var loadTask: Task<Void, Never>?
     /// (79) 第 3 条：URL 早退后的重配置重试计数（每次
@@ -6263,18 +6260,7 @@ final class WallPosterCell: UICollectionViewCell {
         storeStackEdge.isUserInteractionEnabled = false
         storeStackEdge.isHidden = true
         contentView.addSubview(storeStackEdge)
-        storeDepthGradient.colors = [
-            UIColor.white.withAlphaComponent(0.17).cgColor,
-            UIColor.clear.cgColor,
-            UIColor.clear.cgColor,
-            UIColor.black.withAlphaComponent(0.22).cgColor,
-        ]
-        storeDepthGradient.locations = [0, 0.30, 0.74, 1]
-        storeDepthGradient.startPoint = CGPoint(x: 0, y: 0)
-        storeDepthGradient.endPoint = CGPoint(x: 1, y: 1)
-        storeDepthView.layer.addSublayer(storeDepthGradient)
-        storeDepthView.isUserInteractionEnabled = false
-        shadowView.insertSubview(storeDepthView, belowSubview: lightDimView82)
+
 #endif
         titleLabel.font = .systemFont(ofSize: 10, weight: .medium)
         titleLabel.textColor = .white
@@ -6591,7 +6577,21 @@ final class WallPosterCell: UICollectionViewCell {
         coverContainer85.frame = shadowView.bounds
 #if STORE_EDITION
         // 外扩部分也要压暗。旋转时共用同一几何，聚焦缩放期间不写 frame。
-        let coverRect = coverContainer85.bounds.insetBy(dx: -1, dy: -1)
+        let mode = isStoreFunctionCard ? 0 : storeHomeMode
+        let list = mode == 1
+        let paper = mode == 2
+        let card = shadowView.bounds
+        shadowView.backgroundColor = paper ? UIColor(white: 0.97, alpha: 1)
+            : list ? UIColor(white: 0.14, alpha: 1) : .clear
+        let coverRect: CGRect
+        if list {
+            coverRect = CGRect(x: 0, y: 0, width: card.height, height: card.height)
+        } else if paper {
+            let side = max(1, card.width - 16)
+            coverRect = CGRect(x: 8, y: 8, width: side, height: side)
+        } else {
+            coverRect = card.insetBy(dx: -1, dy: -1)
+        }
         imageView.bounds.size = coverRect.size
         imageView.center = CGPoint(x: coverRect.midX, y: coverRect.midY)
         lightDimView82.bounds.size = coverRect.size
@@ -6629,14 +6629,8 @@ final class WallPosterCell: UICollectionViewCell {
         shadowView.layer.shadowPath = UIBezierPath(
             rect: contentView.bounds).cgPath
         layer.zPosition = controlsVisible ? 5 : CGFloat(tier) * 0.1
-        storeDepthView.frame = shadowView.bounds
-        storeDepthGradient.frame = shadowView.bounds
-        storeDepthGradient.opacity = [0.55, 0.75, 0.92, 1.0][tier]
         storeStackEdge.frame = contentView.bounds.insetBy(dx: 3, dy: 3)
             .offsetBy(dx: 3, dy: -3)
-        // v1.13 批注：图钉全部去掉，立体无缝封面整页填满
-        // （直角＋四边外扩 1pt 已在上方，书脊受光由
-        // lightDimView82 渐变承担）。
 #endif
         // port90（任务 23）：➕ 钮恒贴封面右上（距右/上 6）。
         diaryButton90.frame = CGRect(x: contentView.bounds.width - 30, y: 6,
@@ -6741,6 +6735,20 @@ final class WallPosterCell: UICollectionViewCell {
         }
         playingBadge.frame = CGRect(x: bounds.width - 30, y: 4, width: 24, height: 24)
 #if STORE_EDITION
+        titleLabel.textColor = paper ? .black : .white
+        subtitleLabel.textColor = titleLabel.textColor.withAlphaComponent(0.75)
+        titleLabel.layer.shadowOpacity = paper ? 0 : 0.8
+        subtitleLabel.layer.shadowOpacity = paper ? 0 : 0.8
+        titleLabel.font = .systemFont(ofSize: list ? 16 : paper ? 13 : 10, weight: .medium)
+        subtitleLabel.font = .systemFont(ofSize: list ? 13 : paper ? 11 : 9)
+        if (list || paper) && !controlsVisible {
+            let x = list ? card.height + 14 : 8
+            let y = list ? (card.height - (hasSubtitle ? 40 : 22)) / 2 : coverRect.maxY + 4
+            titleLabel.frame = CGRect(x: x, y: y, width: max(0, card.width - x - 10), height: 22)
+            subtitleLabel.frame = titleLabel.frame.offsetBy(dx: 0, dy: 19)
+            titleLabel.isHidden = false
+            subtitleLabel.isHidden = !hasSubtitle
+        }
         if isStoreFunctionCard {
             // v1.7：功能卡砖标题/副行/爱心/日记钮持续隐藏，
             // 末尾统一压住，不被上方通用布局赋值复活盖面板。
