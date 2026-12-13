@@ -16,7 +16,7 @@ final class StorePrint: UIViewController {
     private let tools = UIStackView()
     private let ratios = UISegmentedControl(items: ["3:4", "9:16", "长图"])
     private var index = 0
-    private let filters = CIContext(options: [.cacheIntermediates: false])
+    private lazy var filters = CIContext(options: [.cacheIntermediates: false])
 
     init(track: FoliaTrack, image: UIImage) {
         self.track = track
@@ -120,14 +120,20 @@ final class StorePrint: UIViewController {
 
     private func paint() {
         status.text = "\(index+1) / 20 · \(names[index])"
-        let heights: [CGFloat] = [1200,1600,2000]
-        let h = heights[ratios.selectedSegmentIndex]
+        preview.image = render(height: [1200,1600,2000][ratios.selectedSegmentIndex], scale: 1)
+    }
+
+    func albumPoster() -> UIImage {
+        render(height: 1200, scale: 0.6)
+    }
+
+    private func render(height h: CGFloat, scale: CGFloat) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
+        format.scale = scale
         format.opaque = true
         format.preferredRange = .standard
         let canvas = UIGraphicsImageRenderer(size: CGSize(width: 900, height: h), format: format)
-        preview.image = canvas.image { output in
+        return canvas.image { output in
             let c = output.cgContext
             let light = index % 3 == 1
             let paper = light ? UIColor(red: 0.97,green: 0.945,blue: 0.894,alpha: 1) : UIColor(white: 0.09,alpha: 1)

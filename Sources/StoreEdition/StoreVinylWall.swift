@@ -16,6 +16,15 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
         let picUrl: String?
     }
     var onPlay: ((Int) -> Void)?
+    var onAlbum: ((Int, UIImage?) -> Void)?
+    @objc private func sleeveHeld(_ gesture: UILongPressGestureRecognizer) {
+        if gesture.state == .began, items.indices.contains(selected) {
+            Breadcrumbs.log("store.vinyl.sleeve.begin")
+            onAlbum?(items[selected].index, sleeve.image)
+        } else if gesture.state == .failed || gesture.state == .cancelled {
+            Breadcrumbs.log("store.vinyl.sleeve.cancel")
+        }
+    }
 
     private var items: [Item] = []
     private var selected = 0
@@ -87,6 +96,8 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
         barTrack.layer.cornerRadius = 1.25
         barFill.backgroundColor = .white
         barFill.layer.cornerRadius = 1.25
+        sleeve.isUserInteractionEnabled = true
+        sleeve.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(sleeveHeld)))
         crate.showsHorizontalScrollIndicator = false
         crate.decelerationRate = .fast
         crate.delegate = self
@@ -153,6 +164,7 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
                     }
                 }
             }
+            card.onAlbum = { [weak self] image in self?.onAlbum?(item.index, image) }
             card.onTap = { [weak self] in self?.cardTapped(i) }
             card.onSwipeUp = { [weak self] in self?.fly(i) }
             crate.addSubview(card)
@@ -399,6 +411,15 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
 /// 唱片箱封套卡：纸纹占位色/真封面、书脊厚度、顶边受光。
 final class StoreVinylCardView: UIView {
     var onTap: (() -> Void)?
+    var onAlbum: ((UIImage?) -> Void)?
+    @objc private func held(_ gesture: UILongPressGestureRecognizer) {
+        if gesture.state == .began {
+            Breadcrumbs.log("store.vinyl.card.begin")
+            onAlbum?(imageView.image)
+        } else if gesture.state == .failed || gesture.state == .cancelled {
+            Breadcrumbs.log("store.vinyl.card.cancel")
+        }
+    }
     var onSwipeUp: (() -> Void)?
     private let imageView = UIImageView()
     private let spine = UIView()
@@ -418,8 +439,11 @@ final class StoreVinylCardView: UIView {
         addSubview(imageView)
         addSubview(spine)
         addSubview(topEdge)
-        addGestureRecognizer(UITapGestureRecognizer(
-            target: self, action: #selector(tapped)))
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.require(toFail: hold)
+        addGestureRecognizer(hold)
+        addGestureRecognizer(tap)
         let swipe = UISwipeGestureRecognizer(target: self,
                                              action: #selector(swipedUp))
         swipe.direction = .up

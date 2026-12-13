@@ -38,15 +38,15 @@ final class StoreSettingsViewController: UIViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
         NSLayoutConstraint.activate([
-            title.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            title.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
             title.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor,
                                        constant: 14),
-            close.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            close.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
             close.centerYAnchor.constraint(equalTo: title.centerYAnchor),
             close.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
             close.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 12),
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor,
@@ -133,7 +133,7 @@ final class StoreSettingsViewController: UIViewController {
                       get: { StorePrefs.bool("doubleTapPlay", true) },
                       set: { StorePrefs.setBool("doubleTapPlay", $0) }),
             choiceRow("circle.dotted", "进度把手",
-                      "花朵 / 星星 / 满月 / 雪花，点按把手也可切换",
+                      "20 种形态，点按把手切换",
                       options: StorePrefs.knobNames,
                       get: { StorePrefs.knobStyle },
                       set: { StorePrefs.knobStyle = $0 }),
@@ -141,7 +141,19 @@ final class StoreSettingsViewController: UIViewController {
                       get: { StorePrefs.autoHide },
                       set: { StorePrefs.autoHide = $0 }),
         ]))
-        stack.addArrangedSubview(group("特效", count: 4, rows: [
+        stack.addArrangedSubview(group("特效", count: 8, rows: [
+            switchRow("iphone.radiowaves.left.and.right", "震动", "滑槽与唱片触感",
+                      get: { StorePrefs.bool("feedback", true) },
+                      set: { StorePrefs.setBool("feedback", $0) }),
+            switchRow("square.3.layers.3d", "图层", "墙面立体投影",
+                      get: { StorePrefs.bool("depth", true) },
+                      set: { StorePrefs.setBool("depth", $0) }),
+            switchRow("waveform", "样式", "水波纹 / 霓虹",
+                      get: { StorePrefs.bool("neon", false) },
+                      set: { StorePrefs.setBool("neon", $0) }),
+            switchRow("moon.stars", "夜晚", "调暗墙面灯光",
+                      get: { !WallLight82.isOn },
+                      set: { WallLight82.setOn(!$0, source: "store.settings") }),
             switchRow("sparkles", "歌词特效总开关", "关掉后舞台特效覆层消失",
                       get: { SettingsStore.miniPlayerThemeEffectsEnabled },
                       set: { SettingsStore.miniPlayerThemeEffectsEnabled = $0
@@ -344,11 +356,14 @@ final class StoreSettingsViewController: UIViewController {
         col.axis = .vertical
         col.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(col)
+        card.clipsToBounds = true
+        let bottom = col.bottomAnchor.constraint(equalTo: card.bottomAnchor)
+        bottom.priority = .defaultHigh
         NSLayoutConstraint.activate([
             col.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             col.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             col.topAnchor.constraint(equalTo: card.topAnchor),
-            col.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            bottom,
         ])
         for (i, r) in rows.enumerated() {
             col.addArrangedSubview(r)
@@ -371,6 +386,25 @@ final class StoreSettingsViewController: UIViewController {
         }
         let outer = UIStackView(arrangedSubviews: [head, card])
         outer.axis = .vertical; outer.spacing = 8
+        let fold = UIButton(type: .system)
+        fold.setImage(UIImage(systemName: "chevron.down"), for: .normal)
+        fold.accessibilityLabel = name
+        fold.tintColor = .white
+        fold.addAction(UIAction { [weak outer, weak card, weak fold] _ in
+            guard let card, let fold else { return }
+            let hide = !card.isHidden
+            fold.accessibilityValue = hide ? "已收拢" : "已展开"
+            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.36, delay: 0,
+                           usingSpringWithDamping: 0.9, initialSpringVelocity: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                card.isHidden = hide
+                fold.transform = hide ? CGAffineTransform(rotationAngle: -.pi/2) : .identity
+                outer?.superview?.layoutIfNeeded()
+            }
+        }, for: .touchUpInside)
+        head.addArrangedSubview(fold)
+        fold.widthAnchor.constraint(equalToConstant:44).isActive = true
+        fold.heightAnchor.constraint(equalToConstant:44).isActive = true
         return outer
     }
 

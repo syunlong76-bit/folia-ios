@@ -27,14 +27,16 @@ enum StorePrefs {
     static func setInt(_ key: String, _ v: Int) {
         UserDefaults.standard.set(v, forKey: "store." + key); post()
     }
-    /// v1.13 心态图标八形态（mood-icons-v6 审定）：爱心/叶子/
+    /// v1.13 心态图标二十形态（mood-icons-v6 审定）：爱心/叶子/
     /// 蘑菇/铃铛/梨子/灯笼/贝壳/雪人，点按粒子贴满变形切换。
     static var knobStyle: Int {
-        get { min(max(int("knobStyle13", 0), 0), 7) }
-        set { setInt("knobStyle13", min(max(newValue, 0), 7)) }
+        get { min(max(int("knobStyle13", 0), 0), knobNames.count - 1) }
+        set { setInt("knobStyle13", min(max(newValue, 0), knobNames.count - 1)) }
     }
     static let knobNames = ["爱心", "叶子", "蘑菇", "铃铛",
-                            "梨子", "灯笼", "贝壳", "雪人"]
+                            "梨子", "灯笼", "贝壳", "雪人",
+                            "花朵", "星星", "满月", "太阳", "三角", "方块",
+                            "云朵", "水滴", "菱形", "胶囊", "四叶草", "皇冠"]
 }
 
 /// 液态玻璃播放台（v1.11，蓝本 liquid-deck-sample 验收版）：
@@ -183,6 +185,8 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
             self, selector: #selector(prefsChanged),
             name: StorePrefs.changed, object: nil)
 
+        NotificationCenter.default.addObserver(self, selector: #selector(prefsChanged),
+            name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         applyForm(animated: false)
         refresh(trackChanged: true)
         tick = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) {
@@ -250,7 +254,6 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
                                 width: w, height: h)
             ring.path = UIBezierPath(ovalIn: CGRect(
                 x: 1, y: 1, width: w - 2, height: h - 2)).cgPath
-            ring.isHidden = form == .thin
         }
         let radius = form == .thin ? bounds.height / 2 : 34
         blur.layer.cornerRadius = radius
@@ -348,7 +351,9 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         if !thin { content.bringSubviewToFront(nextButton) }
         tint.isHidden = thin
         rim.isHidden = thin
-        layer.shadowOpacity = thin ? 0 : 0.18
+        progress.knob.active = !thin
+        thinKnob.active = thin
+        applyLight()
         [coverView, titleLabel, artistLabel, progress,
          playButton, nextButton].forEach { $0.isHidden = thin }
         [thinTrack, thinFill, thinKnob].forEach { $0.isHidden = !thin }
@@ -387,9 +392,38 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func poke() { scheduleIdle() }
+    private func applyLight() {
+        let neon = StorePrefs.bool("neon", false)
+        let hidden = form == .thin
+        let color = UIColor(red: 0.17, green: 0.93, blue: 0.92, alpha: 1)
+        layer.shadowColor = neon ? color.cgColor : UIColor.black.cgColor
+        layer.shadowOffset = neon ? .zero : CGSize(width: 0, height: 6)
+        layer.shadowOpacity = hidden ? 0 : (neon ? 0.76 : 0.18)
+        rim.strokeColor = neon ? color.cgColor : UIColor.white.withAlphaComponent(0.75).cgColor
+        rim.shadowColor = UIColor.systemPurple.cgColor
+        rim.shadowOffset = .zero
+        rim.shadowOpacity = neon ? 1 : 0
+        rim.shadowRadius = 6
+        rim.lineWidth = neon ? 2 : 1
+        for ring in rippleRings + burstRings {
+            ring.isHidden = hidden || neon || UIAccessibility.isReduceMotionEnabled
+        }
+        if neon && !hidden && !UIAccessibility.isReduceMotionEnabled {
+            guard rim.animation(forKey: "breath") == nil else { return }
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 0.42
+            pulse.toValue = 1
+            pulse.autoreverses = true
+            pulse.duration = 2.4
+            pulse.repeatCount = .infinity
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            rim.add(pulse, forKey: "breath")
+        } else { rim.removeAnimation(forKey: "breath") }
+    }
     @objc private func prefsChanged() {
-        progress.knobStyle = StorePrefs.knobStyle
-        thinKnob.style = StorePrefs.knobStyle
+        applyLight()
+        if progress.knobStyle != StorePrefs.knobStyle { progress.knob.morphToNext() }
+        if thinKnob.style != StorePrefs.knobStyle { thinKnob.morphToNext() }
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer,
@@ -418,11 +452,9 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     @objc private func thinKnobTapped() { cycleKnob() }
     private func cycleKnob() {
         poke()
-        StorePrefs.knobStyle = (StorePrefs.knobStyle + 1) % 8
+        StorePrefs.knobStyle = (StorePrefs.knobStyle + 1) % StorePrefs.knobNames.count
         Breadcrumbs.log("store.deck knob=\(StorePrefs.knobNames[StorePrefs.knobStyle])")
         // 粒子聚拢贴满覆盖→旋变下一个形态→散去环绕。
-        progress.knob.morphToNext()
-        thinKnob.morphToNext()
         pulseRipple()
     }
 

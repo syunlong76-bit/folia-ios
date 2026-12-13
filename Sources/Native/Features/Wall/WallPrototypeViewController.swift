@@ -6132,6 +6132,23 @@ final class WallPosterCell: UICollectionViewCell {
     /// v1.10 三类卡面区分角标：单曲=黑胶盘标、专辑=曲目
     /// 数角标、歌单=叠层标（Miller：混排分不清）。
     private let storeStackEdge = UIView()
+    var openAlbum: ((UIImage?, UIMenu) -> Void)?
+    @objc private func holdAlbum(_ g: UILongPressGestureRecognizer) {
+        switch g.state {
+        case .began:
+            Breadcrumbs.log("store.album.hold.begin")
+            openAlbum?(imageView.image, musicActions())
+        case .failed, .cancelled: Breadcrumbs.log("store.album.hold.cancel")
+        case .ended: Breadcrumbs.log("store.album.hold.end")
+        default: break
+        }
+    }
+    private lazy var albumHold = UILongPressGestureRecognizer(target:self, action:#selector(holdAlbum))
+    @objc private func updateDepth() { setNeedsLayout() }
+    private let recordSpine = CAGradientLayer()
+    @objc private func refreshLikedCover() {
+        if lightEntryId82 == "store_liked" { imageView.image = StoreLikedCover.image }
+    }
     /// v1.7：本砖当前是否功能卡（layoutSubviews 据此持续隐藏
     /// 标题/爱心/日记钮，不被通用布局复活盖住面板）。
     private var isStoreFunctionCard = false
@@ -6253,6 +6270,16 @@ final class WallPosterCell: UICollectionViewCell {
 
 #if STORE_EDITION
         addInteraction(UIContextMenuInteraction(delegate: self))
+        addGestureRecognizer(albumHold)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshLikedCover),
+                                               name: StoreLikedCover.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(updateDepth),
+                                               name: StorePrefs.changed, object: nil)
+        recordSpine.colors = [0.38,0.08,-0.06,-0.38,0.22,-0.65].map {
+            UIColor(white: $0 < 0 ? 0 : 1, alpha: CGFloat(abs($0))).cgColor
+        }
+        recordSpine.locations = [0,0.07,0.5,0.9,0.94,1]
+        shadowView.layer.insertSublayer(recordSpine, at: 0)
         storeStackEdge.layer.borderWidth = 1.5
         storeStackEdge.layer.borderColor =
             UIColor.white.withAlphaComponent(0.65).cgColor
@@ -6581,6 +6608,8 @@ final class WallPosterCell: UICollectionViewCell {
         let list = mode == 1
         let paper = mode == 2
         let card = shadowView.bounds
+        recordSpine.isHidden = !list
+        recordSpine.frame = card
         shadowView.backgroundColor = paper ? UIColor(white: 0.97, alpha: 1)
             : list ? UIColor(white: 0.14, alpha: 1) : .clear
         let coverRect: CGRect
@@ -6621,7 +6650,7 @@ final class WallPosterCell: UICollectionViewCell {
         let tier = side > 260 ? 3 : side > 180 ? 2 : side > 110 ? 1 : 0
         shadowView.layer.shadowColor = UIColor.black.cgColor
         shadowView.layer.shadowOpacity =
-            [0.16, 0.27, 0.38, 0.48][tier]
+            StorePrefs.bool("depth",true) ? [0.22, 0.34, 0.45, 0.56][tier] : 0
         shadowView.layer.shadowRadius = [3, 6, 10, 15][tier]
         shadowView.layer.shadowOffset = CGSize(
             width: CGFloat(tier) * 1.6,
@@ -6796,6 +6825,10 @@ final class WallPosterCell: UICollectionViewCell {
         // applyLight82）。
         lightWall82 = wall
         lightEntryId82 = entry.id
+#if STORE_EDITION
+        albumHold.isEnabled = openAlbum != nil && (entry.id.hasPrefix("am_album_")
+            || entry.id.hasPrefix("am_song_") || entry.id.hasPrefix("am_playlist_"))
+#endif
         applyLight82(animated: false)
         // port90（任务 23）：登记本砖歌曲并回刷 ➕ 贴入态。
         // 歌单形条目（副行「歌单 · N」）不是歌曲、不挂 ➕。
@@ -6854,6 +6887,16 @@ final class WallPosterCell: UICollectionViewCell {
         subtitleLabel.isHidden = false
         heartButton91.isHidden = false
         heartDisc91.isHidden = false
+#endif
+#if STORE_EDITION
+        if entry.id == "store_liked" {
+            currentUrl = nil
+            coverPlaceholder = false
+            stopPlaceholderPulse()
+            imageView.backgroundColor = .systemPink
+            refreshLikedCover()
+            return
+        }
 #endif
         guard let pic = entry.picUrl,
               let urlString = NativeCoverLoader.shared.proxiedURLString(pic, tier: tier) else {
@@ -8652,10 +8695,13 @@ extension WallPosterCell: UIContextMenuInteractionDelegate {
         _ interaction: UIContextMenuInteraction,
         configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
-        guard !isStoreFunctionCard else { return nil }
+        guard !isStoreFunctionCard, !albumHold.isEnabled else { return nil }
         return UIContextMenuConfiguration(identifier: nil,
             previewProvider: nil) { [weak self] _ in
-            guard let self else { return nil }
+            self?.musicActions()
+        }
+    }
+    private func musicActions() -> UIMenu {
             let like = UIAction(title: "喜欢",
                 image: UIImage(systemName: "heart")) { _ in
                 self.heartTapped91()
@@ -8665,7 +8711,6 @@ extension WallPosterCell: UIContextMenuInteractionDelegate {
                 self.diaryTapped90()
             }
             return UIMenu(children: [like, add])
-        }
     }
 }
 #endif

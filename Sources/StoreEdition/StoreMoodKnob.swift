@@ -3,7 +3,7 @@ import UIKit
 import QuartzCore
 
 /// v1.13 心态图标（Miller 2026-12-12 审定 mood-icons-v6）：
-/// 原创八形态爱心/叶子/蘑菇/铃铛/梨子/灯笼/贝壳/雪人，
+/// 保留首批八种轮廓，扩展至二十种，
 /// 哑光、大眼、无嘴、无外圈。休息闭眼睡觉、播放与光粒子
 /// 玩耍蹦跳、暂停发呆。暖金光粒子环绕；点击粒子聚拢贴满
 /// 覆盖当前形状，旋变成下一个形态后散去继续环绕。
@@ -46,6 +46,27 @@ final class StoreKnobView: UIView {
         addSubview(icon)
         layer.addSublayer(burst)
         addSubview(zzz)
+        NotificationCenter.default.addObserver(self, selector: #selector(syncMotion),
+            name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        syncMotion()
+    }
+
+    var active = true { didSet { if active != oldValue { syncMotion() } } }
+    @objc private func syncMotion() {
+        let run = active && window != nil && !UIAccessibility.isReduceMotionEnabled
+        emitter.isHidden = !run
+        burst.isHidden = !run
+        guard run else {
+            link?.invalidate()
+            link = nil
+            transform = .identity
+            return
+        }
+        guard link == nil else { return }
         link = CADisplayLink(target: self, selector: #selector(tick(_:)))
         link?.add(to: .main, forMode: .common)
     }
@@ -121,6 +142,7 @@ final class StoreKnobView: UIView {
 
     /// 点击变形：粒子聚拢贴满覆盖→换形态→散去环绕。
     func morphToNext() {
+        guard active, window != nil, !UIAccessibility.isReduceMotionEnabled else { style = StorePrefs.knobStyle; return }
         guard !morphing else { return }
         morphing = true
         let cell = burst.emitterCells?.first
@@ -143,6 +165,7 @@ final class StoreKnobView: UIView {
                 self.icon.transform = .identity
             } completion: { _ in
                 cell?.birthRate = 0
+                self.style = StorePrefs.knobStyle
                 self.morphing = false
             }
         }
@@ -150,7 +173,7 @@ final class StoreKnobView: UIView {
 
 }
 
-/// 图标本体绘制（哑光八形态＋大眼无嘴），独立子视图
+/// 图标本体绘制（哑光二十形态＋大眼无嘴），独立子视图
 /// 保证压在环绕粒子之上完整露出。
 final class StoreKnobIconView: UIView {
     var style: Int = 0 { didSet { setNeedsDisplay() } }
@@ -247,6 +270,37 @@ final class StoreKnobIconView: UIView {
                           controlPoint2: p(0.45, -0.92))
             path.addCurve(to: p(0, 0.78), controlPoint1: p(0.95, 0.05),
                           controlPoint2: p(0.55, 0.45))
+        case 8,9,11:
+            let petals: CGFloat = style == 8 ? 6 : style == 9 ? 5 : 10
+            for n in 0..<120 {
+                let a = CGFloat(n) * .pi / 60
+                let radius = 0.83 + 0.16*cos(a*petals)
+                let point = p(radius*sin(a), -radius*cos(a))
+                if n == 0 { path.move(to: point) } else { path.addLine(to: point) }
+            }
+        case 10,13,17:
+            let x: CGFloat = style == 17 ? 1 : 0.82
+            let y: CGFloat = style == 17 ? 0.65 : 0.82
+            return UIBezierPath(roundedRect: CGRect(origin:p(-x,-y),size:CGSize(width:2*r*x,height:2*r*y)),
+                                cornerRadius:r*(style == 13 ? 0.26 : y))
+        case 12,16,19:
+            let vertices: [CGPoint]
+            if style == 12 { vertices = [p(0,-1),p(0.97,0.7),p(-0.97,0.7)] }
+            else if style == 16 { vertices = [p(0,-1),p(1,0),p(0,1),p(-1,0)] }
+            else { vertices = [p(-1,-0.75),p(-0.45,-0.38),p(0,-1),p(0.45,-0.38),p(1,-0.75),p(0.75,0.68),p(-0.75,0.68)] }
+            path.move(to:vertices[0])
+            for point in vertices.dropFirst() { path.addLine(to:point) }
+        case 14,18:
+            for x: CGFloat in [-0.42,0.42] {
+                for y: CGFloat in [-0.4,0.4] where style == 18 || y > 0 {
+                    path.append(UIBezierPath(ovalIn:CGRect(origin:p(x-0.53,y-0.53),size:CGSize(width:r*1.06,height:r*1.06))))
+                }
+            }
+            if style == 14 { path.append(UIBezierPath(ovalIn:CGRect(origin:p(-0.64,-0.72),size:CGSize(width:r*1.28,height:r*1.38)))) }
+        case 15:
+            path.move(to:p(0,-1))
+            path.addCurve(to:p(0,0.93),controlPoint1:p(-0.55,-0.3),controlPoint2:p(-1.38,0.75))
+            path.addCurve(to:p(0,-1),controlPoint1:p(1.38,0.75),controlPoint2:p(0.55,-0.3))
         default: // 雪人双圆
             path.addArc(withCenter: p(0, -0.38), radius: r * 0.52,
                         startAngle: 0, endAngle: .pi * 2, clockwise: true)

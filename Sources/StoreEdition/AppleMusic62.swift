@@ -532,6 +532,14 @@ final class AppleMusicService {
         return Array(response.items)
     }
 
+    func sleeveDetails(wallId: String) -> [String] {
+        guard let album = albumsByWallId[wallId] else { return [] }
+        let notes = album.editorialNotes?.standard ?? album.editorialNotes?.short
+        return [notes, album.releaseDate.map { $0.formatted(date: .numeric, time: .omitted) },
+                album.genreNames.joined(separator: " · "), album.recordLabel, album.copyright]
+            .compactMap { $0 }.filter { !$0.isEmpty }
+    }
+
     /// 点卡：取集合曲目，组 FoliaTrack 队列并备好系统队列。
     /// 返回 nil 表示取曲失败或集合无可播曲目（调用方给提示）。
     func preparePlayback(wallId: String) async
@@ -561,6 +569,20 @@ final class AppleMusicService {
                     + "ids=\(ids.count) playable=\(foliaTracks.count)")
                 guard !foliaTracks.isEmpty else { return nil }
                 return (foliaTracks, likedSongs)
+            }
+            if let selected = songsByWallId[wallId] {
+                // A song tile has no collection ID. Keep the selected track first.
+                let related = librarySongsOrdered.filter {
+                    $0.id != selected.id && selected.albumTitle?.isEmpty == false &&
+                    $0.albumTitle == selected.albumTitle && $0.artistName == selected.artistName
+                }
+                let songs = [selected] + related
+                return (songs.map { song in
+                    FoliaTrack(id: "am_\(song.id.rawValue)", sourceType: .appleMusic,
+                               title: song.title, artist: song.artistName,
+                               album: song.albumTitle ?? "", duration: song.duration ?? 0,
+                               artworkURL: storeArtworkURL(song.artwork))
+                }, songs)
             }
             let tracks: [Track]
             if let album = albumsByWallId[wallId] {

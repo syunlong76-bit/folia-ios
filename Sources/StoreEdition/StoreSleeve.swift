@@ -2,6 +2,9 @@
 import UIKit
 
 final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate {
+    private let backdrop = UIImageView()
+    private let summary = UILabel()
+    private let spine = UIView()
     private let jacket = UIImageView()
     private let disc: VinylDiscView
     private let page = UITableView()
@@ -10,6 +13,9 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     private let headerCover = UIImageView()
     private let headerTitle = UILabel()
     private let headerArtist = UILabel()
+    var actions: UIMenu?
+    private let poster = UIButton(type: .custom)
+    private let more = UIButton(type: .system)
     private let close = UIButton(type: .system)
     private let tracks: [FoliaTrack]
     private let play: (Int) -> Void
@@ -18,12 +24,13 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     private var start: CGFloat = 0
     private var exiting = false
 
-    init(image: UIImage?, tracks: [FoliaTrack], play: @escaping (Int) -> Void) {
+    init(image: UIImage?, tracks: [FoliaTrack], details: [String] = [], play: @escaping (Int) -> Void) {
         self.tracks = tracks
         self.play = play
         disc = VinylDiscView(coverImage: image)
         super.init(nibName:nil,bundle:nil)
         jacket.image = image
+        summary.text = details.joined(separator: "\n\n")
         modalPresentationStyle = .overFullScreen
         modalTransitionStyle = .crossDissolve
     }
@@ -32,6 +39,14 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor.black.withAlphaComponent(0.86)
+        backdrop.image = jacket.image
+        backdrop.contentMode = .scaleAspectFill
+        backdrop.clipsToBounds = true
+        backdrop.alpha = 0.42
+        view.addSubview(backdrop)
+        spine.backgroundColor = UIColor(red:0.56,green:0.21,blue:0.12,alpha:1)
+        page.backgroundView = UIView()
+        page.backgroundView?.addSubview(spine)
         jacket.backgroundColor = .darkGray
         jacket.layer.anchorPoint = CGPoint(x:0,y:0.5)
         jacket.layer.isDoubleSided = false
@@ -59,8 +74,32 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         let artist = headerArtist
         artist.font = .systemFont(ofSize:14)
         artist.text = (tracks.first?.artist ?? "") + " · \(tracks.count) 首"
-        for part in [cover,title,artist] { header.addSubview(part) }
+        artist.adjustsFontSizeToFitWidth = true
+        artist.minimumScaleFactor = 0.75
+        summary.numberOfLines = 0
+        summary.font = .systemFont(ofSize:14)
+        for part in [cover,title,artist,summary] { header.addSubview(part) }
         page.tableHeaderView = header
+        if let actions {
+            more.menu = actions
+            more.showsMenuAsPrimaryAction = true
+            more.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
+            more.tintColor = .white
+            view.addSubview(more)
+        }
+        poster.accessibilityLabel = "海报详情与分享"
+        poster.backgroundColor = UIColor(white: 0.1, alpha: 1)
+        poster.layer.shadowOpacity = 0.32
+        poster.layer.shadowRadius = 8
+        let art = jacket.image ?? NativeCoverLoader.shared.placeholderImage(for: tracks.first?.id ?? "album")
+        if let track = tracks.first {
+            let studio = StorePrint(track: track, image: art)
+            poster.setBackgroundImage(studio.albumPoster(), for: .normal)
+        }
+        poster.addAction(UIAction { [weak self] _ in
+            guard let self, let track = self.tracks.first else { return }
+            self.present(StorePrint(track: track, image: art), animated: true)
+        }, for: .touchUpInside)
         close.setImage(UIImage(systemName:"xmark"),for:.normal)
         close.accessibilityLabel = "关闭"
         close.tintColor = .white
@@ -74,7 +113,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         pivot.layer.borderWidth = 2
         needle.isUserInteractionEnabled = false
         pivot.isUserInteractionEnabled = false
-        for part in [disc,jacket,page,needle,pivot,close] { view.addSubview(part) }
+        for part in [disc,jacket,page,needle,pivot,poster,close] { view.addSubview(part) }
         for item in [jacket,disc] {
             item.isUserInteractionEnabled = true
             item.isAccessibilityElement = true
@@ -89,11 +128,15 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        backdrop.frame = view.bounds
         let r = view.safeAreaLayoutGuide.layoutFrame
         close.frame = CGRect(x:r.maxX-48,y:r.minY,width:44,height:44)
+        more.frame = close.frame.offsetBy(dx: -48, dy: 0)
         let wide = r.width > r.height
         let s = min(r.width*0.56,r.height*0.5,360)
-        let w = wide ? min(r.width*0.54,r.height*1.11) : min(r.width*0.73,r.height*0.78,520)
+        let w = min(r.width * (wide ? 0.47 : 0.55), 440)
+        let right = max(1,min(r.width * (wide ? 0.42 : 0.38), (r.height-76)*0.7, 380))
+        let seam = r.midX + (w-right)/2
         let h = min(r.height-64,r.width*1.04,600)
         let mid = r.midY + 16
         disc.bounds = CGRect(x:0,y:0,width:s,height:s)
@@ -103,13 +146,17 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         pivot.bounds = CGRect(x:0,y:0,width:18,height:18)
         pivot.center = needle.center
         page.bounds.size = CGSize(width:w,height:h)
-        page.center = CGPoint(x:r.midX+w*(wide ? 0.22 : 0.37),y:mid)
+        page.center = CGPoint(x:seam,y:mid)
+        spine.frame = CGRect(x:0,y:0,width:9,height:h)
+        poster.bounds = CGRect(x:0,y:0,width:right,height:right*4/3)
+        poster.center = CGPoint(x:seam+right/2,y:mid)
         if let header = page.tableHeaderView, headerCover.frame.width != min(w-32,196) || headerTitle.frame.width != w-32 {
             let a = min(w-32,196)
-            header.frame = CGRect(x:0,y:0,width:w,height:a+116)
-            headerCover.frame = CGRect(x:16,y:16,width:a,height:a)
+            header.frame = CGRect(x:0,y:0,width:w,height:a+116+summary.sizeThatFits(CGSize(width:a,height:.greatestFiniteMagnitude)).height)
+            headerCover.frame = CGRect(x:9,y:0,width:w-9,height:a+16)
             headerTitle.frame = CGRect(x:16,y:a+23,width:w-32,height:60)
             headerArtist.frame = CGRect(x:16,y:a+84,width:w-32,height:22)
+            summary.frame = CGRect(x:16,y:a+112,width:a,height:header.frame.height-a-116)
             page.tableHeaderView = header
         }
         render(progress)
@@ -121,6 +168,9 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         let mid = r.midY+16
         jacket.center = CGPoint(x:r.midX+s*(fraction*0.35-0.5),y:mid)
         disc.center = CGPoint(x:r.midX+s*fraction*0.52,y:mid)
+        poster.alpha = max(0, fraction*2-1)
+        poster.isUserInteractionEnabled = fraction > 0.9
+        poster.transform = CGAffineTransform(translationX: (1-fraction)*s*0.4, y: 0)
         needle.alpha = fraction
         pivot.alpha = fraction
         needle.transform = CGAffineTransform(rotationAngle:(32*fraction-6) * .pi/180)
@@ -142,7 +192,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             spin.repeatCount = .infinity
             disc.layer.add(spin,forKey:"spin")
         } else { disc.layer.removeAnimation(forKey:"spin") }
-        UISelectionFeedbackGenerator().selectionChanged()
+        if StorePrefs.bool("feedback",true) { UISelectionFeedbackGenerator().selectionChanged() }
         UIView.animate(withDuration:UIAccessibility.isReduceMotionEnabled ? 0 : 0.5,
                        delay:0,usingSpringWithDamping:0.89,initialSpringVelocity:0,
                        options:[.allowUserInteraction,.beginFromCurrentState]) {
@@ -185,6 +235,17 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier:"song") ?? UITableViewCell(style:.default,reuseIdentifier:"song")
         cell.backgroundColor = .clear
+        cell.textLabel?.font = .systemFont(ofSize:14,weight:.medium)
+        cell.textLabel?.adjustsFontSizeToFitWidth = true
+        cell.textLabel?.minimumScaleFactor = 0.8
+        let seconds = tracks[path.row].duration
+        if seconds.isFinite && seconds > 0 && seconds < 86400 {
+            let time = UILabel()
+            time.font = .monospacedDigitSystemFont(ofSize:11,weight:.regular)
+            time.text = String(format:"%d:%02d",Int(seconds)/60,Int(seconds)%60)
+            time.sizeToFit()
+            cell.accessoryView = time
+        } else { cell.accessoryView = nil }
         cell.textLabel?.text = String(format:"%02d   ",path.row+1)+tracks[path.row].title
         cell.imageView?.image = UIImage(systemName:"play.fill")
         cell.tintColor = .darkGray

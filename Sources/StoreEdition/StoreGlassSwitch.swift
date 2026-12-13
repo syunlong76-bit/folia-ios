@@ -28,6 +28,13 @@ final class StoreGlassSwitch: UIControl {
             part.layer.borderWidth = part === thumb ? 1.5 : 0.5
             part.layer.borderColor = UIColor.white.withAlphaComponent(0.66).cgColor
         }
+        let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+        glass.frame = rail.bounds
+        glass.alpha = 0.42
+        rail.clipsToBounds = true
+        rail.addSubview(glass)
+        thumb.layer.shadowOpacity = 0.24
+        thumb.layer.shadowOffset = CGSize(width: 0, height: 2)
         addSubview(rail)
         rail.addSubview(thumb)
         settle(value, animated: false)
@@ -63,14 +70,14 @@ final class StoreGlassSwitch: UIControl {
         if moved || abs(dx) >= 4 {
             moved = true
             let p = min(1, max(0, (isOn ? 1 : 0) + dx / 26))
-            if (p > 0.5) != (position > 0.5) { feedback.selectionChanged() }
+            if (p > 0.5) != (position > 0.5), StorePrefs.bool("feedback", true) { feedback.selectionChanged() }
             drawPosition(p)
         }
         return true
     }
     override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
         Breadcrumbs.log("v4.switch.end")
-        if !moved { feedback.selectionChanged() }
+        if !moved, StorePrefs.bool("feedback", true) { feedback.selectionChanged() }
         settle(moved ? position > 0.5 : !isOn)
     }
     override func cancelTracking(with event: UIEvent?) {

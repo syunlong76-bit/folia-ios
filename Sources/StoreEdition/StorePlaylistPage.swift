@@ -94,9 +94,9 @@ final class StorePlaylistPageViewController: UIViewController,
             emptyLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             emptyLabel.leadingAnchor.constraint(
-                equalTo: view.leadingAnchor, constant: 32),
+                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 32),
             emptyLabel.trailingAnchor.constraint(
-                equalTo: view.trailingAnchor, constant: -32),
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -32),
         ])
         loadTracks()
     }
@@ -154,7 +154,7 @@ final class StorePlaylistPageViewController: UIViewController,
         view.addSubview(searchBar)
         NSLayoutConstraint.activate([
             backBtn.leadingAnchor.constraint(
-                equalTo: view.leadingAnchor, constant: 8),
+                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8),
             backBtn.topAnchor.constraint(
                 equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
             backBtn.widthAnchor.constraint(equalToConstant: 36),
@@ -171,16 +171,16 @@ final class StorePlaylistPageViewController: UIViewController,
             searchBtn.widthAnchor.constraint(equalToConstant: 40),
             searchBtn.heightAnchor.constraint(equalToConstant: 40),
             viewBtn.trailingAnchor.constraint(
-                equalTo: view.trailingAnchor, constant: -14),
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
             viewBtn.centerYAnchor.constraint(equalTo: backBtn.centerYAnchor),
             viewBtn.widthAnchor.constraint(equalToConstant: 40),
             viewBtn.heightAnchor.constraint(equalToConstant: 40),
             titleLabel.trailingAnchor.constraint(
                 lessThanOrEqualTo: searchBtn.leadingAnchor, constant: -8),
             searchBar.leadingAnchor.constraint(
-                equalTo: view.leadingAnchor, constant: 8),
+                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8),
             searchBar.trailingAnchor.constraint(
-                equalTo: view.trailingAnchor, constant: -8),
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8),
             searchBar.topAnchor.constraint(
                 equalTo: backBtn.bottomAnchor, constant: 4),
             searchBar.heightAnchor.constraint(equalToConstant: 44),
@@ -191,13 +191,19 @@ final class StorePlaylistPageViewController: UIViewController,
         let names = ["网格", "列表", "拍立得", "海报"]
         let icons = ["square.grid.2x2", "list.bullet",
                      "photo.on.rectangle", "photo"]
-        return UIMenu(children: names.enumerated().map { i, name in
+        var actions = names.enumerated().map { i, name in
             UIAction(title: name,
                      image: UIImage(systemName: icons[i]),
                      state: i == mode ? .on : .off) { [weak self] _ in
                 self?.switchMode(i)
             }
-        })
+        }
+        if wallId == "store_liked" {
+            actions.append(UIAction(title: "自定义封面", image: UIImage(systemName: "photo")) { [weak self] _ in
+                self?.chooseLikedCover()
+            })
+        }
+        return UIMenu(children: actions)
     }
 
     private func switchMode(_ i: Int) {
@@ -339,17 +345,19 @@ final class StorePlaylistPageViewController: UIViewController,
 
     @objc private func held(_ g: UILongPressGestureRecognizer) {
         if g.state == .cancelled || g.state == .failed { Breadcrumbs.log("v4.album.cancel") }
-        guard g.state == .began, mode < 2,
+        guard g.state == .began,
               let path = collection.indexPathForItem(at: g.location(in: collection)),
-              let cell = collection.cellForItem(at: path) as? StoreTrackCell16 else { return }
+              let cell = collection.cellForItem(at: path), !expandedRows.contains(path.item) else { return }
+        let image = (cell as? StoreTrackCell16)?.coverImage ?? (cell as? StorePosterCell16)?.coverImage
         Breadcrumbs.log("v4.album.begin mode=\(mode)")
         let selected = filtered[path.item]
         let t = tracks[selected]
         let ids = tracks.indices.filter {
-            wallId.hasPrefix("am_album_") || $0 == selected ||
+            wallId.hasPrefix("am_album_") || wallId.hasPrefix("local_album_") || $0 == selected ||
                 (!t.album.isEmpty && tracks[$0].album == t.album && tracks[$0].artist == t.artist)
         }
-        if mode == 1 {
+        let heldCover = (cell as? StoreTrackCell16)?.containsCover(g.location(in: cell)) == true
+        if mode == 1 && !heldCover {
             let closing = !expandedRows.isEmpty
             let first = path.item + 1
             let rows = closing ? expandedRows : (first..<(first+ids.count))
@@ -368,8 +376,8 @@ final class StorePlaylistPageViewController: UIViewController,
                 self.collection.scrollToItem(at:path,at:.top,animated:!UIAccessibility.isReduceMotionEnabled)
             }
         } else {
-            let book = StoreSleeve(image:cell.coverImage,tracks:ids.map { tracks[$0] }) { [weak self] row in
-                self?.play(at:ids[row])
+            let book = StoreSleeve(image:image,tracks:ids.map { tracks[$0] }) { [weak self] row in
+                self?.play(at:ids[row], coverImage:image)
             }
             present(book,animated:true)
         }
@@ -652,6 +660,10 @@ final class StoreTrackCell16: UICollectionViewCell {
         refreshHeart()
         storeLoadCover16(into: cover, track: track)
         setNeedsLayout()
+    }
+
+    func containsCover(_ point: CGPoint) -> Bool {
+        cover.convert(cover.bounds, to: self).contains(point)
     }
 
     func highlightPlaying(_ id: String?) {
