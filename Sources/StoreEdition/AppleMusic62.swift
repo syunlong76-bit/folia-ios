@@ -536,7 +536,7 @@ final class AppleMusicService {
         guard let album = albumsByWallId[wallId] else { return [] }
         let notes = album.editorialNotes?.standard ?? album.editorialNotes?.short
         return [notes, album.releaseDate.map { $0.formatted(date: .numeric, time: .omitted) },
-                album.genreNames.joined(separator: " · "), album.recordLabel, album.copyright]
+                album.genreNames.joined(separator: " · "), album.copyright]
             .compactMap { $0 }.filter { !$0.isEmpty }
     }
 
