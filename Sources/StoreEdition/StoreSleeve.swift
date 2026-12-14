@@ -96,7 +96,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         CATransaction.commit()
         item.layer.shadowOffset = CGSize(width:size*(0.04+yaw*0.1),height:size*0.075)
         light.opacity = Float(0.72 + sway*0.23)
-        if slot != 3 {
+        if slot < neighbors.count {
             var t = CATransform3DIdentity
             t.m34 = -1/850
             t = CATransform3DRotate(t,yaw,0,1,0)
@@ -353,8 +353,16 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         }
     }
 
+    private func resetLayoutTransforms() {
+        // Only reset views laid out here. Header art has its own intentional rotation.
+        for item in view.subviews + wings.subviews + [page, panel, choices] {
+            item.layer.transform = CATransform3DIdentity
+        }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        resetLayoutTransforms()
         backdrop.frame = view.bounds
         shade.frame = backdrop.bounds
         let r = view.safeAreaLayoutGuide.layoutFrame
@@ -383,7 +391,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         }
         render(progress)
         #if DEBUG
-        Breadcrumbs.log("store.sleeve.layout rev=\(revision) bounds=\(view.bounds) safe=\(r) page=\(pageVisual.center)/\(page.bounds.size) cover=\(inside.center)/\(inside.bounds.size) travel=\(travel) progress=\(progress)")
+        Breadcrumbs.log("store.sleeve.layout rev=\(revision) bounds=\(view.bounds) safe=\(r) page=\(pageVisual.frame) inside=\(inside.frame) wings=\(wings.frame) travel=\(travel) progress=\(progress)")
         #endif
     }
 
@@ -420,15 +428,12 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         let reduced = UIAccessibility.isReduceMotionEnabled
         if direction != 0 {
             let index = (selected + direction + albums.count) % albums.count
-            travel = reduced ? 0 : CGFloat(direction) * stage.width * 0.48 + travel
             selectAlbum(index)
-            render(progress)
-            if !vinyl { pageVisual.transform = CGAffineTransform(translationX:travel,y:0) }
+            return
         }
         UIView.animate(withDuration:reduced ? 0 : 0.44,delay:0,usingSpringWithDamping:0.87,
                        initialSpringVelocity:0,options:[.allowUserInteraction,.beginFromCurrentState]) {
             self.travel = 0
-            if !self.vinyl { self.pageVisual.transform = .identity }
             self.render(self.progress)
         }
     }
@@ -436,6 +441,16 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     private func selectAlbum(_ index: Int) {
         Breadcrumbs.log("store.shelf.select item=\(index)")
         revision += 1
+        for item in [inside,jacket,disc,needle,pivot,pageVisual,wings] + neighbors {
+            for key in item.layer.animationKeys() ?? [] where key != "spin" {
+                item.layer.removeAnimation(forKey:key)
+            }
+        }
+        travel = 0
+        start = 0
+        progress = vinyl ? 1 : 0
+        view.transform = .identity
+        resetLayoutTransforms()
         pendingCover = nil
         let image = neighbors.first { $0.tag == index }?.image
             ?? NativeCoverLoader.shared.placeholderImage(for:albums[index].0)
@@ -454,7 +469,8 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         inside.image = image
         tintBackdrop(image)
         disc.setAlbumCover(image)
-        if vinyl && !open { settle(true) }
+        render(progress)
+        if vinyl { settle(true) }
         view.setNeedsLayout()
         switchAlbum?(index)
     }
@@ -508,7 +524,8 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         guard vinyl else { return }
         let s = min(stage.width * (albums.count > 1 ? 0.36 : 0.46),stage.height*0.84)
         let sway = max(-1,min(1,travel/max(1,stage.width*0.33)))
-        wings.frame = stage
+        wings.bounds = CGRect(origin:.zero,size:stage.size)
+        wings.center = CGPoint(x:stage.midX,y:stage.midY)
         for (slot, side) in neighbors.enumerated() {
             let sign: CGFloat = slot == 0 ? -1 : 1
             let edge = slot == 0 ? CGFloat.zero : stage.width
@@ -517,17 +534,16 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             side.center = CGPoint(x:edge + sign * (extent/2 - min(extent*0.55,stage.width*0.12)) + travel,y:stage.height/2)
             illuminate(side,slot:slot,yaw:-sign*0.38+sway*0.22,sway:sway)
         }
-        let mid = stage.midY
+        let center = CGPoint(x:stage.midX + travel,y:stage.midY)
         spine.frame = CGRect(x:-5,y:0,width:14,height:s)
         jacket.layer.shadowPath = UIBezierPath(rect:CGRect(x:-5,y:0,width:s+5,height:s)).cgPath
-        let x = stage.midX+travel-s/2
         for item in [disc,inside,jacket] { item.bounds.size = CGSize(width:s,height:s) }
-        jacket.layer.position = CGPoint(x:x,y:mid)
-        inside.center = CGPoint(x:x+s/2,y:mid)
+        jacket.layer.position = CGPoint(x:center.x-s/2,y:center.y) // Left hinge
+        inside.center = center
         illuminate(inside,slot:2,yaw:sway*0.12,sway:sway)
         illuminate(jacket,slot:3,yaw:-0.16,sway:sway)
         inside.alpha = fraction
-        disc.center = CGPoint(x:stage.midX+travel+s*fraction*0.49,y:mid)
+        disc.center = CGPoint(x:center.x+s*fraction*0.49,y:center.y)
         needle.bounds.size = CGSize(width:4,height:s*0.36)
         needle.layer.position = CGPoint(x:disc.center.x+s*0.42,y:disc.center.y-s*0.44)
         pivot.bounds.size = CGSize(width:14,height:14)
@@ -546,7 +562,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             jacket.layer.shadowOpacity = 0
             spine.opacity = 0
         }
-        pageVisual.layer.transform = fraction == 1 ? CATransform3DIdentity : CATransform3DRotate(perspective,(1-fraction) * .pi/2,0,1,0)
         pageVisual.alpha = fraction
         pageVisual.isUserInteractionEnabled = fraction > 0.5
         jacket.isUserInteractionEnabled = fraction <= 0.5
@@ -797,11 +812,10 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         if switching {
             switch pan.state {
             case .changed:
-                if !UIAccessibility.isReduceMotionEnabled {
+                if vinyl && !UIAccessibility.isReduceMotionEnabled {
                     let limit = stage.width * 0.33
                     travel = max(-limit,min(limit,d.x))
-                    if vinyl { render(progress) }
-                    else { pageVisual.transform = CGAffineTransform(translationX:travel,y:0) }
+                    render(progress)
                 }
             case .ended,.failed,.cancelled:
                 switching = false

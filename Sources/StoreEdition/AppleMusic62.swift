@@ -566,6 +566,7 @@ final class AppleMusicService {
         func artistKey(_ name: String) -> String {
             let value = key(name)
             // 同一歌手在不同地区的署名，不能靠标题推断歌手身份。
+            if ["jaychou", "周杰伦jaychou", "jaychou周杰伦"].contains(value) { return "周杰伦" }
             return ["davidtao", "陶喆davidtao", "davidtao陶喆"].contains(value) ? "陶喆" : value
         }
         func base(_ value: String) -> String {
@@ -586,7 +587,8 @@ final class AppleMusicService {
             return value.isEmpty ? key(title) : value
         }
         let known = Set(knownTitles.map(trackKey).filter { !$0.isEmpty })
-        guard !singer.isEmpty, !known.isEmpty else {
+        Breadcrumbs.log("am.album.catalog.begin title=\(title) artist=\(artist) known=\(known.count)")
+        guard !singer.isEmpty, !target.isEmpty || !known.isEmpty else {
             Breadcrumbs.log("am.album.catalog.skip artistEmpty=\(singer.isEmpty) known=\(known.count)")
             return nil
         }
@@ -646,13 +648,14 @@ final class AppleMusicService {
                 let overlap = known.intersection(songs.map { trackKey($0.title) }).count
                 let expected = max(expanded.trackCount ?? 0,album.trackCount ?? 0)
                 Breadcrumbs.log("am.album.candidate route=\(route) id=\(album.id) title=\(album.title) artist=\(album.artistName) overlap=\(overlap) songs=\(songs.count) items=\(items.count)/\(expected)")
-                guard items.count >= expected, overlap > 0 else { return }
-                if let sourceID, !songs.contains(where: { $0.id == sourceID }) {
+                let exact = !target.isEmpty && key(album.title) == target && artistKey(album.artistName) == singer
+                guard items.count >= expected, !songs.isEmpty, exact || overlap > 0 else { return }
+                if !exact, let sourceID, !songs.contains(where: { $0.id == sourceID }) {
                     Breadcrumbs.log("am.album.candidate.missingSong id=\(album.id) song=\(sourceID)")
                     return
                 }
                 let single = album.isSingle == true || ["single","宣传曲","单曲"].contains { key(album.title).hasSuffix($0) }
-                guard songs.count > 1 || (single && known.count == 1 && (rank >= 3 || target.isEmpty)) else { return }
+                guard exact || songs.count > 1 || (single && known.count == 1 && (rank >= 3 || target.isEmpty)) else { return }
                 if rank < 3 && overlap < 2 {
                     guard route == "song" else { return }
                     if rank < 2 {
@@ -673,7 +676,9 @@ final class AppleMusicService {
             if candidate.score < 3 && known.count == 1 { continue }
             await consider(candidate.album,rank:candidate.score,route:"album")
         }
-        if best == nil {
+        let trySongs = best == nil && !known.isEmpty
+        Breadcrumbs.log("am.album.song.route run=\(trySongs) albumMatched=\(best != nil) known=\(known.count)")
+        if trySongs {
             var checked = Set<MusicItemID>()
             var searched = Set<String>()
             let names = knownTitles.filter {
