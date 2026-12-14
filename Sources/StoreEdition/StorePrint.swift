@@ -18,10 +18,11 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         if isViewLoaded { paint() }
     }
     private let preview = UIImageView()
-    private let status = UILabel()
-    private let styles = UIStackView()
+    private let closeRow = UIStackView()
     private let tools = UIStackView()
-    private let ratios = UISegmentedControl(items: ["3:4", "9:16", "长图"])
+    private var ratioButtons = [UIButton]()
+    private var ratio = 0
+    private let heights: [CGFloat] = [1200, 1600, 2000]
     private var index = 0
     private lazy var filters = CIContext(options: [.cacheIntermediates: false])
 
@@ -53,33 +54,43 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         doubleTap.require(toFail:swipe)
         let back = EdgeBack101.install(on:self,page:"store-print") { [weak self] in self?.dismiss(animated:true) }
         if let edge = back.pan { swipe.require(toFail:edge) }
-        for row in [styles, tools] {
+        view.addSubview(preview)
+        for row in [closeRow, tools] {
             row.spacing = 6
             view.addSubview(row)
         }
-        view.addSubview(preview)
-        func button(_ row: UIStackView, _ symbol: String, _ title: String, _ action: @escaping (StorePrint, UIButton) -> Void) {
+        func button(_ row: UIStackView, _ symbol: String?, _ title: String, _ action: @escaping (StorePrint, UIButton) -> Void) {
+            let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+            glass.layer.cornerRadius = 22
+            glass.clipsToBounds = true
+            glass.layer.borderWidth = 0.6
+            glass.layer.borderColor = UIColor.white.withAlphaComponent(0.24).cgColor
+            row.addArrangedSubview(glass)
             let b = UIButton(type: .system)
             b.tintColor = .white
-            b.backgroundColor = UIColor.white.withAlphaComponent(0.18)
-            b.layer.cornerRadius = 22
-            b.setImage(UIImage(systemName: symbol), for: .normal)
+            if let symbol {
+                b.setImage(UIImage(systemName: symbol), for: .normal)
+            } else {
+                b.setTitle(title, for: .normal)
+                b.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+                ratioButtons.append(b)
+            }
             b.accessibilityLabel = title
-            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            b.frame = glass.contentView.bounds
+            b.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            glass.contentView.addSubview(b)
             b.addAction(UIAction { [weak self, weak b] _ in
                 if let self, let b { action(self, b) }
             }, for: .touchUpInside)
-            row.addArrangedSubview(b)
         }
-        status.isHidden = true
-        let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
-        glass.layer.cornerRadius = 22; glass.clipsToBounds = true
-        view.insertSubview(glass, belowSubview: tools)
-        glass.frame = .zero
-        button(styles, "xmark", "关闭") { vc,_ in vc.dismiss(animated: true) }
-        ratios.selectedSegmentIndex = 0
-        ratios.addAction(UIAction { [weak self] _ in self?.paint() }, for: .valueChanged)
-        tools.addArrangedSubview(ratios)
+        tools.distribution = .fillEqually
+        button(closeRow, "xmark", "关闭") { vc,_ in vc.dismiss(animated: true) }
+        for (i, title) in ["3:4", "9:16", "长图"].enumerated() {
+            button(tools, nil, title) { vc,_ in
+                vc.ratio = i
+                vc.paint()
+            }
+        }
         button(tools, "arrow.down.to.line", "保存") { vc,_ in vc.export(nil) }
         button(tools, "square.and.arrow.up", "分享") { vc,b in vc.export(b) }
         paint()
@@ -87,21 +98,28 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let r = view.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 10, dy: 10)
-        if r.width > r.height && r.width >= 570 {
-            preview.frame = r
-            let w = min(r.width, 420)
+        let side = r.width > r.height && r.height >= 244 && r.width - r.height * 0.75 >= 128
+        tools.axis = side ? .vertical : .horizontal
+        if side {
+            tools.frame = CGRect(x: r.maxX-54, y: r.midY-122, width: 54, height: 244)
+            closeRow.frame = CGRect(x: r.minX, y: r.minY, width: 44, height: 44)
+        } else {
+            let w = min(r.width, 330)
             tools.frame = CGRect(x: r.midX-w/2, y: r.maxY-44, width: w, height: 44)
-            styles.frame = CGRect(x: r.maxX-54, y: r.minY, width: 44, height: 44)
-            return
+            closeRow.frame = CGRect(x: r.maxX-44, y: r.minY, width: 44, height: 44)
         }
-        let w = min(r.width, 420)
-        tools.frame = CGRect(x: r.midX-w/2, y: r.maxY-44, width: w, height: 44)
-        styles.frame = CGRect(x: r.maxX-54, y: r.minY, width: 44, height: 44)
-        preview.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: max(1,r.height-54))
+        // A drag can still be transforming the image during rotation.
+        preview.bounds = CGRect(origin: .zero, size: side ? r.size : r.insetBy(dx: 0, dy: 54).size)
+        preview.center = CGPoint(x: r.midX, y: r.midY)
+    }
+    private func exportFailure() {
+        let alert = UIAlertController(title: "导出失败", message: nil, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "好", style: .default))
+        present(alert, animated: true)
     }
     private func export(_ source: UIButton?) {
-        let height: CGFloat = [1200,1600,2000][ratios.selectedSegmentIndex]
-        guard let data = render(height:height,scale:2).pngData() else { return }
+        let height: CGFloat = heights[ratio]
+        guard let data = render(height:height,scale:2).pngData() else { exportFailure(); return }
         let controller: UIViewController
         if let source {
             controller = UIActivityViewController(activityItems: [data], applicationActivities: nil)
@@ -110,14 +128,15 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         } else {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("Virelai-\(UUID().uuidString).png")
             do { try data.write(to: url, options: .atomic) }
-            catch { status.text = "导出失败"; return }
+            catch { exportFailure(); return }
             controller = UIDocumentPickerViewController(forExporting: [url], asCopy: false)
         }
         present(controller, animated: true)
     }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         let p = touch.location(in:view)
-        let allowed = p.x > 24 && !styles.frame.contains(p) && !tools.frame.contains(p)
+        let allowed = p.x > 24 && view.safeAreaLayoutGuide.layoutFrame.contains(p)
+            && !closeRow.frame.contains(p) && !tools.frame.contains(p)
         if !allowed { Breadcrumbs.log("store.print.defer.controlOrEdge") }
         return allowed
     }
@@ -168,8 +187,11 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
     }
 
     private func paint() {
-        status.text = "\(index+1) / 20 · \(names[index])"
-        preview.image = render(height: [1200,1600,2000][ratios.selectedSegmentIndex], scale: 1)
+        for (i, button) in ratioButtons.enumerated() {
+            button.backgroundColor = UIColor.white.withAlphaComponent(i == ratio ? 0.24 : 0.04)
+            button.accessibilityTraits = i == ratio ? [.button, .selected] : .button
+        }
+        preview.image = render(height: heights[ratio], scale: 1)
     }
 
     func albumPoster() -> UIImage {
@@ -263,28 +285,80 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 image.draw(in:CGRect(x:-a/2,y:-b/2,width:a,height:b))
                 if filter == nil && amount > 0 { fill(-w/2,-height/2,w,height,UIColor.black.withAlphaComponent(amount)) }
             }
-            func label(_ text: String,_ x: CGFloat,_ baseline: CGFloat,_ size: CGFloat,_ width: CGFloat, serif: Bool = false, color: UIColor? = nil) {
-                let scaled = size * u
-                let base = UIFont.systemFont(ofSize:scaled,weight:scaled >= 48 ? .bold : .medium)
-                let face = serif ? UIFont(name:"STSongti-SC-Bold",size:scaled) ?? base : base
-                let measured = (text.albumText as NSString).size(withAttributes:[.font:face]).width
-                let font = face.withSize(scaled * max(0.68,min(1,width/max(1,measured))))
+            // Measure and draw exactly the same attributed run. Scale the context for
+            // exceptionally long strings so there is no minimum font-size truncation.
+            func typeset(_ text: String, in box: CGRect, font: UIFont, color: UIColor,
+                         wrap: Bool = true, trailing: Bool = false, splitInk: UIColor? = nil) {
+                guard !text.isEmpty else { return }
                 let style = NSMutableParagraphStyle()
-                style.lineBreakMode = .byTruncatingTail
-                (text.albumText as NSString).draw(in:CGRect(x:x,y:baseline-font.ascender,width:width,height:font.lineHeight+3),
-                    withAttributes:[.font:font,.foregroundColor:color ?? ink,.paragraphStyle:style])
+                style.lineBreakMode = .byCharWrapping
+                style.lineSpacing = font.pointSize * 0.09
+                let run = NSMutableAttributedString(string: text, attributes: [
+                    .font: font, .foregroundColor: color, .paragraphStyle: style
+                ])
+                if let splitInk, text.count > 1 {
+                    let start = text.prefix(text.count / 2).utf16.count
+                    run.addAttribute(.foregroundColor, value: splitInk,
+                                     range: NSRange(location: start, length: run.length - start))
+                }
+                let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+                let safe = box.insetBy(dx: 3, dy: 2)
+                var width = wrap ? safe.width : max(safe.width, ceil(run.size().width) + 4)
+                var measured = CGRect.zero
+                for _ in 0..<8 {
+                    measured = run.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                                options: options, context: nil).integral
+                    if !wrap || measured.height <= safe.height * width / safe.width { break }
+                    width *= max(1.08, sqrt(measured.height * safe.width / (safe.height * width)))
+                }
+                let padding = font.pointSize * (index == 0 || index == 12 ? 0.14 : 0.06)
+                let extent = measured.insetBy(dx: -padding, dy: -padding)
+                let factor = min(1, safe.width / extent.width, safe.height / extent.height)
+                let x = index == 8 ? safe.midX - extent.width * factor / 2
+                    : (trailing ? safe.maxX - extent.width * factor : safe.minX)
+                c.saveGState()
+                c.translateBy(x: x, y: safe.midY - extent.height * factor / 2)
+                c.scaleBy(x: factor, y: factor)
+                run.draw(with: CGRect(x: -extent.minX, y: -extent.minY,
+                                      width: width, height: measured.height + font.lineHeight),
+                         options: options, context: nil)
+                c.restoreGState()
+            }
+            func song(_ size: CGFloat, bold: Bool) -> UIFont {
+                let base = UIFont.systemFont(ofSize: size, weight: bold ? .bold : .regular)
+                if let face = UIFont(name: bold ? "SongtiSC-Bold" : "SongtiSC-Regular", size: size) { return face }
+                return UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor, size: size)
+            }
+            func label(_ text: String,_ x: CGFloat,_ baseline: CGFloat,_ size: CGFloat,_ width: CGFloat, serif: Bool = false, color: UIColor? = nil) {
+                let font = serif ? song(size * u, bold: true) : UIFont.systemFont(ofSize: size * u, weight: .medium)
+                typeset(text, in: CGRect(x: x, y: baseline - size * u * 1.2, width: width, height: size * u * 1.7),
+                        font: font, color: color ?? ink, wrap: false)
             }
             fill(0, 0, 900, h, paper)
             let record = tracks.first ?? track
-            let title = record.album.isEmpty ? record.title : record.album
-            let artist = notes.artist.isEmpty ? record.artist : notes.artist
-            let described = notes.descriptions(tracks)
+            func clean(_ raw: String) -> String {
+                raw.albumText.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            }
+            let title = clean(record.album).isEmpty ? clean(record.title) : clean(record.album)
+            let artist = clean(notes.artist).isEmpty ? clean(record.artist) : clean(notes.artist)
+            var seen: Set<String> = [title, "", "—"]
+            func unique(_ raw: String) -> String {
+                let value = clean(raw)
+                return seen.insert(value).inserted ? value : ""
+            }
+            let byline = unique(artist)
             let seconds = tracks.map(\.duration).filter { $0.isFinite && $0 > 0 && $0 < 86400 }
             let duration = seconds.count == tracks.count && !seconds.isEmpty
                 ? String(format: "%d:%02d", Int(seconds.reduce(0, +)) / 60, Int(seconds.reduce(0, +)) % 60) : ""
-            let meta = [artist, notes.year == "—" ? "" : notes.year, notes.genre,
+            let separateArtist = [0,2,4,6,7,8,9,12,13,14,15,17,18,19].contains(index)
+            let facts = [notes.year == "—" ? "" : notes.year, notes.genre,
                         (notes.fallback ? "现有 " : "") + "\(tracks.count) 首", duration, notes.label]
-                .filter { !$0.isEmpty }.joined(separator: "  /  ")
+                .map(unique)
+            let meta = ([separateArtist ? "" : byline] + facts).filter { !$0.isEmpty }.joined(separator: "  /  ")
+            let albumCopy = unique(notes.copy)
+            let bio = unique(notes.bio)
+            let intro = albumCopy.isEmpty ? bio : albumCopy
+            let secondary = albumCopy.isEmpty ? "" : bio
             let trackLine = tracks.enumerated()
                 .map { String(format: "%02d %@", $0.offset + 1, $0.element.title.albumText) }
                 .joined(separator: "    ")
@@ -293,26 +367,42 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
 
             func para(_ text: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat,
                       _ size: CGFloat, _ color: UIColor, lines: Int = 6) {
-                guard !text.albumText.isEmpty else { return }
-                let font = UIFont(name: "STSongti-SC-Regular", size: size * u)
-                    ?? UIFont.systemFont(ofSize: size * u)
-                let style = NSMutableParagraphStyle()
-                style.lineSpacing = size * u * 0.42
-                style.lineBreakMode = .byTruncatingTail
-                (text.albumText as NSString).draw(
-                    in: CGRect(x: x, y: y, width: w, height: font.lineHeight * CGFloat(lines) + size * u * 0.42 * CGFloat(lines)),
-                    withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
+                let height = min(CGFloat(lines) * size * 1.65 * u, (y < 1154 * u ? 1140 * u : h) - y)
+                typeset(text, in: CGRect(x: x, y: y, width: w, height: height),
+                        font: song(size * u, bold: false), color: color)
             }
-            func bigTitle(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ size: CGFloat, _ color: UIColor) {
-                // Two-line serif masthead, shrinking only when the title is long.
-                let font0 = UIFont(name: "STSongti-SC-Bold", size: size * u)
-                    ?? UIFont.systemFont(ofSize: size * u, weight: .bold)
-                let style = NSMutableParagraphStyle()
-                style.lineSpacing = size * u * 0.08
-                style.lineBreakMode = .byTruncatingTail
-                (title.albumText as NSString).draw(
-                    in: CGRect(x: x, y: y, width: w, height: size * u * 2.35),
-                    withAttributes: [.font: font0, .foregroundColor: color, .paragraphStyle: style])
+            func bigTitle(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ size: CGFloat,
+                          _ color: UIColor, height: CGFloat) {
+                let serif = [0,1,4,5,6,12,14,16,18,19].contains(index)
+                let weight: UIFont.Weight = [3,9,17].contains(index) ? .black : .heavy
+                var face = serif ? song(size * u, bold: true) : UIFont.systemFont(ofSize: size * u, weight: weight)
+                if index == 0 || index == 12 {
+                    let skew = CGAffineTransform(a: 1, b: 0, c: 0.14, d: 1, tx: 0, ty: 0)
+                    face = UIFont(descriptor: face.fontDescriptor.withMatrix(skew), size: size * u)
+                }
+                var heading = title
+                if [6,13].contains(index), (3...6).contains(title.count), !title.contains(" ") {
+                    let n = (title.count + 1) / 2
+                    heading = String(title.prefix(n)) + "\n" + String(title.dropFirst(n))
+                }
+                if index == 8 {
+                    let letters = Array(title)
+                    let columns = min(4, max(1, (letters.count + 6) / 7))
+                    let rows = (letters.count + columns - 1) / columns
+                    let columnWidth = w / CGFloat(columns)
+                    for column in 0..<columns {
+                        let start = column * rows
+                        let part = letters.dropFirst(start).prefix(rows)
+                        let vertical = part.map { String($0) }.joined(separator: "\n")
+                        let left = x + w - CGFloat(column + 1) * columnWidth
+                        typeset(vertical, in: CGRect(x: left, y: y * u, width: columnWidth, height: height * u),
+                                font: face, color: color, wrap: false)
+                    }
+                    return
+                }
+                typeset(heading, in: CGRect(x: x, y: y * u, width: w, height: height * u),
+                        font: face, color: color, trailing: index == 5 || index == 13,
+                        splitInk: index == 2 ? accent : nil)
             }
             func artIn(_ path: UIBezierPath, filter: String? = nil) {
                 c.saveGState()
@@ -347,29 +437,28 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             func footerBlock(_ x: CGFloat = 54, _ w: CGFloat = 792, color: UIColor? = nil) {
                 let col = color ?? ink
                 fill(x, h - 196 * u, w, 2, col.withAlphaComponent(0.55))
-                para(trackLine, x, h - 182 * u, w, 25, col, lines: 2)
-                if !relatedLine.isEmpty {
-                    para(relatedLine, x, h - 98 * u, w, 21, col.withAlphaComponent(0.75), lines: 1)
+                if ![2,4,13,14,18].contains(index) {
+                    para(trackLine, x, h - 182 * u, w, 24, col, lines: 2)
                 }
-                label(names[index] + "  ·  " + String(format: "%02d / 20", index + 1),
-                      x, h - 34 * u, 22, w * 0.6, color: col)
+                if !relatedLine.isEmpty {
+                    para(relatedLine, x, h - 96 * u, w, 17, col.withAlphaComponent(0.75), lines: 1)
+                }
                 label("Virelai", x + w - 150, h - 34 * u, 26, 150, serif: true, color: col)
             }
             func introBlock(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, color: UIColor? = nil, lines: Int = 5) {
                 let col = color ?? ink
-                para(described.album, x, y * u, w, 27, col, lines: lines)
-                if described.artist != described.album, !described.artist.isEmpty,
-                   y + CGFloat(lines) * 40 + 140 < 1150 {
-                    para(described.artist, x, (y + CGFloat(lines) * 40 + 14) * u, w, 23,
-                         col.withAlphaComponent(0.78), lines: 3)
+                para(intro, x, y * u, w, 27, col, lines: lines)
+                let next = y + CGFloat(lines) * 45 + 12
+                if next + 114 <= 1140 {
+                    para(secondary, x, next * u, w, 23, col.withAlphaComponent(0.78), lines: 3)
                 }
             }
 
             switch index {
-            case 0: // 纸缝: full-bleed cover, torn lower edge, masthead over sky
-                artIn(poly([(0, 0), (900, 0), (900, 700), (700, 742), (470, 706), (240, 756), (0, 716)]))
-                bigTitle(48, 44 * u, 700, 104, ink)
-                label(artist, 54, 268 * u, 34, 400, serif: true)
+            case 0: // 纸缝: full-bleed cover, torn lower edge, masthead on paper
+                artIn(poly([(0, 300), (900, 300), (900, 700), (700, 742), (470, 706), (240, 756), (0, 716)]))
+                bigTitle(48, 24, 790, 104, ink, height: 180)
+                label(byline, 54, 268 * u, 34, 400, serif: true)
                 label(meta, 560, 806 * u, 25, 292)
                 introBlock(54, 836, 792, lines: 4)
                 footerBlock()
@@ -377,21 +466,24 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 artIn(rect(0, 0, 900, 760), filter: "CIColorControls")
                 fill(0, 760 * u, 900, h - 760 * u, tone(0xF2EDE2))
                 tile(612, 596 * u, 232, 232, 4, 0.05)
-                bigTitle(48, 792 * u, 640, 88, ink)
-                label(meta, 54, 1006 * u, 25, 700)
-                introBlock(54, 1032, 540, lines: 2)
+                bigTitle(48, 795, 530, 88, ink, height: 130)
+                label(meta, 54, 966 * u, 25, 700)
+                introBlock(54, 998, 792, lines: 2)
                 footerBlock()
             case 2: // 衣摆套印: diagonal cover panel, overprint arcs, right column
-                artIn(poly([(0, 210), (560, 210), (900, 1080), (0, 1080)]))
+                artIn(poly([(0, 210), (480, 210), (540, 720), (900, 1080), (0, 1080)]))
+                c.saveGState()
+                c.clip(to: CGRect(x: 0, y: 720*u, width: 900, height: 400*u))
                 for i in 0..<4 {
                     c.setStrokeColor((i % 2 == 0 ? accent : tone(0x27313D)).cgColor)
                     c.setLineWidth(26 * u)
                     c.strokeEllipse(in: CGRect(x: -420, y: (760 + CGFloat(i) * 74) * u, width: 1180, height: 560 * u))
                 }
-                bigTitle(48, 40 * u, 620, 92, ink)
-                label(artist, 676, 84 * u, 40, 180, serif: true)
+                c.restoreGState()
+                bigTitle(48, 20, 600, 92, ink, height: 138)
+                label(byline, 676, 84 * u, 40, 180, serif: true)
                 label(meta, 676, 140 * u, 23, 180)
-                para(trackLine, 54, 176 * u, 792, 24, ink, lines: 1)
+                para(trackLine, 54, 164 * u, 792, 24, ink, lines: 1)
                 introBlock(560, 300, 292, lines: 7)
                 footerBlock()
             case 3: // 同岸异版: cover band, red route line, title beneath
@@ -402,7 +494,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                                controlPoint1: CGPoint(x: 420, y: 470 * u),
                                controlPoint2: CGPoint(x: 560, y: 260 * u))
                 accent.setStroke(); route.lineWidth = 4; route.stroke()
-                bigTitle(48, 592 * u, 792, 96, ink)
+                bigTitle(48, 586, 792, 96, ink, height: 180)
                 label(meta, 54, 812 * u, 26, 792)
                 introBlock(54, 848, 792, lines: 4)
                 footerBlock()
@@ -415,33 +507,33 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 for (i, cell) in cells.enumerated() {
                     tile(cell.0, cell.1 * u, cell.2, cell.3 * u, 3, CGFloat(i % 3 - 1) * 0.012)
                 }
-                bigTitle(48, 730 * u, 560, 92, ink)
-                label(artist, 660, 770 * u, 40, 190, serif: true)
+                bigTitle(48, 712, 560, 92, ink, height: 212)
+                label(byline, 660, 770 * u, 40, 190, serif: true)
                 label(meta, 660, 826 * u, 23, 190)
                 introBlock(54, 952, 540, lines: 4)
                 para(trackLine, 640, 952 * u, 210, 24, ink, lines: 4)
                 footerBlock()
             case 5: // 脊线重组: torn cover shard, title lower right
                 artIn(poly([(120, 40), (700, 0), (860, 300), (760, 640), (420, 720), (140, 560), (60, 260)]))
-                bigTitle(430, 700 * u, 430, 84, ink)
-                label(meta, 436, 906 * u, 25, 420)
-                label("唱片手记", 54, 940 * u, 23, 300)
+                bigTitle(430, 730, 430, 84, ink, height: 120)
+                label(meta, 436, 890 * u, 25, 420)
+                label("唱片手记", 54, 936 * u, 23, 300)
                 introBlock(54, 972, 792, lines: 3)
                 footerBlock()
             case 6: // 银墨内页: dark sheet, silver cover top right
                 artIn(rect(430, 0, 470, 470), filter: "CIColorControls")
-                bigTitle(48, 44 * u, 360, 96, ink)
-                label(artist, 54, 500 * u, 40, 340, serif: true)
+                bigTitle(48, 44, 360, 96, ink, height: 380)
+                label(byline, 54, 500 * u, 40, 340, serif: true)
                 label(meta, 54, 562 * u, 24, 760)
                 introBlock(54, 620, 792, lines: 6)
                 footerBlock()
             case 7: // 潮位折页: chevron-cut cover band, two-column text
                 artIn(poly([(0, 120), (900, 120), (900, 560), (450, 690), (0, 560)]))
-                bigTitle(48, 16 * u, 620, 84, ink)
-                label(artist, 700, 84 * u, 38, 160, serif: true)
+                bigTitle(48, 8, 620, 84, ink, height: 104)
+                label(byline, 700, 84 * u, 38, 160, serif: true)
                 label(meta, 54, 724 * u, 25, 792)
-                para(described.album, 54, 762 * u, 386, 27, ink, lines: 7)
-                para(described.artist, 468, 762 * u, 386, 27, ink.withAlphaComponent(0.82), lines: 7)
+                para(intro, 54, 762 * u, 386, 27, ink, lines: 7)
+                para(secondary, 468, 762 * u, 386, 27, ink.withAlphaComponent(0.82), lines: 7)
                 footerBlock()
             case 8: // 声场切片: red spine, sliced cover bars
                 fill(0, 0, 250, h, accent)
@@ -449,23 +541,19 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     let w = 560 - CGFloat(abs(i - 4)) * 52
                     tile(280, (60 + CGFloat(i) * 52) * u, w, 38 * u)
                 }
-                c.saveGState()
-                c.translateBy(x: 150, y: 120 * u)
-                c.rotate(by: .pi / 2)
-                label(title, 0, 0, 92, 760, serif: true, color: tone(0xF6E8C8))
-                c.restoreGState()
-                label(artist, 54, 980 * u, 36, 180, serif: true, color: tone(0xF6E8C8))
+                bigTitle(40, 48, 170, 92, tone(0xF6E8C8), height: 850)
+                label(byline, 54, 980 * u, 36, 180, serif: true, color: tone(0xF6E8C8))
                 label(meta, 54, 1040 * u, 22, 180, color: tone(0xF6E8C8))
                 introBlock(300, 580, 546, lines: 6)
                 footerBlock(300, 546)
             case 9: // 压字封套: giant title over cover strip, small inset
                 artIn(rect(0, 0, 900, 430))
                 fill(0, 430 * u, 900, h - 430 * u, paper)
-                bigTitle(40, 250 * u, 820, 150, accent)
-                tile(646, 560 * u, 200, 200, 3)
-                label(artist, 54, 620 * u, 42, 400, serif: true)
-                label(meta, 54, 676 * u, 25, 560)
-                introBlock(54, 730, 560, lines: 5)
+                bigTitle(40, 444, 820, 150, accent, height: 178)
+                tile(646, 656 * u, 200, 200, 3)
+                label(byline, 54, 680 * u, 42, 400, serif: true)
+                label(meta, 54, 748 * u, 25, 560)
+                introBlock(54, 800, 560, lines: 5)
                 footerBlock()
             case 10: // 夜光唱标: vinyl grooves, circular cover, lime masthead
                 for i in 0..<16 {
@@ -474,8 +562,9 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     let r = (150 + CGFloat(i) * 26) * u
                     c.strokeEllipse(in: CGRect(x: 450 - r, y: 330 * u - r, width: r * 2, height: r * 2))
                 }
+                fill(0, 660 * u, 900, h - 660 * u, paper)
                 tile(270, 150 * u, 360, 360 * u, 180 * u)
-                bigTitle(48, 700 * u, 792, 96, accent)
+                bigTitle(48, 678, 792, 96, accent, height: 200)
                 label(meta, 54, 922 * u, 26, 792)
                 introBlock(54, 962, 792, lines: 4)
                 footerBlock()
@@ -484,7 +573,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 tile(90, 70 * u, 320, 320 * u, 160 * u)
                 tile(490, 70 * u, 320, 320 * u, 160 * u, 0, filter: "CIColorControls")
                 label("SIDE A", 54, 540 * u, 24, 300)
-                bigTitle(48, 566 * u, 792, 88, ink)
+                bigTitle(48, 558, 792, 88, ink, height: 176)
                 label(meta, 54, 776 * u, 25, 792)
                 fill(0, 820 * u, 900, h - 820 * u, tone(0x17352B))
                 label("SIDE B", 54, 884 * u, 24, 300, color: tone(0xEFE7D6))
@@ -492,17 +581,17 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 footerBlock(color: tone(0xEFE7D6))
             case 12: // 手记边页: ruled notebook, tilted polaroid
                 for i in 0..<24 {
-                    fill(0, (90 + CGFloat(i) * 54) * u, 900, 1.5, tone(0xC9BFA8, 0.7))
+                    fill(0, (90 + CGFloat(i) * 54) * u, 900, 1.5, tone(0xC9BFA8, 0.38))
                 }
                 fill(636, 84 * u, 216, 262 * u, .white)
                 tile(650, 98 * u, 188, 188 * u, 2, 0.03)
-                bigTitle(48, 60 * u, 560, 88, ink)
-                label(artist, 54, 300 * u, 40, 400, serif: true)
+                bigTitle(48, 44, 560, 88, ink, height: 190)
+                label(byline, 54, 300 * u, 40, 400, serif: true)
                 label(meta, 54, 362 * u, 25, 560)
                 introBlock(54, 460, 792, lines: 6)
                 footerBlock()
             case 13: // 港口索引: diagonal cover, wave rules, title right
-                artIn(poly([(0, 0), (900, 0), (900, 430), (0, 700)]))
+                artIn(poly([(0, 0), (480, 0), (488, 410), (0, 700)]))
                 for i in 0..<5 {
                     let wave = UIBezierPath()
                     wave.move(to: CGPoint(x: 0, y: (640 + CGFloat(i) * 34) * u))
@@ -513,8 +602,8 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     wave.lineWidth = 2.5
                     wave.stroke()
                 }
-                bigTitle(520, 90 * u, 340, 92, accent)
-                label(artist, 700, 330 * u, 38, 160, serif: true)
+                bigTitle(510, 40, 350, 92, accent, height: 234)
+                label(byline, 700, 330 * u, 38, 160, serif: true)
                 label(meta, 54, 850 * u, 25, 792)
                 introBlock(54, 892, 500, lines: 5)
                 para(trackLine, 600, 892 * u, 246, 24, ink, lines: 5)
@@ -522,8 +611,8 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             case 14: // 放大机: grey band, big circular cover overlapping dark sheet
                 artIn(rect(0, 0, 900, 330), filter: "CIColorControls")
                 tile(520, 170 * u, 330, 330 * u, 165 * u)
-                bigTitle(48, 400 * u, 560, 88, ink)
-                label(artist, 54, 612 * u, 40, 400, serif: true)
+                bigTitle(48, 364, 450, 88, ink, height: 186)
+                label(byline, 54, 612 * u, 40, 400, serif: true)
                 label(meta, 54, 672 * u, 25, 560)
                 introBlock(54, 730, 540, lines: 6)
                 para(trackLine, 646, 730 * u, 210, 24, accent, lines: 7)
@@ -540,8 +629,8 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                               controlPoint2: CGPoint(x: 300, y: 400 * u))
                 wave.close()
                 artIn(wave)
-                bigTitle(48, 36 * u, 620, 92, ink)
-                label(artist, 720, 96 * u, 38, 140, serif: true)
+                bigTitle(48, 22, 620, 92, ink, height: 154)
+                label(byline, 720, 96 * u, 38, 140, serif: true)
                 label(meta, 54, 760 * u, 25, 792)
                 introBlock(54, 806, 792, lines: 4)
                 footerBlock()
@@ -553,14 +642,14 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 fill(-215, -215 * u, 430, 430 * u, .white)
                 c.restoreGState()
                 tile(252, 132 * u, 396, 396 * u, 2, -0.045)
-                bigTitle(48, 640 * u, 792, 92, ink)
+                bigTitle(48, 604, 792, 92, ink, height: 208)
                 label(meta, 54, 862 * u, 26, 792)
                 introBlock(54, 908, 792, lines: 3)
                 footerBlock()
             case 17: // 凸版通告: red header, diagonal cover strip, tan body
                 fill(0, 0, 900, 430 * u, accent)
-                bigTitle(48, 48 * u, 792, 110, tone(0xF6E8C8))
-                label(artist, 54, 300 * u, 44, 400, serif: true, color: tone(0xF6E8C8))
+                bigTitle(48, 32, 792, 110, tone(0xF6E8C8), height: 202)
+                label(byline, 54, 300 * u, 44, 350, serif: true, color: tone(0xF6E8C8))
                 label(meta, 430, 312 * u, 25, 420, color: tone(0xF6E8C8))
                 artIn(poly([(0, 430), (900, 430), (900, 700), (0, 860)]))
                 introBlock(54, 920, 792, lines: 3)
@@ -570,21 +659,21 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     tile(560, (40 + CGFloat(i) * 330) * u, 300, 300 * u, 2,
                          0, filter: i == 1 ? "CIColorControls" : nil)
                 }
-                bigTitle(48, 44 * u, 480, 92, ink)
-                label(artist, 54, 300 * u, 40, 400, serif: true)
+                bigTitle(48, 44, 480, 92, ink, height: 190)
+                label(byline, 54, 300 * u, 40, 400, serif: true)
                 label(meta, 54, 362 * u, 24, 470)
                 para(trackLine, 54, 430 * u, 470, 25, ink, lines: 4)
                 introBlock(54, 640, 470, lines: 7)
                 footerBlock()
-            default: // 终曲长卷: film strips right, long-scroll text left
+            default: // 终曲长卷: film strips left, long-scroll text right
                 for i in 0..<3 {
-                    tile(640, (30 + CGFloat(i) * 360) * u, 230, 330 * u, 2, 0.02,
+                    tile(32, (30 + CGFloat(i) * 360) * u, 230, 330 * u, 2, 0.02,
                          filter: i == 1 ? "CIColorControls" : nil)
                 }
-                bigTitle(48, 44 * u, 560, 92, ink)
-                label(artist, 54, 300 * u, 40, 400, serif: true)
-                label(meta, 54, 362 * u, 24, 560)
-                introBlock(54, 470, 540, lines: 7)
+                bigTitle(300, 44, 560, 92, ink, height: 190)
+                label(byline, 300, 300 * u, 40, 400, serif: true)
+                label(meta, 300, 362 * u, 24, 560)
+                introBlock(300, 470, 540, lines: 7)
                 footerBlock()
             }
         }
