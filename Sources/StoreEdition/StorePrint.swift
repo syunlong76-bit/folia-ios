@@ -3,7 +3,7 @@ import UIKit
 import CoreImage
 
 final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
-    private let names = "几何满幅 几何留白 几何圆盘 几何拱门 撕纸双联 撕纸三切 撕纸九宫 撕纸胶片 像素菱镜 像素斜岸 像素回声 像素轨道 胶片波窗 胶片负片 胶片双月 胶片长焦 杂志拼贴 杂志折扇 杂志圆角 杂志邮票".components(separatedBy: " ")
+    private let names = "纸缝 人物刊 衣摆套印 同岸异版 釉面残响 脊线重组 银墨内页 潮位折页 声场切片 压字封套 夜光唱标 双面磁带 手记边页 港口索引 放大机 回声谱 折角信封 凸版通告 潮池镜面 终曲长卷".components(separatedBy: " ")
     private let track: FoliaTrack
     private var tracks: [FoliaTrack]
     private var notes: SleeveNotes
