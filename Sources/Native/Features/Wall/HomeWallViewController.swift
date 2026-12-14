@@ -1711,7 +1711,7 @@ final class HomeWallViewController: UIViewController,
             }
         }
 #if STORE_EDITION
-        if entries.indices.contains(lightQueueIndex), entries[lightQueueIndex].id.hasPrefix("am_album_") {
+        if entries.indices.contains(lightQueueIndex), (entries[lightQueueIndex].id.hasPrefix("am_album_") || entries[lightQueueIndex].id.hasPrefix("am_song_") || entries[lightQueueIndex].id.hasPrefix("am_playlist_") || entries[lightQueueIndex].id == "store_liked") {
             let cell = collectionView.cellForItem(at:indexPath) as? WallPosterCell
             openStoreAlbum(entries[lightQueueIndex].id,image:cell?.coverImage,back:true)
             return
@@ -4709,9 +4709,7 @@ extension HomeWallViewController {
         }
         vinyl.onBack = { [weak self] index, image in
             guard let self, self.entries.indices.contains(index) else { return }
-            if self.entries[index].id.hasPrefix("am_album_") {
-                self.openStoreAlbum(self.entries[index].id,image:image,back:true)
-            } else { self.storeVinylPlay12(at:index) }
+            self.openStoreAlbum(self.entries[index].id,image:image,back:true)
         }
         vinyl.onPlay = { [weak self] index in
             self?.storeVinylPlay12(at: index)
@@ -5062,7 +5060,9 @@ extension HomeWallViewController {
         // 探段是曲目、无歌单可隐藏；歌/推段两形态（墙/网格）
         // 同一菜单。隐藏经 HiddenPlaylistsStore 落盘 + 通知回
         // applyWallData 即时生效。
-#if !STORE_EDITION
+#if STORE_EDITION
+        return nil
+#else
         guard seamSegment != .explore else { return nil }
 #endif
         let entryIndex: Int
