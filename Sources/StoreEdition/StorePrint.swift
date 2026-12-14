@@ -1,6 +1,7 @@
 #if STORE_EDITION
 import UIKit
 import CoreImage
+import Vision
 
 final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
     private let names = "纸缝 人物刊 衣摆套印 同岸异版 釉面残响 脊线重组 银墨内页 潮位折页 声场切片 压字封套 夜光唱标 双面磁带 手记边页 港口索引 放大机 回声谱 折角信封 凸版通告 潮池镜面 终曲长卷".components(separatedBy: " ")
@@ -15,7 +16,75 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
     private var art: UIImage
     func updateArt(_ image: UIImage) {
         art = image
-        if isViewLoaded { paint() }
+        if isViewLoaded { extractPortrait(); paint() }
+    }
+    private var portrait: UIImage?
+    private let charm = UIImageView()
+    private var charmBox = CGRect.zero
+    private static let segmentation = DispatchQueue(label: "store.print.portrait", qos: .userInitiated)
+
+    private func extractPortrait() {
+        portrait = nil
+        let source = art
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 640, height: 640)
+        let scale = 640 / max(1, min(source.size.width, source.size.height))
+        let w = source.size.width * scale, h = source.size.height * scale
+        let input = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            source.draw(in: CGRect(x: (640-w)/2, y: (640-h)/2, width: w, height: h))
+        }
+        guard let cg = input.cgImage else { return }
+        Self.segmentation.async { [weak self] in
+            let request = VNGeneratePersonSegmentationRequest()
+            request.qualityLevel = .balanced
+            request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+            let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+            guard (try? handler.perform([request])) != nil,
+                  let buffer = request.results?.first?.pixelBuffer else { return }
+            let photo = CIImage(cgImage: cg)
+            let raw = CIImage(cvPixelBuffer: buffer)
+            let mask = raw.transformed(by: CGAffineTransform(scaleX: 640/raw.extent.width, y: 640/raw.extent.height))
+            let border = mask.applyingFilter("CIMorphologyMaximum", parameters: ["inputRadius": 6])
+            let backing = CIImage(color: CIColor.white).cropped(to: photo.extent).applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputMaskImageKey: border, kCIInputBackgroundImageKey: CIImage(color: CIColor.clear).cropped(to: photo.extent)
+            ])
+            let result = photo.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputMaskImageKey: mask, kCIInputBackgroundImageKey: backing
+            ])
+            let context = CIContext(options: [.cacheIntermediates: false])
+            var mean = [UInt8](repeating: 0, count: 4)
+            let average = mask.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: photo.extent)])
+            context.render(average, toBitmap: &mean, rowBytes: 4, bounds: CGRect(x: 0,y: 0,width: 1,height: 1),
+                           format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            guard mean[0] > 12, mean[0] < 242,
+                  let cut = context.createCGImage(result, from: photo.extent) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.art === source else { return }
+                self.portrait = UIImage(cgImage: cut)
+                self.paint()
+            }
+        }
+    }
+
+    private func layoutCharm() {
+        guard let size = preview.image?.size else { return }
+        let s = min(preview.bounds.width / size.width, preview.bounds.height / size.height)
+        charm.bounds = CGRect(x: 0, y: 0, width: charmBox.width*s, height: charmBox.height*s)
+        charm.center = CGPoint(x: preview.bounds.midX + (charmBox.midX-size.width/2)*s,
+                               y: preview.bounds.midY + (charmBox.midY-size.height/2)*s)
+    }
+
+    private func animateCharm() {
+        charm.layer.removeAnimation(forKey: "settle")
+        guard !UIAccessibility.isReduceMotionEnabled, [1,3,4,7,8,10,11,14,15,17].contains(index) else { return }
+        let spring = CASpringAnimation(keyPath: "transform.rotation.z")
+        spring.fromValue = 0.28
+        spring.toValue = 0
+        spring.damping = 8
+        spring.stiffness = 145
+        spring.duration = spring.settlingDuration
+        charm.layer.add(spring, forKey: "settle")
     }
     private let preview = UIImageView()
     private let closeRow = UIStackView()
@@ -40,6 +109,8 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         super.viewDidLoad()
         overrideUserInterfaceStyle = .dark
         view.backgroundColor = UIColor(white: 0.085, alpha: 1)
+        preview.addSubview(charm)
+        extractPortrait()
         preview.contentMode = .scaleAspectFit
         preview.isUserInteractionEnabled = true
         preview.isAccessibilityElement = true
@@ -111,6 +182,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         // A drag can still be transforming the image during rotation.
         preview.bounds = CGRect(origin: .zero, size: side ? r.size : r.insetBy(dx: 0, dy: 54).size)
         preview.center = CGPoint(x: r.midX, y: r.midY)
+        layoutCharm()
     }
     private func exportFailure() {
         let alert = UIAlertController(title: "导出失败", message: nil, preferredStyle: .alert)
@@ -179,6 +251,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                               options:[.transitionCrossDissolve,.allowUserInteraction,.beginFromCurrentState]) {
                 self.paint()
             }
+            animateCharm()
             if !reduced { preview.transform = CGAffineTransform(translationX:CGFloat(step)*36,y:0) }
         }
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.36,
@@ -191,7 +264,8 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             button.backgroundColor = UIColor.white.withAlphaComponent(i == ratio ? 0.24 : 0.04)
             button.accessibilityTraits = i == ratio ? [.button, .selected] : .button
         }
-        preview.image = render(height: heights[ratio], scale: 1)
+        preview.image = render(height: heights[ratio], scale: 1, interactive: true)
+        layoutCharm()
     }
 
     func albumPoster() -> UIImage {
@@ -224,10 +298,10 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         ].joined(separator:"\n")
     }
 
-    private func render(height h: CGFloat, scale: CGFloat) -> UIImage {
+    private func render(height h: CGFloat, scale: CGFloat, interactive: Bool = false) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
-        format.opaque = true
+        format.opaque = false
         format.preferredRange = .standard
         let canvas = UIGraphicsImageRenderer(size: CGSize(width: 900, height: h), format: format)
         return canvas.image { output in
@@ -329,6 +403,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 if let face = UIFont(name: bold ? "SongtiSC-Bold" : "SongtiSC-Regular", size: size) { return face }
                 return UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor, size: size)
             }
+            UIBezierPath(roundedRect: CGRect(x:0,y:0,width:900,height:h),cornerRadius:34).addClip()
             fill(0, 0, 900, h, paper)
             let record = tracks.first ?? track
             func clean(_ raw: String) -> String {
@@ -503,6 +578,14 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                         font: song(26 * unit, bold: true), color: col, wrap: false)
             }
 
+            func cutout(_ center: CGFloat, _ base: CGFloat, _ width: CGFloat) {
+                guard let portrait else { return }
+                let size = width * min(1,u)
+                c.saveGState()
+                c.setShadow(offset:CGSize(width:4,height:7),blur:10,color:tone(0,0.38).cgColor)
+                portrait.draw(in:CGRect(x:center-size/2,y:base*u-size,width:size,height:size))
+                c.restoreGState()
+            }
             switch index {
             case 0: // 纸缝: full-bleed cover, torn lower edge, masthead on paper
                 artIn(poly([(0, 300), (900, 300), (900, 700), (700, 742), (470, 706), (240, 756), (0, 716)]))
@@ -511,7 +594,13 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 label(meta, 560, 806 * u, 25, 292)
                 content(54, 836, 792)
             case 1: // 人物刊: monochrome cover, colour inset, cream lower sheet
-                artIn(rect(0, 0, 900, 760), filter: "CIColorControls")
+                if portrait != nil {
+                    fill(0,0,900,760*u,tone(0x1D5446))
+                    fill(58,72*u,494,688*u,tone(0xE9DEBE))
+                    cutout(380,760,651)
+                } else {
+                    artIn(rect(0, 0, 900, 760), filter: "CIColorControls")
+                }
                 fill(0, 760 * u, 900, h - 760 * u, tone(0xF2EDE2))
                 tile(612, 596 * u, 232, 232 * u, 4, 0.05)
                 bigTitle(48, 795, 530, 88, ink, height: 130)
@@ -556,7 +645,14 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 label(meta, 660, 826 * u, 23, 190)
                 content(54, 952, 792)
             case 5: // 脊线重组: torn cover shard, title lower right
-                artIn(poly([(120, 40), (700, 0), (860, 300), (760, 640), (420, 720), (140, 560), (60, 260)]))
+                let panel = poly([(120, 40), (700, 0), (860, 300), (760, 640), (420, 720), (140, 560), (60, 260)])
+                if portrait == nil {
+                    artIn(panel)
+                } else {
+                    accent.withAlphaComponent(0.68).setFill()
+                    panel.fill()
+                }
+                cutout(454,685,478)
                 bigTitle(430, 730, 430, 84, ink, height: 120)
                 label(meta, 436, 890 * u, 25, 420)
                 label("唱片手记", 54, 936 * u, 23, 300)
@@ -579,6 +675,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     let w = 560 - CGFloat(abs(i - 4)) * 52
                     tile(280, (60 + CGFloat(i) * 52) * u, w, 38 * u)
                 }
+                cutout(464,526,453)
                 bigTitle(40, 48, 170, 92, tone(0xF6E8C8), height: 850)
                 label(byline, 54, 980 * u, 36, 180, serif: true, color: tone(0xF6E8C8))
                 label(meta, 54, 1040 * u, 22, 180, color: tone(0xF6E8C8))
@@ -624,7 +721,13 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 label(meta, 54, 362 * u, 25, 560)
                 content(54, 460, 792)
             case 13: // 港口索引: diagonal cover, wave rules, title right
-                artIn(poly([(0, 0), (480, 0), (488, 410), (0, 700)]))
+                let panel = poly([(0, 0), (480, 0), (488, 410), (0, 700)])
+                if portrait == nil {
+                    artIn(panel)
+                } else {
+                    accent.withAlphaComponent(0.68).setFill()
+                    panel.fill()
+                }
                 for i in 0..<5 {
                     let wave = UIBezierPath()
                     wave.move(to: CGPoint(x: 0, y: (640 + CGFloat(i) * 34) * u))
@@ -635,6 +738,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     wave.lineWidth = 2.5
                     wave.stroke()
                 }
+                cutout(251,501,446)
                 bigTitle(510, 40, 350, 92, accent, height: 234)
                 label(byline, 700, 330 * u, 38, 160, serif: true)
                 label(meta, 54, 850 * u, 25, 792)
@@ -663,13 +767,20 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 label(meta, 54, 760 * u, 25, 792)
                 content(54, 806, 792)
             case 16: // 折角信封: envelope paper, framed tilted cover
-                artIn(poly([(0, 0), (900, 0), (450, 560)]))
+                let panel = poly([(0, 0), (900, 0), (450, 560)])
+                if portrait == nil {
+                    artIn(panel)
+                } else {
+                    accent.withAlphaComponent(0.68).setFill()
+                    panel.fill()
+                }
                 c.saveGState()
                 c.translateBy(x: 450, y: 330 * u)
                 c.rotate(by: -0.045)
                 fill(-215, -215 * u, 430, 430 * u, .white)
                 c.restoreGState()
-                tile(252, 132 * u, 396, 396 * u, 2, -0.045)
+                if portrait == nil { tile(252, 132 * u, 396, 396 * u, 2, -0.045) }
+                cutout(453,516,357)
                 bigTitle(48, 604, 792, 92, ink, height: 208)
                 label(meta, 54, 862 * u, 26, 792)
                 content(54, 908, 792)
@@ -699,6 +810,101 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 label(meta, 300, 362 * u, 24, 560)
                 content(300, 470, 540)
             }
+            // Anchor each object to the artwork, above the dynamic text columns.
+            let layouts: [(String, CGFloat, CGFloat, CGFloat)] = [
+                ("calendar",135,420,144), ("phones",744,422,175), ("tape",216,224,210),
+                ("ticket",730,436,248), ("star",756,158,141), ("calendar",197,735,158),
+                ("tape",593,66,188), ("ticket",706,526,248), ("phones",725,382,164),
+                ("tape",733,661,174), ("phones",737,457,192), ("star",448,377,121),
+                ("calendar",735,326,148), ("ticket",226,533,241), ("star",758,168,128),
+                ("phones",695,551,158), ("tape",445,128,211), ("ticket",665,677,255),
+                ("calendar",735,380,132), ("tape",156,368,165)
+            ]
+            let (kind, x, y, width) = layouts[index]
+            let side = width * min(1, u)
+            let box = CGRect(x: x-side/2, y: y*u-side/2, width: side, height: side)
+            let objectFormat = UIGraphicsImageRendererFormat()
+            objectFormat.scale = 2
+            let object = UIGraphicsImageRenderer(size: box.size, format: objectFormat).image { ctx in
+                let g = ctx.cgContext
+                g.scaleBy(x: side/100, y: side/100)
+                g.translateBy(x: 50, y: 50)
+                g.rotate(by: index.isMultiple(of: 2) ? -0.14 : 0.12)
+                g.translateBy(x: -50, y: -50)
+                let cream = tone(0xFFF2D3), black = tone(0x261F19), red = tone(0xBE3822)
+                g.setShadow(offset: CGSize(width: 1, height: 3), blur: 4, color: tone(0,0.44).cgColor)
+                func block(_ x: CGFloat,_ y: CGFloat,_ w: CGFloat,_ h: CGFloat,_ r: CGFloat,_ tint: UIColor) {
+                    tint.setFill()
+                    UIBezierPath(roundedRect: CGRect(x:x,y:y,width:w,height:h),cornerRadius:r).fill()
+                }
+                func printLine(_ text: String,_ x: CGFloat,_ y: CGFloat,_ size: CGFloat,_ tint: UIColor) {
+                    (text as NSString).draw(at: CGPoint(x:x,y:y), attributes: [
+                        .font: UIFont.monospacedSystemFont(ofSize:size,weight:.heavy), .foregroundColor:tint])
+                }
+                switch kind {
+                case "phones":
+                    let band = UIBezierPath(arcCenter: CGPoint(x:50,y:51), radius:36,
+                                            startAngle: .pi*0.91, endAngle: .pi*2.09, clockwise:true)
+                    black.setStroke(); band.lineWidth = 10; band.stroke()
+                    g.setShadow(offset:.zero,blur:0,color:nil)
+                    cream.setStroke(); band.lineWidth = 2; band.stroke()
+                    for left in [CGFloat(8),70] {
+                        block(left,48,22,37,9,cream)
+                        block(left+2,50,18,33,8,black)
+                        block(left+7,55,3,22,1,tone(0x917F62))
+                    }
+                case "ticket":
+                    let stub = UIBezierPath(roundedRect:CGRect(x:4,y:29,width:92,height:42),cornerRadius:3)
+                    for cx in [CGFloat(4),96] {
+                        stub.append(UIBezierPath(ovalIn:CGRect(x:cx-5,y:45,width:10,height:10)))
+                    }
+                    stub.usesEvenOddFillRule = true
+                    g.clip(to: CGRect(x:4,y:27,width:92,height:50))
+                    tone(0xFFD397).setFill(); stub.fill()
+                    g.setShadow(offset:.zero,blur:0,color:nil)
+                    printLine("LIVE",13,32,17,red)
+                    printLine("ADMIT ONE",13,54,9,black)
+                    for j in stride(from:32,through:68,by:5) { block(70,CGFloat(j),1,3,0,black) }
+                    for j in 0..<12 { block(76,34+CGFloat(j)*2.8,13,j%3 == 0 ? 2 : 1,0,black) }
+                case "calendar":
+                    block(11,12,78,75,5,cream)
+                    g.setShadow(offset:.zero,blur:0,color:nil)
+                    block(11,12,78,21,3,red)
+                    for pin in [CGFloat(23),70] { block(pin,6,6,15,3,black) }
+                    let year = String(notes.year.prefix(4))
+                    if year.count == 4 && Int(year) != nil {
+                        printLine(year,17,41,27,black)
+                    } else {
+                        for j in 0..<12 { block(23+CGFloat(j%4)*15,42+CGFloat(j/4)*13,8,7,1,j == 5 ? red : black) }
+                    }
+                case "tape":
+                    block(5,37,90,26,1,tone(0xEBD198,0.86))
+                    for j in 1..<18 { block(5+CGFloat(j)*5,38,0.5,24,0,tone(0xFFFFFF,0.28)) }
+                default:
+                    block(6,6,88,88,44,cream)
+                    g.setShadow(offset:.zero,blur:0,color:nil)
+                    block(11,11,78,78,39,tone(0xF5B835))
+                    UIImage(systemName:"star.fill")?.withTintColor(red,renderingMode:.alwaysOriginal)
+                        .draw(in:CGRect(x:21,y:20,width:58,height:56))
+                }
+            }
+            if interactive {
+                charm.image = object
+                charmBox = box
+            } else {
+                object.draw(in: box)
+            }
+            func bevel(_ end: CGPoint, _ stops: [CGFloat], _ levels: [CGFloat]) {
+                let colors = levels.map { UIColor(white: $0 < 0 ? 0 : 1, alpha: abs($0)).cgColor }
+                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                             colors: colors as CFArray, locations: stops) {
+                    c.drawLinearGradient(gradient,start:.zero,end:end,options:[])
+                }
+            }
+            bevel(CGPoint(x:900,y:0),[0,0.008,0.018,0.035,0.045,0.051,0.067,0.965,0.985,1],
+                  [-0.57,-0.14,0.34,0,-0.33,0.25,0,0,0.13,-0.48])
+            bevel(CGPoint(x:0,y:h),[0,0.006,0.017,0.98,0.994,1],[0.51,0.16,0,0,-0.21,-0.53])
+
         }
     }
 }
