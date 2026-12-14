@@ -855,7 +855,7 @@ final class QueueLatticeCell: UICollectionViewCell {
         }
         if currentUrl == urlString, coverView.image != nil { return }
         currentUrl = urlString
-        if let cached = NativeCoverLoader.shared.cachedImage(for: urlString) {
+        if let cached = NativeCoverLoader.shared.cachedImage(for: urlString,tier:tier) {
             coverView.backgroundColor = .clear
             coverView.image = cached
             return

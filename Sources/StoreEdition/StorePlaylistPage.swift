@@ -711,7 +711,7 @@ private func storeLoadCover16(into imageView: StoreArtworkView,
         }
         return
     }
-    if tier != 1200, let cached = NativeCoverLoader.shared.cachedImage(for: urlString) {
+    if let cached = NativeCoverLoader.shared.cachedImage(for: urlString,tier:tier) {
         imageView.image = cached
         return
     }

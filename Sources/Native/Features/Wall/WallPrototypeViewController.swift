@@ -3613,7 +3613,7 @@ final class WallPrototypeViewController: UIViewController,
             let raw = url.absoluteString
             let tier = NativeCoverLoader.tier(forPixelExtent: 126)
             if let proxied = NativeCoverLoader.shared.proxiedURLString(raw, tier: tier) {
-                if let cached = NativeCoverLoader.shared.cachedImage(for: proxied) {
+                if let cached = NativeCoverLoader.shared.cachedImage(for: proxied,tier:tier) {
                     miniCover.image = cached
                 } else {
                     miniCover.image = nil
@@ -5571,7 +5571,7 @@ final class WallPrototypeViewController: UIViewController,
             cameraScale: Double(wallLayout.cameraScale))
         let tier = NativeCoverLoader.wallTier(raw: pic, pixelExtent: pixelExtent)
         guard let urlString = NativeCoverLoader.shared.proxiedURLString(pic, tier: tier) else { return }
-        if NativeCoverLoader.shared.cachedImage(for: urlString) != nil { return }
+        if NativeCoverLoader.shared.cachedImage(for: urlString,tier:tier) != nil { return }
         // (72)：预取走低优先级——快滑时可见 cell 的取图恒
         // 排在预取前面（加载器调度），不再互相堵死。
         Task {
@@ -5591,7 +5591,7 @@ final class WallPrototypeViewController: UIViewController,
             }
             if let pic = entries[neighbor].picUrl,
                let url = NativeCoverLoader.shared.proxiedURLString(pic, tier: 1024),
-               NativeCoverLoader.shared.cachedImage(for: url) == nil {
+               NativeCoverLoader.shared.cachedImage(for: url,tier:1024) == nil {
                 Task { _ = await NativeCoverLoader.shared.image(for: url, tier: 1024) }
             }
         }
@@ -5686,11 +5686,11 @@ final class WallPrototypeViewController: UIViewController,
                 guard entries.indices.contains(q), let pic = entries[q].picUrl else { continue }
                 let tileHit: Bool
                 if let tileUrl = NativeCoverLoader.shared.proxiedURLString(pic, tier: NativeCoverLoader.wallTier(raw: pic, pixelExtent: 512)) {
-                    tileHit = NativeCoverLoader.shared.cachedImage(for: tileUrl) != nil
+                    tileHit = NativeCoverLoader.shared.cachedImage(for: tileUrl,tier:NativeCoverLoader.wallTier(raw:pic,pixelExtent:512)) != nil
                 } else { tileHit = false }
                 let hiHit: Bool
                 if let hiUrl = NativeCoverLoader.shared.proxiedURLString(pic, tier: 1024) {
-                    hiHit = NativeCoverLoader.shared.cachedImage(for: hiUrl) != nil
+                    hiHit = NativeCoverLoader.shared.cachedImage(for: hiUrl,tier:1024) != nil
                 } else { hiHit = false }
                 Breadcrumbs.log("wall expand target queueIndex=\(q) cachedTile=\(tileHit) cached1024=\(hiHit)")
             }
@@ -6955,7 +6955,7 @@ final class WallPosterCell: UICollectionViewCell {
         NativeCoverLoader.shared.noteConfigure84(urlString: urlString)
         // 缓存命中同步上图：reloadData/复用重建时不先清空、不异步等一帧，
         // 这是拖动闪黑的主修复。
-        if let cached = NativeCoverLoader.shared.cachedImage(for: urlString) {
+        if let cached = NativeCoverLoader.shared.cachedImage(for: urlString,tier:tier) {
             coverPlaceholder = false
             stopPlaceholderPulse()
             imageView.backgroundColor = .clear

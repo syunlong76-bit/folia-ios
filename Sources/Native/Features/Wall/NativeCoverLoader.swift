@@ -328,8 +328,8 @@ final class NativeCoverLoader {
 
     /// 同步查内存缓存（cell 配置时用：命中直接上图，不走异步，
     /// 避免 reloadData 重建 cell 时先清空再异步回图的一帧闪黑）。
-    func cachedImage(for urlString: String) -> UIImage? {
-        cache.object(forKey: urlString as NSString)
+    func cachedImage(for urlString: String, tier: Int = 256) -> UIImage? {
+        cache.object(forKey: decodeKey(urlString,tier:tier) as NSString)
     }
 
     /// 同图任一档位的已缓存图（P4 升档空窗兜底）：目标档未命中时用
@@ -342,7 +342,7 @@ final class NativeCoverLoader {
         }
         for tier in candidates where tier != excludingTier {
             guard let url = proxiedURLString(raw, tier: tier) else { continue }
-            if let image = cache.object(forKey: url as NSString) { return image }
+            if let image = cachedImage(for:url,tier:tier) { return image }
         }
         return nil
     }
@@ -481,7 +481,7 @@ final class NativeCoverLoader {
                 statLock.unlock()
                 continue
             }
-            if cachedImage(for: url) != nil {
+            if cachedImage(for: url,tier:item.tier) != nil {
                 statLock.lock()
                 pf86Cached += 1
                 statLock.unlock()
@@ -657,9 +657,10 @@ final class NativeCoverLoader {
     // Store detail requests must never join a thumbnail download or reuse its decode.
     private func decodeKey(_ url: String, tier: Int) -> String {
         #if STORE_EDITION
-        if tier == 1200 { return "detail1200|" + url }
-        #endif
+        return "cover\(tier)|" + url
+        #else
         return url
+        #endif
     }
 
     func image(for urlString: String, tier: Int,
@@ -788,11 +789,11 @@ final class NativeCoverLoader {
                 * Int(image.size.height * image.scale) * 4
             cache.setObject(image, forKey: key, cost: max(data.count, pixelBytes))
 #if STORE_EDITION
-            Breadcrumbs.log("store.cover ok host=\(url.host ?? "?") bytes=\(data.count)")
+            Breadcrumbs.log("store.cover ok tier=\(tier) pixels=\(image.cgImage?.width ?? 0)x\(image.cgImage?.height ?? 0) host=\(url.host ?? "?") bytes=\(data.count)")
             StoreCoverDiag.noteLoad(ok: true)
 #endif
             if let color = decoded.color {
-                colorCache.setObject(color, forKey: key)
+                colorCache.setObject(color, forKey: urlString as NSString)
             }
         } else {
             FoliaFileLog.write("cover", "native decode failed tier=\(tier) url=\(urlString)")
@@ -813,49 +814,21 @@ final class NativeCoverLoader {
     /// NativeDataClient 同名注释）。
 
 #if STORE_EDITION
-    /// v1.6 商店版封面下载：mzstatic 地址带尺寸段（1024x1024bb
-    /// 等），原尺寸被拒（HTTP 非 2xx 或网络错）时逐档降尺寸
-    /// 重试 600/300/200——maximumWidth=0 时回退 1024 可能超
-    /// 原图上限被服务端拒，这是 v1.5 全墙占位的头号嫌疑；
-    /// 降档成功即上图，诊断行记最终失败原因。
     private func fetchStoreCover(_ url: URL) async throws -> (Data, URLResponse) {
-        var candidates = [url]
-        let str = url.absoluteString
-        if let range = str.range(of: #"[0-9]+x[0-9]+bb"#, options: .regularExpression) {
-            for side in [600, 300, 200] {
-                let rewritten = str.replacingCharacters(
-                    in: range, with: "\(side)x\(side)bb")
-                if rewritten != str, let u = URL(string: rewritten) {
-                    candidates.append(u)
-                }
-            }
-        }
-        // v1.10.1：非 https scheme 必死不重试（-1002 风暴根源）
         guard url.scheme == "https" || url.scheme == "http" else {
-            Breadcrumbs.log("store.cover skip-scheme scheme=\(url.scheme ?? "?")")
             throw URLError(.unsupportedURL)
         }
-        var lastError: Error?
-        var lastResponse: (Data, URLResponse)?
-        for candidate in candidates {
-            do {
-                let result = try await session.data(from: candidate)
-                if let http = result.1 as? HTTPURLResponse,
-                   !(200...299).contains(http.statusCode) {
-                    lastResponse = result
-                    Breadcrumbs.log("store.cover retry status=\(http.statusCode)"
-                        + " url=\(candidate.lastPathComponent)")
-                    continue
-                }
-                return result
-            } catch {
-                lastError = error
-                Breadcrumbs.log("store.cover retry err=\((error as NSError).code)"
-                    + " url=\(candidate.lastPathComponent)")
+        var request = url
+        if url.host?.hasSuffix(".mzstatic.com") == true,
+           let range = url.absoluteString.range(of:#"[0-9]+x[0-9]+(?=bb)"#,options:.regularExpression) {
+            let size = url.absoluteString[range].split(separator:"x").compactMap { Int($0) }
+            if size.contains(where:{ $0 < 1200 }),
+               let upgraded = URL(string:url.absoluteString.replacingCharacters(in:range,with:"1200x1200")) {
+                request = upgraded
             }
         }
-        if let lastResponse { return lastResponse }
-        throw lastError ?? URLError(.unknown)
+        Breadcrumbs.log("store.cover request=\(request.lastPathComponent)")
+        return try await session.data(from:request)
     }
 #endif
 

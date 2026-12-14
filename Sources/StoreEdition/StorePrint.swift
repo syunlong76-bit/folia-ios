@@ -41,6 +41,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         view.backgroundColor = UIColor(white: 0.085, alpha: 1)
         preview.contentMode = .scaleAspectFit
         preview.isUserInteractionEnabled = true
+        preview.isAccessibilityElement = true
         let swipe = UIPanGestureRecognizer(target:self,action:#selector(pan))
         swipe.maximumNumberOfTouches = 1
         swipe.delegate = self
@@ -99,7 +100,8 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         preview.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: max(1,r.height-108))
     }
     private func export(_ source: UIButton?) {
-        guard let data = preview.image?.pngData() else { return }
+        let height: CGFloat = [1200,1600,2000][ratios.selectedSegmentIndex]
+        guard let data = render(height:height,scale:2).pngData() else { return }
         let controller: UIViewController
         if let source {
             controller = UIActivityViewController(activityItems: [data], applicationActivities: nil)
@@ -174,6 +176,32 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         render(height: 1200, scale: 0.6)
     }
 
+    private func albumDetails(title: String, artist: String) -> String {
+        func field(_ text: String) -> String { text.albumText.isEmpty ? "—" : text.albumText }
+        let durations = tracks.map(\.duration)
+        var duration = "—"
+        if !durations.isEmpty && durations.allSatisfy({ $0.isFinite && $0 > 0 && $0 < 86400 }) {
+            let seconds = Int(durations.reduce(0,+).rounded())
+            duration = String(format:"%d:%02d",seconds/60,seconds%60)
+        }
+        var seen = Set<String>()
+        let credits = tracks.map(\.artist).filter { !$0.isEmpty && seen.insert($0).inserted }
+        let titles = tracks.enumerated().map { String(format:"%02d", $0.offset+1)+" "+$0.element.title.albumText }
+        let related = notes.related.map { $0.0 }.joined(separator:"、")
+        let count = (notes.fallback ? "现有曲目 " : "收录 ") + String(tracks.count) + " 首"
+        let performers = field(credits.joined(separator:"、"))
+        let composers = field(notes.composers.joined(separator:"、"))
+        return [
+            field(title)+"  /  "+field(artist)+"  ·  "+field(notes.year)+"  ·  "+field(notes.genre),
+            count+"  ·  总时长 "+duration+"  ·  厂牌 "+field(notes.label)+"  ·  版权 "+field(notes.rights),
+            titles.joined(separator:"    "),
+            "专辑介绍    "+field(notes.copy),
+            "艺人介绍    "+field(notes.bio),
+            "CREDITS    演出 "+performers+"  ·  作曲 "+composers,
+            "其他专辑    "+field(related)
+        ].joined(separator:"\n")
+    }
+
     private func render(height h: CGFloat, scale: CGFloat) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
@@ -231,10 +259,12 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     withAttributes:[.font:font,.foregroundColor:ink,.paragraphStyle:style])
             }
             fill(0,0,900,h,paper)
-            let title = track.album.isEmpty ? track.title : track.album
+            let record = tracks.first ?? track
+            let title = record.album.isEmpty ? record.title : record.album
+            let artist = notes.artist.isEmpty ? record.artist : notes.artist
             let topTitle = [1,3,6,8,11,14,17,19].contains(index)
             let split = [2,4,7,10,13,16,18].contains(index)
-            let artHeight = min(940, h*0.53)
+            let artHeight = min(940, h*0.46)
             let y: CGFloat = topTitle ? 226 : 86
             let titleY: CGFloat = topTitle ? 86 : y+artHeight
             let bodyY = artHeight+252
@@ -323,36 +353,34 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             }
             let left: CGFloat = split ? 190 : 46
             label(title,left,titleY+78,68,854-left,serif:index % 2 == 0)
-            let meta = [track.artist,notes.year,notes.fallback ? "仅现有曲目" : notes.genre,"\(tracks.count) 首"].filter { !$0.isEmpty && $0 != "—" }
+            let meta = [artist,notes.year,notes.fallback ? "仅现有曲目" : notes.genre,"\(tracks.count) 首"].filter { !$0.isEmpty && $0 != "—" }
             label(meta.joined(separator:"   /   "),left,titleY+121,26,854-left)
             fill(46,bodyY,808,2,ink)
-            let info = notes.descriptions(tracks)
-            let extra: CGFloat = h >= 1600 ? 160 : 76
-            let rows = max(1,Int((footer-bodyY-extra-16)/40))
-            let columns = tracks.count > rows ? 2 : 1
-            let count = min(rows*columns,tracks.count)
-            let perColumn = max(1,(count+columns-1)/columns)
-            for i in 0..<count {
-                let x = 46+CGFloat(i/perColumn)*414
-                let line = bodyY+38+CGFloat(i%perColumn)*40
-                let more = i == count-1 && tracks.count > count ? "  …" : ""
-                label(String(format:"%02d",i+1),x,line,21,48)
-                label(tracks[i].title+more,x+52,line,26,columns == 2 ? 337 : 752)
+            let details = albumDetails(title:title,artist:artist)
+            preview.accessibilityLabel = details
+            let area = CGRect(x:46,y:bodyY+16,width:808,height:footer-bodyY-32)
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byCharWrapping
+            let text = details as NSString
+            let options: NSStringDrawingOptions = [.usesLineFragmentOrigin,.usesFontLeading]
+            let attributes: [NSAttributedString.Key:Any] = [
+                .font:UIFont.systemFont(ofSize:23),.foregroundColor:ink,.paragraphStyle:style
+            ]
+            // Keep the complete text at all three ratios, including long editorial notes.
+            var low: CGFloat = 0, high: CGFloat = 1
+            for _ in 0..<14 {
+                let factor = (low+high)/2
+                let bounds = text.boundingRect(with:CGSize(width:area.width/factor,height:CGFloat.greatestFiniteMagnitude),
+                    options:options,attributes:attributes,context:nil)
+                if ceil(bounds.height)*factor <= area.height { low = factor } else { high = factor }
             }
-            let copyY = bodyY+CGFloat(perColumn)*40+16
-            let lineHeight = (footer-copyY-4)/2
-            func paragraph(_ heading: String, _ text: String, _ y: CGFloat) {
-                guard !text.isEmpty else { return }
-                label(heading,46,y+23,22,100)
-                let style = NSMutableParagraphStyle()
-                style.lineSpacing = 4
-                style.lineBreakMode = .byTruncatingTail
-                (text as NSString).draw(with:CGRect(x:158,y:y,width:696,height:lineHeight-2),
-                    options:[.usesLineFragmentOrigin,.truncatesLastVisibleLine],
-                    attributes:[.font:UIFont.systemFont(ofSize:24),.foregroundColor:ink,.paragraphStyle:style],context:nil)
-            }
-            paragraph("专辑",info.album,copyY)
-            paragraph("艺人",info.artist,copyY+lineHeight)
+            let fit = max(low,0.00001)
+            c.saveGState()
+            c.translateBy(x:area.minX,y:area.minY)
+            c.scaleBy(x:fit,y:fit)
+            text.draw(with:CGRect(x:0,y:0,width:area.width/fit,height:area.height/fit),
+                      options:options,attributes:attributes,context:nil)
+            c.restoreGState()
             fill(46,footer,808,2,ink)
             StoreImprint.draw(in:c,footer:footer,ink:ink,index:index)
         }

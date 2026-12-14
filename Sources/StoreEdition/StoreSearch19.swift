@@ -170,7 +170,7 @@ enum StoreSearch19 {
                 else { return nil }
                 let artwork = (r["artworkUrl100"] as? String)
                     .map { $0.replacingOccurrences(
-                        of: "100x100", with: "600x600") }
+                        of: "100x100", with: "1200x1200") }
                 return FoliaTrack(
                     id: "am_\(trackId)", sourceType: .appleMusic,
                     title: title,

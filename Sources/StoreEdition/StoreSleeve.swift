@@ -34,6 +34,7 @@ struct SleeveNotes {
     var label = ""
     var artist = ""
     var bio = ""
+    var composers: [String] = []
 
     func descriptions(_ rows: [FoliaTrack]) -> (album: String, artist: String) {
         var facts = [year == "—" ? "" : year,genre,label,"\(rows.count) 首"].filter { !$0.isEmpty }
@@ -59,7 +60,49 @@ struct SleeveNotes {
 }
 
 final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate {
-    private let backdrop = UIImageView()
+    private let backdrop = UIView()
+    private let shade = CAGradientLayer()
+    private let edges = (0..<4).map { _ in CAGradientLayer() }
+    private let lights = (0..<4).map { _ in CAGradientLayer() }
+
+    private func tintBackdrop(_ image: UIImage?) {
+        var rgb = [UInt8](repeating:0,count:4)
+        if let source = image?.cgImage {
+            rgb.withUnsafeMutableBytes { bytes in
+                let context = CGContext(data:bytes.baseAddress,width:1,height:1,bitsPerComponent:8,
+                    bytesPerRow:4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)
+                context?.interpolationQuality = .high
+                context?.draw(source,in:CGRect(x:0,y:0,width:1,height:1))
+            }
+        }
+        func channel(_ i: Int) -> CGFloat { 0.05 + CGFloat(rgb[i]) * 0.36 / 255 }
+        let color = UIColor(red:channel(0),green:channel(1),blue:channel(2),alpha:1)
+        UIView.animate(withDuration:UIAccessibility.isReduceMotionEnabled ? 0.12 : 0.36,
+                       delay:0,options:[.beginFromCurrentState,.allowUserInteraction]) {
+            self.backdrop.backgroundColor = color
+        }
+    }
+
+    private func illuminate(_ item: UIImageView, slot: Int, yaw: CGFloat, sway: CGFloat) {
+        let size = item.bounds.width
+        let depth = max(3,size * (0.025 + abs(yaw)*0.06))
+        let right = yaw > 0
+        let edge = edges[slot], light = lights[slot]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        edge.frame = CGRect(x:right ? size-2 : -depth,y:0,width:depth+2,height:size)
+        light.frame = item.bounds
+        item.layer.shadowPath = UIBezierPath(rect:item.bounds.insetBy(dx:-depth/2,dy:0)).cgPath
+        CATransaction.commit()
+        item.layer.shadowOffset = CGSize(width:size*(0.04+yaw*0.1),height:size*0.075)
+        light.opacity = Float(0.72 + sway*0.23)
+        if slot != 3 {
+            var t = CATransform3DIdentity
+            t.m34 = -1/850
+            t = CATransform3DRotate(t,yaw,0,1,0)
+            item.layer.transform = CATransform3DRotate(t,sway*0.055,0,0,1)
+        }
+    }
     private var notes = SleeveNotes()
     private let formats = UIButton(type: .system)
     private let glass = UIVisualEffectView(effect: UIBlurEffect(style:.systemThinMaterialDark))
@@ -139,10 +182,27 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor.black.withAlphaComponent(0.86)
-        backdrop.image = jacket.image
-        backdrop.contentMode = .scaleAspectFill
-        backdrop.clipsToBounds = true
-        backdrop.alpha = 0.42
+        shade.colors = [UIColor.clear.cgColor,UIColor(white:0,alpha:0.82).cgColor]
+        shade.startPoint = CGPoint(x:0.15,y:0)
+        shade.endPoint = CGPoint(x:0.86,y:1)
+        backdrop.layer.addSublayer(shade)
+        tintBackdrop(jacket.image)
+        for (i,item) in (neighbors+[inside,jacket]).enumerated() {
+            item.clipsToBounds = false
+            item.layer.shadowOpacity = 0.54
+            item.layer.shadowRadius = 9
+            let edge = edges[i], light = lights[i]
+            edge.colors = [UIColor.black,UIColor.darkGray,UIColor.white,UIColor.black].map { $0.cgColor }
+            edge.locations = [0,0.62,0.78,1]
+            edge.startPoint = CGPoint(x:0,y:0.5)
+            edge.endPoint = CGPoint(x:1,y:0.5)
+            light.colors = [UIColor(white:1,alpha:0.48),.clear,UIColor(white:0,alpha:0.32)].map { $0.cgColor }
+            light.locations = [0,0.42,1]
+            light.startPoint = CGPoint(x:0,y:0)
+            light.endPoint = CGPoint(x:1,y:0.65)
+            item.layer.addSublayer(light)
+            item.layer.addSublayer(edge)
+        }
         view.addSubview(backdrop)
         jacket.backgroundColor = .darkGray
         jacket.layer.anchorPoint = CGPoint(x:0,y:0.5)
@@ -232,7 +292,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         view.addSubview(wings)
         for side in neighbors {
             side.contentMode = .scaleAspectFill
-            side.clipsToBounds = true
             side.layer.cornerRadius = 4
             side.layer.borderWidth = 1
             side.layer.borderColor = UIColor.white.withAlphaComponent(0.38).cgColor
@@ -252,7 +311,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             }
         inside.image = jacket.image
         inside.contentMode = .scaleAspectFill
-        inside.clipsToBounds = true
         inside.layer.borderWidth = 3
         inside.layer.borderColor = UIColor(white:0.9,alpha:1).cgColor
         message.textColor = .white
@@ -294,6 +352,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         backdrop.frame = view.bounds
+        shade.frame = backdrop.bounds
         let r = view.safeAreaLayoutGuide.layoutFrame
         menuShield.frame = view.bounds
         panel.frame = CGRect(x:r.minX+6,y:r.minY+46,width:192,height:min(324,max(1,r.height-52)))
@@ -335,7 +394,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             side.image = NativeCoverLoader.shared.placeholderImage(for:title)
             guard let url else { continue }
             Task { @MainActor [weak side] in
-                let art = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:512)
+                let art = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:1200)
                 if side?.tag == index, let art { side?.image = art }
             }
         }
@@ -384,7 +443,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         message.isHidden = false
         jacket.image = image
         inside.image = image
-        backdrop.image = image
+        tintBackdrop(image)
         disc.setAlbumCover(image)
         if vinyl && !open { settle(true) }
         view.setNeedsLayout()
@@ -408,7 +467,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
 
     private var pendingCover: URL?
     func requestCover(_ url: URL) {
-        guard pendingCover != url else { return }
+        guard (url.isFileURL || url.scheme == "https"), pendingCover != url else { return }
         pendingCover = url
         let request = revision
         Task { @MainActor [weak self] in
@@ -417,7 +476,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             Breadcrumbs.log("store.sleeve.cover pixels=\(art.cgImage?.width ?? 0) revision=\(request)")
             self.jacket.image = art
             self.inside.image = art
-            self.backdrop.image = art
+            self.tintBackdrop(art)
             self.disc.setAlbumCover(art)
             self.headerBase?.image = art
             self.headerCover?.image = art
@@ -439,6 +498,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         page.isHidden = tracks.isEmpty
         guard vinyl else { return }
         let s = min(stage.width * (albums.count > 1 ? 0.365 : 0.44),stage.height*0.84)
+        let sway = max(-1,min(1,travel/max(1,stage.width*0.33)))
         wings.frame = stage
         for (slot, side) in neighbors.enumerated() {
             let sign: CGFloat = slot == 0 ? -1 : 1
@@ -446,9 +506,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             let extent = s * 0.88
             side.bounds.size = CGSize(width:extent,height:extent)
             side.center = CGPoint(x:edge + sign * (extent/2 - stage.width*0.15) + travel,y:stage.height/2)
-            var tilt = CATransform3DIdentity
-            tilt.m34 = -1/750
-            side.layer.transform = CATransform3DRotate(tilt,-sign*0.32,0,1,0)
+            illuminate(side,slot:slot,yaw:-sign*0.38+sway*0.22,sway:sway)
         }
         let mid = stage.midY
         spine.frame = CGRect(x:-5,y:0,width:14,height:s)
@@ -457,6 +515,9 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         for item in [disc,inside,jacket] { item.bounds.size = CGSize(width:s,height:s) }
         jacket.center = CGPoint(x:x,y:mid)
         inside.center = CGPoint(x:x+s/2,y:mid)
+        illuminate(inside,slot:2,yaw:-0.21+sway*0.12,sway:sway)
+        illuminate(jacket,slot:3,yaw:-0.16,sway:sway)
+        inside.alpha = fraction
         disc.center = CGPoint(x:stage.midX+travel+s*fraction*0.45,y:mid)
         needle.bounds.size = CGSize(width:4,height:s*0.36)
         needle.center = CGPoint(x:stage.midX+travel+s*0.87,y:mid-s*0.44)
@@ -467,7 +528,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         needle.transform = CGAffineTransform(rotationAngle:(32*fraction-6) * .pi/180)
         var perspective = CATransform3DIdentity
         perspective.m34 = -0.001
-        let angle = 0.16 + fraction * (.pi - 0.16)
+        let angle = 0.16 + fraction * (.pi - 0.16) - sway*0.1
         jacket.layer.transform = CATransform3DRotate(perspective,-angle,0,1,0)
         if growing, !didOpen {
             let rect = origin.map { view.convert($0,from:nil) } ?? stage.insetBy(dx:stage.width*0.35,dy:stage.height*0.35)
@@ -491,7 +552,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             UIColor(red:0.04,green:0.16,blue:0.12,alpha:1),UIColor(red:0.95,green:0.94,blue:0.88,alpha:1)]
         page.backgroundColor = colors[edition]
         let title = tracks.first.map { $0.album.isEmpty ? $0.title : $0.album } ?? ""
-        let artist = tracks.first?.artist.albumText ?? ""
+        let artist = notes.artist.isEmpty ? (tracks.first?.artist.albumText ?? "") : notes.artist.albumText
         let meta = [artist,notes.genre,"\(tracks.count) 首",notes.fallback ? "未匹配完整专辑 · 仅列现有曲目" : ""].filter { !$0.isEmpty }.joined(separator:"  ·  ")
         let head = UIView(), foot = UIView()
         let margin = max(18,w*0.06)
@@ -584,20 +645,20 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             y = height+20
             line(head,title,min(43,w*0.092),true)
             line(head,meta,13)
-            let info = notes.descriptions(tracks)
-            section(head,2,"专辑信息")
-            line(head,info.album,16)
-            if !notes.copy.albumText.isEmpty { line(head,notes.label,14) }
-            if !info.artist.isEmpty {
-                line(head,"艺人介绍",17,true)
-                line(head,info.artist,16)
-            }
-            section(head,3,"曲目")
+            section(head,2,"曲目")
         }
         head.frame = CGRect(x:0,y:0,width:w,height:y)
         page.tableHeaderView = head
         y = 16
         do {
+            let info = notes.descriptions(tracks)
+            section(foot,3,"专辑信息")
+            line(foot,info.album,16)
+            if !notes.copy.albumText.isEmpty { line(foot,notes.label,14) }
+            if !info.artist.isEmpty {
+                line(foot,"艺人介绍",17,true)
+                line(foot,info.artist,16)
+            }
             section(foot,4,"参与艺人  /  CREDITS")
             var artists = [String]()
             for t in tracks where !artists.contains(t.artist) && !t.artist.isEmpty { artists.append(t.artist) }
@@ -607,6 +668,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
                 credit.numberOfLines = 2
                 if i%2 == 1 || i == artists.count-1 { y += 58 }
             }
+            if !notes.composers.isEmpty { line(foot,"作曲  "+notes.composers.joined(separator:"、"),14) }
             if !notes.related.isEmpty {
                 section(foot,5,"其他专辑")
                 let strip = UIScrollView(frame:CGRect(x:margin,y:y,width:w-margin,height:154))
@@ -647,7 +709,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
                        options:[.allowUserInteraction,.beginFromCurrentState]) {
             self.view.backgroundColor = UIColor.black.withAlphaComponent(0.86)
             for item in self.view.subviews where item !== self.jacket { item.alpha = 1 }
-            self.backdrop.alpha = 0.42
+            self.backdrop.alpha = 1
             self.jacket.layer.shadowOpacity = 0.48
             self.spine.opacity = 0.85
             self.render(0)
@@ -703,7 +765,19 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         let d = pan.translation(in:view)
         if pan.state == .began {
             switching = canSwitch(pan)
-            if switching { Breadcrumbs.log("store.shelf.begin") }
+            if switching {
+                Breadcrumbs.log("store.shelf.begin")
+                if vinyl, let shown = inside.layer.presentation() {
+                    let offset = shown.position.x - inside.layer.position.x
+                    pan.setTranslation(CGPoint(x:offset,y:0),in:view)
+                    for item in neighbors + [inside,jacket,disc,needle,pivot] {
+                        item.layer.removeAnimation(forKey:"position")
+                        item.layer.removeAnimation(forKey:"transform")
+                    }
+                    travel += offset
+                    render(progress)
+                }
+            }
         }
         if switching {
             switch pan.state {

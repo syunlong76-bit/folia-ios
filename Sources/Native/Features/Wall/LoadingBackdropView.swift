@@ -224,7 +224,7 @@ final class LoadingBackdropView: UIView {
         var cardImage: UIImage?
         for tier in [1024, embedded, 512] {
             guard let urlString = loader.proxiedURLString(rawUrl, tier: tier),
-                  let cached = loader.cachedImage(for: urlString) else { continue }
+                  let cached = loader.cachedImage(for: urlString,tier:tier) else { continue }
             cardImage = cached
             break
         }

@@ -1547,7 +1547,7 @@ final class HomeWallViewController: UIViewController,
                 let tier = NativeCoverLoader.wallTier(raw: pic, pixelExtent: pixelExtent)
                 guard let urlString = NativeCoverLoader.shared.proxiedURLString(pic, tier: tier)
                 else { continue }
-                if NativeCoverLoader.shared.cachedImage(for: urlString) != nil { continue }
+                if NativeCoverLoader.shared.cachedImage(for: urlString,tier:tier) != nil { continue }
                 // (78) 第 6 条：预取必须走低优先级（wallproto
                 // (72) 已落、本宿主漏）——默认 .visible 会让过期
                 // 预取占满 4 个取图槽、真可见 cell 在后面干等，
@@ -1568,7 +1568,7 @@ final class HomeWallViewController: UIViewController,
                 cameraScale: Double(wallLayout.cameraScale))
             let tier = NativeCoverLoader.wallTier(raw: pic, pixelExtent: pixelExtent)
             guard let urlString = NativeCoverLoader.shared.proxiedURLString(pic, tier: tier) else { continue }
-            if NativeCoverLoader.shared.cachedImage(for: urlString) != nil { continue }
+            if NativeCoverLoader.shared.cachedImage(for: urlString,tier:tier) != nil { continue }
             // (78) 第 6 条：同上，预取走 .prefetch 低优先级。
             Task { _ = await NativeCoverLoader.shared.image(for: urlString, tier: tier, priority: .prefetch) }
         }
@@ -3642,7 +3642,7 @@ final class HomeWallViewController: UIViewController,
             let raw = url.absoluteString
             let tier = NativeCoverLoader.tier(forPixelExtent: 126)
             if let proxied = NativeCoverLoader.shared.proxiedURLString(raw, tier: tier) {
-                if let cached = NativeCoverLoader.shared.cachedImage(for: proxied) {
+                if let cached = NativeCoverLoader.shared.cachedImage(for: proxied,tier:tier) {
                     miniCover.image = cached
                 } else {
                     miniCover.image = nil
@@ -4718,7 +4718,8 @@ extension HomeWallViewController {
 
     private func loadWallAlbum(_ albumID: String, into book: StoreSleeve) {
         let revision = book.revision
-        if let url = AppleMusicService.shared.sleeveArtworkURL(albumID) {
+        let resolved = entries.first { $0.id == albumID }?.picUrl.flatMap { URL(string:$0) }
+        if let url = resolved ?? AppleMusicService.shared.sleeveArtworkURL(albumID) {
             book.requestCover(url)
         }
         Task { @MainActor [weak book] in

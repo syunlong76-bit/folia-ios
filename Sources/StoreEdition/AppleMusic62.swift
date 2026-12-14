@@ -38,12 +38,6 @@ enum StoreMusicState: Equatable {
 }
 
 
-/// Artwork URL 规范化（v1.4 封面修复）：资料库 Artwork 的
-/// maximumWidth 常小于 1024，url(width:height:) 超上限返回
-/// nil（墙面全占位图根因候选一）；个别条目模板 {w}x{h} 未
-/// 替换时 URL(string:) 直接 nil（候选二）。钳到上限内逐档
-/// 降级取 URL，模板残留手动替换，取不到落面包屑。
-
 /// v1.6 封面诊断单源：设置页可见行直接读这里，Miller 截图
 /// 即可判读断点在哪一环，不用导日志。计数口径：mk/mp/cat/
 /// none＝墙条目封面来源；artNil＝Artwork 本体为空次数；
@@ -98,7 +92,7 @@ private let storeArtworkDiagLock = NSLock()
 /// 灰封面形态吻合的回归候选）；非正数一律按未知处理回退
 /// 1200。前 3 次调用落全量诊断（max 原值/host/路径尾），
 /// 真机一装即可判读 MusicKit 侧到底给了什么。
-func storeArtworkURL(_ artwork: Artwork?) -> URL? {
+func storeArtworkURL(_ artwork: Artwork?, detail: Bool = false) -> URL? {
     storeArtworkDiagLock.lock()
     storeArtworkDiagCount += 1
     let diag = storeArtworkDiagCount <= 3
@@ -112,23 +106,14 @@ func storeArtworkURL(_ artwork: Artwork?) -> URL? {
     let rawMaxW = artwork.maximumWidth
     let rawMaxH = artwork.maximumHeight
     if rawMaxW <= 0 || rawMaxH <= 0 { StoreCoverDiag.noteMaxZero() }
-    let maxW = rawMaxW > 0 ? rawMaxW : 1200
-    let maxH = rawMaxH > 0 ? rawMaxH : 1200
-    for side in [1200, 1024, 600, 512, 300, 200] {
-        let w = min(side, maxW), h = min(side, maxH)
-        guard w > 0, h > 0 else { continue }
-        if let url = artwork.url(width: w, height: h),
-           let fixed = storeFixedArtworkURL(url, width: w, height: h) {
-            StoreCoverDiag.noteHost(fixed.host)
-            if diag {
-                let host = fixed.host ?? "?"
-                let tail = String(fixed.path.suffix(48))
-                Breadcrumbs.log("am.cover2 diag maxRaw=\(rawMaxW)x\(rawMaxH)"
-                    + " req=\(w)x\(h) scheme=\(fixed.scheme ?? "?")"
-                    + " host=\(host) pathTail=\(tail)")
-            }
-            return fixed
+    let side = 1200
+    if let url = artwork.url(width:side,height:side),
+       let fixed = storeFixedArtworkURL(url,width:side,height:side) {
+        StoreCoverDiag.noteHost(fixed.host)
+        if diag || detail {
+            Breadcrumbs.log("am.cover2 maximumWidth=\(rawMaxW) maximumHeight=\(rawMaxH) req=1200x1200 tail=\(fixed.path.suffix(32))")
         }
+        return fixed
     }
     StoreCoverDiag.noteURLNil()
     Breadcrumbs.log("am.cover2 url-nil maxRaw=\(rawMaxW)x\(rawMaxH)")
@@ -195,13 +180,13 @@ enum StoreMediaCover {
         buildIndexesIfNeeded()
         let art = albumIndex?[key(albumTitle, artist)]
             ?? albumIndex?[key(albumTitle, "")]
-        return art?.image(at: CGSize(width: 600, height: 600))
+        return art?.image(at: CGSize(width: 1200, height: 1200))
     }
 
     static func image(songTitle: String, artist: String) -> UIImage? {
         buildIndexesIfNeeded()
         return songIndex?[key(songTitle, artist)]?
-            .image(at: CGSize(width: 600, height: 600))
+            .image(at: CGSize(width: 1200, height: 1200))
     }
 
     /// 落盘为 file:// 供墙面加载器同源消费；同键复用不重写。
@@ -214,7 +199,7 @@ enum StoreMediaCover {
         try? FileManager.default.createDirectory(
             at: dir, withIntermediateDirectories: true)
         var hash: UInt64 = 5381
-        for byte in cacheKey.utf8 { hash = (hash &* 33) &+ UInt64(byte) }
+        for byte in ("1200|"+cacheKey).utf8 { hash = (hash &* 33) &+ UInt64(byte) }
         let file = dir.appendingPathComponent(
             String(format: "%016llx.jpg", hash))
         if !FileManager.default.fileExists(atPath: file.path) {
@@ -533,7 +518,7 @@ final class AppleMusicService {
     }
 
     func sleeveArtworkURL(_ id: String) -> URL? {
-        storeArtworkURL(albumsByWallId[id]?.artwork ?? songsByWallId[id]?.artwork ?? playlistsByWallId[id]?.artwork)
+        storeArtworkURL(albumsByWallId[id]?.artwork ?? songsByWallId[id]?.artwork ?? playlistsByWallId[id]?.artwork,detail:true)
     }
 
     func shelfKey(_ id: String) -> [String] {
@@ -601,7 +586,7 @@ final class AppleMusicService {
             return value.isEmpty ? key(title) : value
         }
         let known = Set(knownTitles.map(trackKey).filter { !$0.isEmpty })
-        guard !target.isEmpty, !singer.isEmpty, !known.isEmpty else { return nil }
+        guard !singer.isEmpty, !known.isEmpty else { return nil }
         let stem = base(target)
         let selfTitled = stem != target || artistKey(stem) == singer
         func score(_ album: Album) -> Int {
@@ -609,6 +594,7 @@ final class AppleMusicService {
             let name = key(album.title)
             guard !name.isEmpty else { return 0 }
             if name == target { return 4 }
+            if !target.isEmpty && ["single","宣传曲","单曲"].contains(where:{ name == target + $0 }) { return 3 }
             let other = base(name)
             if (!stem.isEmpty && stem == other) || (selfTitled && artistKey(other) == singer) { return 3 }
             if !stem.isEmpty && !other.isEmpty && (stem.contains(other) || other.contains(stem)) { return 2 }
@@ -632,40 +618,75 @@ final class AppleMusicService {
             .filter { $0.score > 0 }.sorted { $0.score > $1.score }
         Breadcrumbs.log("am.album.catalog candidates=\(candidates.count) known=\(known.count)")
         var best: (album: Album, songs: [Song], score: Int)?
-        candidateLoop: for candidate in candidates {
-            guard !Task.isCancelled else { return nil }
-            let album = candidate.album
+        var uncertain: [MusicItemID:(album: Album, songs: [Song], score: Int)] = [:]
+        func consider(_ album: Album, rank: Int, route: String) async {
             do {
                 let expanded = try await album.with([.tracks])
-                guard var batch = expanded.tracks else { continue }
+                guard var batch = expanded.tracks else { return }
                 var items = Array(batch)
                 while batch.hasNextBatch {
-                    guard let next = try await batch.nextBatch(limit:nil) else { continue candidateLoop }
+                    guard !Task.isCancelled, let next = try await batch.nextBatch(limit:nil) else { return }
                     batch = next
                     items.append(contentsOf: next)
                 }
-                guard items.count >= (album.trackCount ?? 0) else { continue }
-                let songs: [Song] = items.compactMap {
-                    if case .song(let song) = $0 { return song }
+                let songs = items.compactMap { item -> Song? in
+                    if case .song(let song) = item { return song }
                     return nil
                 }
                 let overlap = known.intersection(songs.map { trackKey($0.title) }).count
-                Breadcrumbs.log("am.album.candidate id=\(album.id) score=\(candidate.score) overlap=\(overlap) songs=\(songs.count)")
-                guard overlap > 0 else { continue }
-                // 优先同名专辑，避免更长的精选集凭单曲重叠胜出。同分取最完整版本。
-                if candidate.score > (best?.score ?? 0) || (candidate.score == best?.score && songs.count > (best?.songs.count ?? 0)) {
-                    best = (album, songs, candidate.score)
+                let expected = max(expanded.trackCount ?? 0,album.trackCount ?? 0)
+                Breadcrumbs.log("am.album.candidate route=\(route) id=\(album.id) title=\(album.title) artist=\(album.artistName) overlap=\(overlap) songs=\(songs.count) items=\(items.count)/\(expected)")
+                guard items.count >= expected, overlap > 0 else { return }
+                let single = album.isSingle == true || ["single","宣传曲","单曲"].contains { key(album.title).hasSuffix($0) }
+                guard songs.count > 1 || (single && known.count == 1 && (rank >= 3 || target.isEmpty)) else { return }
+                if rank < 3 && overlap < 2 {
+                    guard route == "song" else { return }
+                    if rank < 2 {
+                        uncertain[album.id] = (album,songs,rank)
+                        return
+                    }
+                }
+                if rank > (best?.score ?? 0) || (rank == best?.score && songs.count > (best?.songs.count ?? 0)) {
+                    best = (album,songs,rank)
                 }
             } catch {
-                Breadcrumbs.log("am.album.candidate.failed id=\(album.id)")
+                Breadcrumbs.log("am.album.candidate.failed id=\(album.id) error=\(error.localizedDescription)")
             }
         }
+        for candidate in candidates {
+            guard !Task.isCancelled else { return nil }
+            if let match = best, match.score > candidate.score { break }
+            if candidate.score < 3 && known.count == 1 { continue }
+            await consider(candidate.album,rank:candidate.score,route:"album")
+        }
+        if best == nil {
+            var checked = Set<MusicItemID>()
+            for name in knownTitles.prefix(3) {
+                guard !Task.isCancelled else { return nil }
+                do {
+                    var search = MusicCatalogSearchRequest(term:artist+" "+name,types:[Song.self])
+                    search.limit = 25
+                    let response = try await search.response()
+                    for song in response.songs where artistKey(song.artistName) == singer && trackKey(song.title) == trackKey(name) {
+                        guard !Task.isCancelled else { return nil }
+                        guard let detail = try? await song.with([.albums]), let records = detail.albums else { continue }
+                        for record in records where checked.insert(record.id).inserted {
+                            guard artistKey(record.artistName) == singer else { continue }
+                            if seen.insert(record.id).inserted { albums.append(record) }
+                            await consider(record,rank:max(1,score(record)),route:"song")
+                        }
+                    }
+                } catch { Breadcrumbs.log("am.album.song.failed \(error.localizedDescription)") }
+                if best != nil { break }
+            }
+        }
+        if best == nil && uncertain.count == 1 { best = uncertain.values.first }
         guard let winner = best else {
             Breadcrumbs.log("am.album.catalog.fallback candidates=\(candidates.count) selected=none")
             return nil
         }
         let album = winner.album
-        let cover = storeArtworkURL(album.artwork)
+        let cover = storeArtworkURL(album.artwork,detail:true)
         let tracks = winner.songs.map { song in
             FoliaTrack(id: "am_\(song.id.rawValue)", sourceType: .appleMusic,
                        title: song.title, artist: song.artistName, album: album.title,
@@ -673,7 +694,12 @@ final class AppleMusicService {
                        artworkURL: cover ?? storeArtworkURL(song.artwork))
         }
         Breadcrumbs.log("am.play prepare selected=\(album.id) candidates=\(candidates.count) score=\(winner.score) playable=\(tracks.count)")
-        return (tracks, winner.songs, await sleeveDetails(album, related: albums))
+        var notes = await sleeveDetails(album, related: albums)
+        var composers = Set<String>()
+        notes.composers = winner.songs.compactMap { $0.composerName }.filter {
+            !$0.isEmpty && composers.insert($0).inserted
+        }
+        return (tracks, winner.songs, notes)
     }
 
     /// 点卡：取集合曲目，组 FoliaTrack 队列并备好系统队列。
@@ -728,7 +754,15 @@ final class AppleMusicService {
             let tracks: [Track]
             var notes = SleeveNotes()
             if let album = albumsByWallId[wallId] {
-                tracks = Array(try await album.with([.tracks]).tracks ?? [])
+                var libraryTracks: [Track] = []
+                if var page = try await album.with([.tracks]).tracks {
+                    libraryTracks.append(contentsOf:page)
+                    while page.hasNextBatch, let next = try await page.nextBatch(limit:nil) {
+                        libraryTracks.append(contentsOf:next)
+                        page = next
+                    }
+                }
+                tracks = libraryTracks
                 let knownTitles = tracks.compactMap { track -> String? in
                     if case .song(let song) = track { return song.title }
                     return nil
@@ -789,10 +823,13 @@ final class AppleMusicService {
 
     /// v1.12 黑胶墙真封面兜底：条目 picUrl 缺失/本地图
     /// miss 时按标题+艺人搜 Catalog 专辑/单曲取封面图。
-    private var catalogCoverCache: [String: UIImage] = [:]
+    private var catalogCoverURLs: [String: URL] = [:]
     func catalogCover(title: String, artist: String) async -> UIImage? {
         let key = title + "|" + artist
-        if let hit = catalogCoverCache[key] { return hit }
+        if let hit = catalogCoverURLs[key] {
+            if let art = await NativeCoverLoader.shared.image(for:hit.absoluteString,tier:1200) { return art }
+            catalogCoverURLs[key] = nil
+        }
         guard canPlayCatalog else { return nil }
         var req = MusicCatalogSearchRequest(
             term: title + " " + artist, types: [Album.self, Song.self])
@@ -809,9 +846,8 @@ final class AppleMusicService {
         guard let url = storeArtworkURL(album?.artwork)
                 ?? storeArtworkURL(song?.artwork),
               url.scheme == "https",
-              let (data, _) = try? await URLSession.shared.data(from: url),
-              let image = UIImage(data: data) else { return nil }
-        catalogCoverCache[key] = image
+              let image = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:1200) else { return nil }
+        catalogCoverURLs[key] = url
         Breadcrumbs.log("store.vinylwall catalog-cover hit title=\(title)")
         return image
     }

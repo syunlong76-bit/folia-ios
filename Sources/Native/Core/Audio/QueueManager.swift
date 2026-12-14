@@ -732,7 +732,7 @@ final class QueueManager: ObservableObject {
             let loader = NativeCoverLoader.shared
             let tier = NativeCoverLoader.wallTier(raw: raw, pixelExtent: 600)
             if let proxied = loader.proxiedURLString(raw, tier: tier),
-               loader.cachedImage(for: proxied) == nil {
+               loader.cachedImage(for: proxied,tier:tier) == nil {
                 Task {
                     _ = await loader.image(for: proxied, tier: tier,
                                            priority: .prefetch)
