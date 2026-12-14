@@ -96,7 +96,7 @@ private let storeArtworkDiagLock = NSLock()
 /// v1.5 深挖：maximumWidth/Height 可能为 0（v1.4 钳制会把
 /// 每一档都钳成 0 并跳过、URL 全 nil——与真机黑卡＋播放台
 /// 灰封面形态吻合的回归候选）；非正数一律按未知处理回退
-/// 1024。前 3 次调用落全量诊断（max 原值/host/路径尾），
+/// 1200。前 3 次调用落全量诊断（max 原值/host/路径尾），
 /// 真机一装即可判读 MusicKit 侧到底给了什么。
 func storeArtworkURL(_ artwork: Artwork?) -> URL? {
     storeArtworkDiagLock.lock()
@@ -112,9 +112,9 @@ func storeArtworkURL(_ artwork: Artwork?) -> URL? {
     let rawMaxW = artwork.maximumWidth
     let rawMaxH = artwork.maximumHeight
     if rawMaxW <= 0 || rawMaxH <= 0 { StoreCoverDiag.noteMaxZero() }
-    let maxW = rawMaxW > 0 ? rawMaxW : 1024
-    let maxH = rawMaxH > 0 ? rawMaxH : 1024
-    for side in [1024, 600, 512, 300, 200] {
+    let maxW = rawMaxW > 0 ? rawMaxW : 1200
+    let maxH = rawMaxH > 0 ? rawMaxH : 1200
+    for side in [1200, 1024, 600, 512, 300, 200] {
         let w = min(side, maxW), h = min(side, maxH)
         guard w > 0, h > 0 else { continue }
         if let url = artwork.url(width: w, height: h),
@@ -250,7 +250,7 @@ func storeFixedArtworkURL(_ url: URL, width: Int, height: Int) -> URL? {
 /// 墙面条目复用 NativePlaylistSummary 形（applyWallData 唯一
 /// 装配点不变）：id 前缀 am_album_ / am_playlist_ 区分来源，
 /// creatorName 载艺人 / 策展人（副行装配用），coverUrl 为
-/// Artwork 大图（1024，海报/舞台不放大缩略图）。
+/// Artwork 大图（1200，海报/舞台不放大缩略图）。
 final class AppleMusicService {
 
     static let shared = AppleMusicService()
@@ -532,6 +532,10 @@ final class AppleMusicService {
         return Array(response.items)
     }
 
+    func sleeveArtworkURL(_ id: String) -> URL? {
+        storeArtworkURL(albumsByWallId[id]?.artwork ?? songsByWallId[id]?.artwork ?? playlistsByWallId[id]?.artwork)
+    }
+
     func shelfKey(_ id: String) -> [String] {
         if let album = albumsByWallId[id] { return [album.title,album.artistName] }
         if let song = songsByWallId[id], let title = song.albumTitle, !title.isEmpty {
@@ -570,7 +574,8 @@ final class AppleMusicService {
 
     func catalogAlbum(title: String, artist: String, knownTitles: [String]) async -> AlbumQueue? {
         func key(_ text: String) -> String {
-            text.albumText.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive], locale: nil)
+            let simplified = text.albumText.applyingTransform(StringTransform("Traditional-Simplified"), reverse: false) ?? text.albumText
+            return simplified.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive], locale: nil)
                 .components(separatedBy: CharacterSet.alphanumerics.inverted).joined()
         }
         func artistKey(_ name: String) -> String {
@@ -588,7 +593,14 @@ final class AppleMusicService {
             value.rangeOfCharacter(from: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz")) != nil
         }
         let target = key(title), singer = artistKey(artist)
-        let known = Set(knownTitles.map(key).filter { !$0.isEmpty })
+        func trackKey(_ title: String) -> String {
+            let stripped = title.replacingOccurrences(
+                of: #"(?:\s*[（(【\[][^()（）【】\[\]]*[）)】\]])+\s*$"#,
+                with: "", options: .regularExpression)
+            let value = key(stripped)
+            return value.isEmpty ? key(title) : value
+        }
+        let known = Set(knownTitles.map(trackKey).filter { !$0.isEmpty })
         guard !target.isEmpty, !singer.isEmpty, !known.isEmpty else { return nil }
         let stem = base(target)
         let selfTitled = stem != target || artistKey(stem) == singer
@@ -637,9 +649,11 @@ final class AppleMusicService {
                     if case .song(let song) = $0 { return song }
                     return nil
                 }
-                guard known.isSubset(of: Set(songs.map { key($0.title) })) else { continue }
-                // 按实际歌曲数选最完整版本，数量相同时保留标题分更高的候选。
-                if songs.count > (best?.songs.count ?? 0) {
+                let overlap = known.intersection(songs.map { trackKey($0.title) }).count
+                Breadcrumbs.log("am.album.candidate id=\(album.id) score=\(candidate.score) overlap=\(overlap) songs=\(songs.count)")
+                guard overlap > 0 else { continue }
+                // 优先同名专辑，避免更长的精选集凭单曲重叠胜出。同分取最完整版本。
+                if candidate.score > (best?.score ?? 0) || (candidate.score == best?.score && songs.count > (best?.songs.count ?? 0)) {
                     best = (album, songs, candidate.score)
                 }
             } catch {
@@ -651,13 +665,14 @@ final class AppleMusicService {
             return nil
         }
         let album = winner.album
+        let cover = storeArtworkURL(album.artwork)
         let tracks = winner.songs.map { song in
             FoliaTrack(id: "am_\(song.id.rawValue)", sourceType: .appleMusic,
                        title: song.title, artist: song.artistName, album: album.title,
                        duration: song.duration ?? 0,
-                       artworkURL: storeArtworkURL(song.artwork ?? album.artwork))
+                       artworkURL: cover ?? storeArtworkURL(song.artwork))
         }
-        Breadcrumbs.log("am.play prepare catalog=\(album.id) candidates=\(candidates.count) score=\(winner.score) playable=\(tracks.count)")
+        Breadcrumbs.log("am.play prepare selected=\(album.id) candidates=\(candidates.count) score=\(winner.score) playable=\(tracks.count)")
         return (tracks, winner.songs, await sleeveDetails(album, related: albums))
     }
 

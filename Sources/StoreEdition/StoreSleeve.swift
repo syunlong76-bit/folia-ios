@@ -58,24 +58,7 @@ struct SleeveNotes {
     var related: [(String, URL?)] = []
 }
 
-private final class SleeveThumbnail: UICollectionViewCell {
-    let image = UIImageView()
-    var token = UUID()
-    override init(frame: CGRect) {
-        super.init(frame:frame)
-        image.frame = contentView.bounds.insetBy(dx:3,dy:3)
-        image.autoresizingMask = [.flexibleWidth,.flexibleHeight]
-        image.contentMode = .scaleAspectFill
-        image.clipsToBounds = true
-        image.layer.cornerRadius = 4
-        contentView.addSubview(image)
-        layer.cornerRadius = 6
-        layer.borderColor = UIColor.white.cgColor
-    }
-    required init?(coder: NSCoder) { fatalError() }
-}
-
-final class StoreSleeve: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate, UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate {
+final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate {
     private let backdrop = UIImageView()
     private var notes = SleeveNotes()
     private let formats = UIButton(type: .system)
@@ -90,16 +73,12 @@ final class StoreSleeve: UIViewController, UICollectionViewDataSource, UICollect
     private var playback: AnyCancellable?
     private var albums: [(String,URL?)] = []
     private var selected: Int?
-    private var centerShelf = true
+    private let wings = UIView()
+    private let neighbors = [UIImageView(), UIImageView()]
+    private var switching = false
+    private var travel: CGFloat = 0
     private var switchAlbum: ((Int) -> Void)?
     private(set) var revision = 0
-    private let shelf: UICollectionView = {
-        let layout = UICollectionViewFlowLayout()
-        layout.scrollDirection = .horizontal
-        layout.itemSize = CGSize(width:56,height:56)
-        layout.minimumLineSpacing = 8
-        return UICollectionView(frame:.zero,collectionViewLayout:layout)
-    }()
     private let inside = UIImageView()
     private let vinyl: Bool
     private var stage = CGRect.zero
@@ -249,13 +228,21 @@ final class StoreSleeve: UIViewController, UICollectionViewDataSource, UICollect
         pivot.layer.borderWidth = 2
         needle.isUserInteractionEnabled = false
         pivot.isUserInteractionEnabled = false
-        shelf.backgroundColor = .clear
-        shelf.showsHorizontalScrollIndicator = false
-        shelf.contentInsetAdjustmentBehavior = .never
-        shelf.register(SleeveThumbnail.self,forCellWithReuseIdentifier:"album")
-        shelf.dataSource = self
-        shelf.delegate = self
-        view.addSubview(shelf)
+        wings.clipsToBounds = true
+        view.addSubview(wings)
+        for side in neighbors {
+            side.contentMode = .scaleAspectFill
+            side.clipsToBounds = true
+            side.layer.cornerRadius = 4
+            side.layer.borderWidth = 1
+            side.layer.borderColor = UIColor.white.withAlphaComponent(0.38).cgColor
+            side.isUserInteractionEnabled = true
+            side.isAccessibilityElement = true
+            side.accessibilityTraits = .button
+            side.addGestureRecognizer(UITapGestureRecognizer(target:self,action:#selector(tapNeighbor(_:))))
+            wings.addSubview(side)
+        }
+        refreshNeighbors()
         playback = PlaybackEngine.shared.$currentTrack.combineLatest(PlaybackEngine.shared.$isPlaying)
             .receive(on:DispatchQueue.main).sink { [weak self] _ in
                 guard let self else { return }
@@ -285,7 +272,6 @@ final class StoreSleeve: UIViewController, UICollectionViewDataSource, UICollect
         pan.delegate = self
         view.addGestureRecognizer(pan)
         page.panGestureRecognizer.require(toFail:pan)
-        shelf.panGestureRecognizer.require(toFail:pan)
         if vinyl && !UIAccessibility.isReduceMotionEnabled {
             growing = true
             view.backgroundColor = .clear
@@ -314,14 +300,7 @@ final class StoreSleeve: UIViewController, UICollectionViewDataSource, UICollect
         choices.frame = panel.bounds.insetBy(dx:0,dy:8)
         close.frame = CGRect(x:r.maxX-48,y:r.minY,width:44,height:44)
         more.frame = close.frame.offsetBy(dx: -48, dy: 0)
-        let strip: CGFloat = albums.count > 1 ? 62 : 0
-        shelf.isHidden = strip == 0
-        shelf.frame = CGRect(x:r.minX+12,y:r.minY+48,width:max(1,r.width-24),height:58)
-        if centerShelf, strip > 0, let selected {
-            centerShelf = false
-            shelf.scrollToItem(at:IndexPath(item:selected,section:0),at:.centeredHorizontally,animated:false)
-        }
-        let body = CGRect(x:r.minX,y:r.minY+50+strip,width:r.width,height:max(1,r.height-50-strip))
+        let body = CGRect(x:r.minX,y:r.minY+50,width:r.width,height:max(1,r.height-50))
         let wide = r.width > r.height
         stage = wide ? CGRect(x:body.minX,y:body.minY,width:body.width*0.46,height:body.height)
                      : CGRect(x:body.minX,y:body.minY,width:body.width,height:body.height*0.34)
@@ -345,37 +324,55 @@ final class StoreSleeve: UIViewController, UICollectionViewDataSource, UICollect
         selected = current
         switchAlbum = select
     }
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { albums.count }
-    func collectionView(_ collectionView: UICollectionView, cellForItemAt path: IndexPath) -> UICollectionViewCell {
-        let cell = collectionView.dequeueReusableCell(withReuseIdentifier:"album",for:path) as! SleeveThumbnail
-        let (title,url) = albums[path.item]
-        cell.accessibilityLabel = title
-        cell.isAccessibilityElement = true
-        cell.accessibilityTraits = path.item == selected ? [.button,.selected] : .button
-        cell.layer.borderWidth = path.item == selected ? 1.5 : 0
-        cell.image.image = NativeCoverLoader.shared.placeholderImage(for:title)
-        let token = UUID()
-        cell.token = token
-        if let url {
-            Task { @MainActor [weak cell] in
-                let art = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:256)
-                if let art, cell?.token == token { cell?.image.image = art }
+    private func refreshNeighbors() {
+        wings.isHidden = !vinyl || albums.count < 2 || selected == nil
+        guard !wings.isHidden, let selected else { return }
+        for (slot, side) in neighbors.enumerated() {
+            let index = (selected + (slot == 0 ? -1 : 1) + albums.count) % albums.count
+            let (title,url) = albums[index]
+            side.tag = index
+            side.accessibilityLabel = title
+            side.image = NativeCoverLoader.shared.placeholderImage(for:title)
+            guard let url else { continue }
+            Task { @MainActor [weak side] in
+                let art = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:512)
+                if side?.tag == index, let art { side?.image = art }
             }
         }
-        return cell
     }
-    func collectionView(_ collectionView: UICollectionView, didSelectItemAt path: IndexPath) {
-        Breadcrumbs.log("store.shelf.select item=\(path.item)")
-        if selected == path.item && !tracks.isEmpty {
-            page.setContentOffset(.zero,animated:!UIAccessibility.isReduceMotionEnabled)
-            if vinyl { settle(true) }
-            return
+
+    @objc private func tapNeighbor(_ tap: UITapGestureRecognizer) {
+        guard let side = tap.view else { return }
+        Breadcrumbs.log("store.shelf.tap item=\(side.tag)")
+        move(to:side === neighbors[0] ? -1 : 1)
+    }
+
+    private func move(to direction: Int) {
+        guard let selected, albums.count > 1 else { return }
+        let reduced = UIAccessibility.isReduceMotionEnabled
+        if direction != 0 {
+            let index = (selected + direction + albums.count) % albums.count
+            travel = reduced ? 0 : CGFloat(direction) * stage.width * 0.48 + travel
+            selectAlbum(index)
+            render(progress)
+            if !vinyl { page.transform = CGAffineTransform(translationX:travel,y:0) }
         }
+        UIView.animate(withDuration:reduced ? 0 : 0.44,delay:0,usingSpringWithDamping:0.87,
+                       initialSpringVelocity:0,options:[.allowUserInteraction,.beginFromCurrentState]) {
+            self.travel = 0
+            if !self.vinyl { self.page.transform = .identity }
+            self.render(self.progress)
+        }
+    }
+
+    private func selectAlbum(_ index: Int) {
+        Breadcrumbs.log("store.shelf.select item=\(index)")
         revision += 1
-        let image = (shelf.cellForItem(at:path) as? SleeveThumbnail)?.image.image
-        selected = path.item
-        shelf.reloadData()
-        shelf.scrollToItem(at:path,at:.centeredHorizontally,animated:!UIAccessibility.isReduceMotionEnabled)
+        pendingCover = nil
+        let image = neighbors.first { $0.tag == index }?.image
+            ?? NativeCoverLoader.shared.placeholderImage(for:albums[index].0)
+        selected = index
+        refreshNeighbors()
         more.isHidden = true
         actions = nil
         play = nil
@@ -383,17 +380,15 @@ final class StoreSleeve: UIViewController, UICollectionViewDataSource, UICollect
         page.isHidden = true
         page.reloadData()
         poster.isEnabled = false
-        message.text = albums[path.item].0
+        message.text = albums[index].0
         message.isHidden = false
-        if let image {
-            jacket.image = image
-            inside.image = image
-            backdrop.image = image
-            disc.setAlbumCover(image)
-        }
+        jacket.image = image
+        inside.image = image
+        backdrop.image = image
+        disc.setAlbumCover(image)
         if vinyl && !open { settle(true) }
         view.setNeedsLayout()
-        switchAlbum?(path.item)
+        switchAlbum?(index)
     }
 
     func populate(_ rows: [FoliaTrack], notes: SleeveNotes, refreshCover: Bool = true, play: @escaping (Int) -> Void) {
@@ -408,19 +403,25 @@ final class StoreSleeve: UIViewController, UICollectionViewDataSource, UICollect
         poster.isEnabled = true
         paperWidth = 0
         view.setNeedsLayout()
+        if refreshCover, let url = rows.first?.artworkURL { requestCover(url) }
+    }
+
+    private var pendingCover: URL?
+    func requestCover(_ url: URL) {
+        guard pendingCover != url else { return }
+        pendingCover = url
         let request = revision
-        if refreshCover || request > 0, let url = rows.first?.artworkURL {
-            Task { @MainActor [weak self] in
-                guard let art = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:768),
-                      let self, self.revision == request else { return }
-                self.jacket.image = art
-                self.inside.image = art
-                self.backdrop.image = art
-                self.disc.setAlbumCover(art)
-                self.headerBase?.image = art
-                self.headerCover?.image = art
-                (self.presentedViewController as? StorePrint)?.updateArt(art)
-            }
+        Task { @MainActor [weak self] in
+            guard let art = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:1200),
+                  let self, self.revision == request, self.pendingCover == url else { return }
+            Breadcrumbs.log("store.sleeve.cover pixels=\(art.cgImage?.width ?? 0) revision=\(request)")
+            self.jacket.image = art
+            self.inside.image = art
+            self.backdrop.image = art
+            self.disc.setAlbumCover(art)
+            self.headerBase?.image = art
+            self.headerCover?.image = art
+            (self.presentedViewController as? StorePrint)?.updateArt(art)
         }
     }
 
@@ -437,17 +438,28 @@ final class StoreSleeve: UIViewController, UICollectionViewDataSource, UICollect
         progress = fraction
         page.isHidden = tracks.isEmpty
         guard vinyl else { return }
-        let s = min(stage.width*0.44,stage.height*0.84)
+        let s = min(stage.width * (albums.count > 1 ? 0.365 : 0.44),stage.height*0.84)
+        wings.frame = stage
+        for (slot, side) in neighbors.enumerated() {
+            let sign: CGFloat = slot == 0 ? -1 : 1
+            let edge = slot == 0 ? CGFloat.zero : stage.width
+            let extent = s * 0.88
+            side.bounds.size = CGSize(width:extent,height:extent)
+            side.center = CGPoint(x:edge + sign * (extent/2 - stage.width*0.15) + travel,y:stage.height/2)
+            var tilt = CATransform3DIdentity
+            tilt.m34 = -1/750
+            side.layer.transform = CATransform3DRotate(tilt,-sign*0.32,0,1,0)
+        }
         let mid = stage.midY
         spine.frame = CGRect(x:-5,y:0,width:14,height:s)
         jacket.layer.shadowPath = UIBezierPath(rect:CGRect(x:-5,y:0,width:s+5,height:s)).cgPath
-        let x = stage.midX-s*(0.5+0.19*fraction)
+        let x = stage.midX+travel-s*(0.5+0.19*fraction)
         for item in [disc,inside,jacket] { item.bounds.size = CGSize(width:s,height:s) }
         jacket.center = CGPoint(x:x,y:mid)
         inside.center = CGPoint(x:x+s/2,y:mid)
-        disc.center = CGPoint(x:stage.midX+s*fraction*0.45,y:mid)
+        disc.center = CGPoint(x:stage.midX+travel+s*fraction*0.45,y:mid)
         needle.bounds.size = CGSize(width:4,height:s*0.36)
-        needle.center = CGPoint(x:stage.midX+s*0.87,y:mid-s*0.44)
+        needle.center = CGPoint(x:stage.midX+travel+s*0.87,y:mid-s*0.44)
         pivot.bounds.size = CGSize(width:14,height:14)
         pivot.center = needle.center
         needle.alpha = fraction
@@ -667,21 +679,51 @@ final class StoreSleeve: UIViewController, UICollectionViewDataSource, UICollect
             self.render(value ? 1 : 0)
         }
     }
+    private func canSwitch(_ pan: UIPanGestureRecognizer) -> Bool {
+        let point = pan.location(in:view)
+        let velocity = pan.velocity(in:view)
+        guard albums.count > 1, selected != nil, !growing,
+              point.x - pan.translation(in:view).x > 24, abs(velocity.x) > abs(velocity.y) else { return false }
+        if vinyl { return stage.contains(point) }
+        guard let headerCover else { return false }
+        return headerCover.bounds.contains(pan.location(in:headerCover))
+    }
+
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
         guard menuShield.isHidden else { return false }
         let v = pan.velocity(in:view)
         let x = pan.location(in:view).x - pan.translation(in:view).x
-        if !shelf.isHidden, shelf.bounds.contains(pan.location(in:shelf)), x > 24 {
-            Breadcrumbs.log("store.sleeve.defer.shelf")
-            return false
-        }
+        if canSwitch(pan) { return true }
         if x > 24, let rail, rail.bounds.contains(pan.location(in:rail)), abs(v.x) > abs(v.y) { return false }
         if abs(v.x) > abs(v.y) { return v.x > 0 || (vinyl && (!open || jacket.layer.animationKeys()?.isEmpty == false)) }
         return v.y > 0 && page.contentOffset.y <= 0
     }
     @objc private func drag(_ pan: UIPanGestureRecognizer) {
         let d = pan.translation(in:view)
+        if pan.state == .began {
+            switching = canSwitch(pan)
+            if switching { Breadcrumbs.log("store.shelf.begin") }
+        }
+        if switching {
+            switch pan.state {
+            case .changed:
+                if !UIAccessibility.isReduceMotionEnabled {
+                    let limit = stage.width * 0.33
+                    travel = max(-limit,min(limit,d.x))
+                    if vinyl { render(progress) }
+                    else { page.transform = CGAffineTransform(translationX:travel,y:0) }
+                }
+            case .ended,.failed,.cancelled:
+                switching = false
+                let projected = d.x + pan.velocity(in:view).x * 0.15
+                let step = pan.state == .ended && abs(projected) > stage.width*0.14 ? (projected < 0 ? 1 : -1) : 0
+                Breadcrumbs.log(step == 0 ? "store.shelf.cancel" : "store.shelf.end step=\(step)")
+                move(to:step)
+            default: break
+            }
+            return
+        }
         switch pan.state {
         case .began:
             Breadcrumbs.log("v4.sleeve.begin")

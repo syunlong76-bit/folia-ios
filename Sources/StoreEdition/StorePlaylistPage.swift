@@ -452,6 +452,7 @@ final class StorePlaylistPageViewController: UIViewController,
     private func loadAlbum(_ selected: Int, into book: StoreSleeve) {
         let revision = book.revision
         let t = tracks[selected]
+        if let url = t.artworkURL { book.requestCover(url) }
         let whole = wallId.hasPrefix("am_album_") || wallId.hasPrefix("local_album_")
         let ids = tracks.indices.filter {
             whole || $0 == selected || (!t.album.isEmpty && tracks[$0].album == t.album && tracks[$0].artist == t.artist)
@@ -471,7 +472,7 @@ final class StorePlaylistPageViewController: UIViewController,
                 } else { notes.fallback = true }
             }
             guard let book, book.revision == revision else { return }
-            book.populate(list,notes:notes,refreshCover:!queue.isEmpty) { [weak self,list,queue] row in
+            book.populate(list,notes:notes) { [weak self,list,queue] row in
                 guard let self else { return }
                 if queue.isEmpty {
                     QueueManager.shared.setQueue(list,startingAt:row,source:"search19-local")
@@ -613,22 +614,24 @@ final class StorePlaylistPageViewController: UIViewController,
                     whole || $0.id == track.id || (!track.album.isEmpty && $0.album == track.album && $0.artist == track.artist)
                 }
                 let studio = StorePrint(track:track,image:image,tracks:rows,notes:self.albumNotes)
-                if !self.songs.isEmpty && !whole {
-                    Task { @MainActor [weak studio] in
-                        if let album = await AppleMusicService.shared.catalogAlbum(title:track.album,artist:track.artist,knownTitles:rows.map(\.title)) {
-                            studio?.updateAlbum(album.tracks,notes:album.notes)
-                            if let url = album.tracks.first?.artworkURL,
-                               let cover = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:768) {
-                                studio?.updateArt(cover)
-                            }
-                        } else {
-                            var fallback = SleeveNotes()
-                            fallback.fallback = true
-                            studio?.updateAlbum(rows,notes:fallback)
+                Task { @MainActor [weak studio] in
+                    if let url = track.artworkURL,
+                       let art = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:1200) {
+                        studio?.updateArt(art)
+                    }
+                    guard !self.songs.isEmpty && !whole, studio != nil else { return }
+                    if let album = await AppleMusicService.shared.catalogAlbum(title:track.album,artist:track.artist,knownTitles:rows.map(\.title)) {
+                        studio?.updateAlbum(album.tracks,notes:album.notes)
+                        if let url = album.tracks.first?.artworkURL,
+                           let cover = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:1200) {
+                            studio?.updateArt(cover)
                         }
+                    } else {
+                        var fallback = SleeveNotes()
+                        fallback.fallback = true
+                        studio?.updateAlbum(rows,notes:fallback)
                     }
                 }
-                cell?.followArtwork { [weak studio] image in studio?.updateArt(image) }
                 self.present(studio,animated:true)
             }
             return cell
@@ -691,36 +694,31 @@ extension StorePlaylistPageViewController: UISearchBarDelegate {
 /// 封面图加载（与墙面同通路：直连＋降档重试＋MP 兜底）。
 private final class StoreArtworkView: UIImageView {
     var request = UUID()
-    var didLoad: ((UIImage) -> Void)?
-    override var image: UIImage? {
-        didSet { if let image { didLoad?(image) } }
-    }
 }
 
 private func storeLoadCover16(into imageView: StoreArtworkView,
-                              track: FoliaTrack) {
+                              track: FoliaTrack, tier: Int = 512) {
     let token = UUID()
-    imageView.didLoad = nil
     imageView.request = token
     imageView.image = NativeCoverLoader.shared.placeholderImage(for:track.id)
     imageView.backgroundColor = UIColor(white: 0.16, alpha: 1)
     guard let raw = track.artworkURL?.absoluteString,
           let urlString = NativeCoverLoader.shared
-            .proxiedURLString(raw, tier: 512) else {
+            .proxiedURLString(raw, tier: tier) else {
         if let mp = StoreMediaCover.image(songTitle: track.title,
                                           artist: track.artist) {
             imageView.image = mp
         }
         return
     }
-    if let cached = NativeCoverLoader.shared.cachedImage(for: urlString) {
+    if tier != 1200, let cached = NativeCoverLoader.shared.cachedImage(for: urlString) {
         imageView.image = cached
         return
     }
     imageView.image = NativeCoverLoader.shared.placeholderImage(for: raw)
     Task { [weak imageView] in
         let image = await NativeCoverLoader.shared
-            .image(for: urlString, tier: 512)
+            .image(for: urlString, tier: tier)
         await MainActor.run {
             guard let imageView, imageView.request == token else { return }
             if let image {
@@ -900,7 +898,6 @@ final class StorePosterCell16: UICollectionViewCell {
     var sleeveOrigin: CGRect { cover.convert(cover.bounds,to:nil) }
     func containsCover(_ point: CGPoint) -> Bool { cover.convert(cover.bounds,to:self).contains(point) }
     var onDesign: (() -> Void)?
-    func followArtwork(_ action: @escaping (UIImage) -> Void) { cover.didLoad = action }
     private let design = UIButton(type:.system)
     private let cover = StoreArtworkView()
     var coverImage: UIImage? { cover.image }
@@ -932,7 +929,7 @@ final class StorePosterCell16: UICollectionViewCell {
     func configure(track: FoliaTrack) {
         titleLabel.text = track.title
         artistLabel.text = track.artist
-        storeLoadCover16(into: cover, track: track)
+        storeLoadCover16(into: cover, track: track, tier: 1200)
         setNeedsLayout()
     }
 

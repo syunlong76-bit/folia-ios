@@ -4718,6 +4718,9 @@ extension HomeWallViewController {
 
     private func loadWallAlbum(_ albumID: String, into book: StoreSleeve) {
         let revision = book.revision
+        if let url = AppleMusicService.shared.sleeveArtworkURL(albumID) {
+            book.requestCover(url)
+        }
         Task { @MainActor [weak book] in
             let result = await AppleMusicService.shared.preparePlayback(wallId:albumID)
             guard let book, book.revision == revision else { return }

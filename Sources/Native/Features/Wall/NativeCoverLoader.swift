@@ -254,7 +254,7 @@ final class NativeCoverLoader {
     func proxiedURLString(_ raw: String, tier: Int) -> String? {
 #if STORE_EDITION
         // 商店版无 /img 代理（LocalServer 代理段已栅栏）：封面
-        // 直连源站。Apple Music Artwork 地址自带尺寸（1024 大
+        // 直连源站。Apple Music Artwork 地址自带尺寸（1200 大
         // 图），tier 不再改写；缓存/并发/解码闸照旧走本类。
         if raw.hasPrefix("https://") || raw.hasPrefix("http://") {
             return Self.upgradedHTTPS(raw)
@@ -654,9 +654,17 @@ final class NativeCoverLoader {
 
     /// 加载并按档降采样解码；同 URL 全局一份（NSCache）。
     /// (72)：在途合并 + 优先级调度（见类头注）。
+    // Store detail requests must never join a thumbnail download or reuse its decode.
+    private func decodeKey(_ url: String, tier: Int) -> String {
+        #if STORE_EDITION
+        if tier == 1200 { return "detail1200|" + url }
+        #endif
+        return url
+    }
+
     func image(for urlString: String, tier: Int,
                priority: LoadPriority = .visible) async -> UIImage? {
-        let key = urlString as NSString
+        let key = decodeKey(urlString, tier: tier) as NSString
         if let cached = cache.object(forKey: key) {
             noteStat(hit: true)
             #if STORE_EDITION
@@ -665,7 +673,7 @@ final class NativeCoverLoader {
             return cached
         }
         inFlightLock.lock()
-        if let existing = inFlightLoads[urlString] {
+        if let existing = inFlightLoads[key as String] {
             inFlightLock.unlock()
             return await existing.value
         }
@@ -674,18 +682,18 @@ final class NativeCoverLoader {
             return await self.loadFromNetwork(
                 urlString: urlString, tier: tier, priority: priority)
         }
-        inFlightLoads[urlString] = task
+        inFlightLoads[key as String] = task
         inFlightLock.unlock()
         let result = await task.value
         inFlightLock.lock()
-        inFlightLoads[urlString] = nil
+        inFlightLoads[key as String] = nil
         inFlightLock.unlock()
         return result
     }
 
     private func loadFromNetwork(urlString: String, tier: Int,
                                  priority: LoadPriority) async -> UIImage? {
-        let key = urlString as NSString
+        let key = decodeKey(urlString, tier: tier) as NSString
         if let cached = cache.object(forKey: key) {
             noteStat(hit: true)
             return cached
