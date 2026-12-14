@@ -61,7 +61,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         func button(_ row: UIStackView, _ symbol: String, _ title: String, _ action: @escaping (StorePrint, UIButton) -> Void) {
             let b = UIButton(type: .system)
             b.tintColor = .white
-            b.backgroundColor = UIColor.white.withAlphaComponent(0.09)
+            b.backgroundColor = UIColor.white.withAlphaComponent(0.18)
             b.layer.cornerRadius = 22
             b.setImage(UIImage(systemName: symbol), for: .normal)
             b.accessibilityLabel = title
@@ -71,11 +71,11 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             }, for: .touchUpInside)
             row.addArrangedSubview(b)
         }
-        button(styles, "chevron.left", "上一款") { vc,_ in vc.turn(-1) }
-        status.textAlignment = .center
-        status.adjustsFontSizeToFitWidth = true
-        styles.addArrangedSubview(status)
-        button(styles, "chevron.right", "下一款") { vc,_ in vc.turn(1) }
+        status.isHidden = true
+        let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        glass.layer.cornerRadius = 22; glass.clipsToBounds = true
+        view.insertSubview(glass, belowSubview: tools)
+        glass.frame = .zero
         button(styles, "xmark", "关闭") { vc,_ in vc.dismiss(animated: true) }
         ratios.selectedSegmentIndex = 0
         ratios.addAction(UIAction { [weak self] _ in self?.paint() }, for: .valueChanged)
@@ -88,16 +88,16 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         super.viewDidLayoutSubviews()
         let r = view.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 10, dy: 10)
         if r.width > r.height && r.width >= 570 {
-            let controls = min(360,max(272,r.width*0.42))
-            styles.frame = CGRect(x:r.maxX-controls,y:r.midY-52,width:controls,height:44)
-            tools.frame = styles.frame.offsetBy(dx:0,dy:60)
-            preview.frame = CGRect(x:r.minX,y:r.minY,width:r.width-controls-12,height:r.height)
+            preview.frame = r
+            let w = min(r.width, 420)
+            tools.frame = CGRect(x: r.midX-w/2, y: r.maxY-44, width: w, height: 44)
+            styles.frame = CGRect(x: r.maxX-54, y: r.minY, width: 44, height: 44)
             return
         }
-        let w = min(r.width, 360)
+        let w = min(r.width, 420)
         tools.frame = CGRect(x: r.midX-w/2, y: r.maxY-44, width: w, height: 44)
-        styles.frame = tools.frame.offsetBy(dx: 0, dy: -54)
-        preview.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: max(1,r.height-108))
+        styles.frame = CGRect(x: r.maxX-54, y: r.minY, width: 44, height: 44)
+        preview.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: max(1,r.height-54))
     }
     private func export(_ source: UIButton?) {
         let height: CGFloat = [1200,1600,2000][ratios.selectedSegmentIndex]
