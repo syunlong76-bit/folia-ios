@@ -586,7 +586,10 @@ final class AppleMusicService {
             return value.isEmpty ? key(title) : value
         }
         let known = Set(knownTitles.map(trackKey).filter { !$0.isEmpty })
-        guard !singer.isEmpty, !known.isEmpty else { return nil }
+        guard !singer.isEmpty, !known.isEmpty else {
+            Breadcrumbs.log("am.album.catalog.skip artistEmpty=\(singer.isEmpty) known=\(known.count)")
+            return nil
+        }
         let stem = base(target)
         let selfTitled = stem != target || artistKey(stem) == singer
         func score(_ album: Album) -> Int {
@@ -614,15 +617,22 @@ final class AppleMusicService {
                 albums.append(contentsOf: results.albums.filter { seen.insert($0.id).inserted })
             } catch { Breadcrumbs.log("am.album.catalog.failed \(error.localizedDescription)") }
         }
-        let candidates = albums.map { (album: $0, score: score($0)) }
+        let candidates = albums.map { album in
+            let rank = score(album)
+            Breadcrumbs.log("am.album.catalog.hit id=\(album.id) title=\(album.title) artist=\(album.artistName) rank=\(rank)")
+            return (album: album, score: rank)
+        }
             .filter { $0.score > 0 }.sorted { $0.score > $1.score }
         Breadcrumbs.log("am.album.catalog candidates=\(candidates.count) known=\(known.count)")
         var best: (album: Album, songs: [Song], score: Int)?
         var uncertain: [MusicItemID:(album: Album, songs: [Song], score: Int)] = [:]
-        func consider(_ album: Album, rank: Int, route: String) async {
+        func consider(_ album: Album, rank: Int, route: String, sourceID: MusicItemID? = nil) async {
             do {
                 let expanded = try await album.with([.tracks])
-                guard var batch = expanded.tracks else { return }
+                guard var batch = expanded.tracks else {
+                    Breadcrumbs.log("am.album.candidate.noTracks route=\(route) id=\(album.id)")
+                    return
+                }
                 var items = Array(batch)
                 while batch.hasNextBatch {
                     guard !Task.isCancelled, let next = try await batch.nextBatch(limit:nil) else { return }
@@ -637,6 +647,10 @@ final class AppleMusicService {
                 let expected = max(expanded.trackCount ?? 0,album.trackCount ?? 0)
                 Breadcrumbs.log("am.album.candidate route=\(route) id=\(album.id) title=\(album.title) artist=\(album.artistName) overlap=\(overlap) songs=\(songs.count) items=\(items.count)/\(expected)")
                 guard items.count >= expected, overlap > 0 else { return }
+                if let sourceID, !songs.contains(where: { $0.id == sourceID }) {
+                    Breadcrumbs.log("am.album.candidate.missingSong id=\(album.id) song=\(sourceID)")
+                    return
+                }
                 let single = album.isSingle == true || ["single","宣传曲","单曲"].contains { key(album.title).hasSuffix($0) }
                 guard songs.count > 1 || (single && known.count == 1 && (rank >= 3 || target.isEmpty)) else { return }
                 if rank < 3 && overlap < 2 {
@@ -661,19 +675,48 @@ final class AppleMusicService {
         }
         if best == nil {
             var checked = Set<MusicItemID>()
-            for name in knownTitles.prefix(3) {
+            var searched = Set<String>()
+            let names = knownTitles.filter {
+                let normalized = trackKey($0)
+                return !normalized.isEmpty && searched.insert(normalized).inserted
+            }.prefix(3)
+            for (name,term) in names.flatMap({ [($0,$0), ($0,artist+" "+$0)] }) {
                 guard !Task.isCancelled else { return nil }
                 do {
-                    var search = MusicCatalogSearchRequest(term:artist+" "+name,types:[Song.self])
+                    Breadcrumbs.log("am.album.song.search term=\(term) artist=\(artist) target=\(title)")
+                    var search = MusicCatalogSearchRequest(term:term,types:[Song.self])
                     search.limit = 25
                     let response = try await search.response()
-                    for song in response.songs where artistKey(song.artistName) == singer && trackKey(song.title) == trackKey(name) {
+                    Breadcrumbs.log("am.album.song.results count=\(response.songs.count)")
+                    for song in response.songs {
                         guard !Task.isCancelled else { return nil }
-                        guard let detail = try? await song.with([.albums]), let records = detail.albums else { continue }
-                        for record in records where checked.insert(record.id).inserted {
-                            guard artistKey(record.artistName) == singer else { continue }
-                            if seen.insert(record.id).inserted { albums.append(record) }
-                            await consider(record,rank:max(1,score(record)),route:"song")
+                        let sameTitle = trackKey(song.title) == trackKey(name)
+                        let sameArtist = artistKey(song.artistName) == singer
+                        Breadcrumbs.log("am.album.song.hit id=\(song.id) title=\(song.title) artist=\(song.artistName) album=\(song.albumTitle ?? "") titleOK=\(sameTitle) artistOK=\(sameArtist)")
+                        let sameRelease = !target.isEmpty && key(song.albumTitle ?? "") == target
+                        guard sameTitle, sameArtist || sameRelease else { continue }
+                        do {
+                            let detail = try await song.with([.albums])
+                            Breadcrumbs.log("am.album.song.albums id=\(song.id) count=\(detail.albums?.count ?? 0)")
+                            guard let records = detail.albums else { continue }
+                            for record in records where !checked.contains(record.id) {
+                                guard !Task.isCancelled else { return nil }
+                                // A compilation can credit a different artist. Verify the actual song ID.
+                                let sameAlbum = !target.isEmpty && key(record.title) == target
+                                guard sameArtist || (sameAlbum && artistKey(record.artistName) == singer) else {
+                                    Breadcrumbs.log("am.album.song.artistMismatch id=\(record.id) artist=\(record.artistName)")
+                                    continue
+                                }
+                                let rank = sameAlbum ? 4 : max(1,score(record))
+                                Breadcrumbs.log("am.album.song.expand song=\(song.id) id=\(record.id) title=\(record.title) artist=\(record.artistName) rank=\(rank)")
+                                if seen.insert(record.id).inserted { albums.append(record) }
+                                await consider(record,rank:rank,route:"song",sourceID:song.id)
+                                if uncertain[record.id] != nil || best?.album.id == record.id {
+                                    checked.insert(record.id)
+                                }
+                            }
+                        } catch {
+                            Breadcrumbs.log("am.album.song.albums.failed id=\(song.id) error=\(error.localizedDescription)")
                         }
                     }
                 } catch { Breadcrumbs.log("am.album.song.failed \(error.localizedDescription)") }
@@ -682,7 +725,7 @@ final class AppleMusicService {
         }
         if best == nil && uncertain.count == 1 { best = uncertain.values.first }
         guard let winner = best else {
-            Breadcrumbs.log("am.album.catalog.fallback candidates=\(candidates.count) selected=none")
+            Breadcrumbs.log("am.album.catalog.fallback candidates=\(candidates.count) uncertain=\(uncertain.count) selected=none")
             return nil
         }
         let album = winner.album

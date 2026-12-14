@@ -133,6 +133,8 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     private var rail: UIScrollView?
     private weak var headerBase: UIImageView?
     private weak var headerCover: UIImageView?
+    private var paperInset: CGFloat = 0
+    private var sheetWidth: CGFloat = 0
     private var paperWidth: CGFloat = 0
     private var ink: UIColor { [2,5].contains(edition) ? UIColor(white:0.94,alpha:1) : UIColor(white:0.13,alpha:1) }
     private var accent: UIColor {
@@ -149,6 +151,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     }
     private let jacket = UIImageView()
     private let disc: VinylDiscView
+    private let pageVisual = UIView()
     private let page = UITableView()
     private let needle = UIView()
     private let pivot = UIView()
@@ -217,7 +220,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         spine.endPoint = CGPoint(x:1,y:0.5)
         jacket.layer.addSublayer(spine)
         jacket.contentMode = .scaleAspectFill
-        page.layer.anchorPoint = CGPoint(x:1,y:0.5)
+        page.insetsContentViewsToSafeArea = true
         page.layer.isDoubleSided = false
         page.overrideUserInterfaceStyle = .light
         page.backgroundColor = UIColor(red:0.96,green:0.93,blue:0.85,alpha:1)
@@ -317,7 +320,8 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         message.textAlignment = .center
         message.numberOfLines = 0
         message.text = "正在读取曲目…"
-        for part in [disc,inside,jacket,needle,pivot,page,message,poster,close] { view.addSubview(part) }
+        pageVisual.addSubview(page)
+        for part in [disc,inside,jacket,needle,pivot,pageVisual,message,poster,close] { view.addSubview(part) }
         for part in [disc,inside,jacket,needle,pivot] { part.isHidden = !vinyl }
         inside.isUserInteractionEnabled = true
         inside.addGestureRecognizer(UITapGestureRecognizer(target:self,action:#selector(toggle)))
@@ -359,23 +363,28 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         choices.frame = panel.bounds.insetBy(dx:0,dy:8)
         close.frame = CGRect(x:r.maxX-48,y:r.minY,width:44,height:44)
         more.frame = close.frame.offsetBy(dx: -48, dy: 0)
-        let body = CGRect(x:r.minX,y:r.minY+50,width:r.width,height:max(1,r.height-50))
-        let wide = r.width > r.height
-        stage = wide ? CGRect(x:body.minX,y:body.minY,width:body.width*0.46,height:body.height)
-                     : CGRect(x:body.minX,y:body.minY,width:body.width,height:body.height*0.34)
-        var paper = body
-        if vinyl {
-            if wide { paper.origin.x += stage.width; paper.size.width -= stage.width }
-            else { paper.origin.y += stage.height; paper.size.height -= stage.height }
-        }
-        message.frame = paper.insetBy(dx:12,dy:8)
-        page.bounds.size = paper.size
-        page.center = CGPoint(x:paper.maxX,y:paper.midY)
+        let bodyHeight = max(1,r.height-50)
+        let stageHeight = vinyl ? bodyHeight * (r.width > r.height ? 0.54 : 0.34) : 0
+        stage = CGRect(x:r.minX,y:r.minY+50,width:r.width,height:stageHeight)
+        let paper = CGRect(x:view.bounds.minX,y:stage.maxY,width:view.bounds.width,
+                           height:bodyHeight-stageHeight)
+        message.frame = CGRect(x:r.minX,y:paper.minY,width:r.width,height:paper.height).insetBy(dx:12,dy:8)
+        // Never derive layout from a projected frame, even during an interrupted turn.
+        pageVisual.bounds.size = paper.size
+        pageVisual.center = CGPoint(x:paper.midX,y:paper.midY)
+        page.frame = pageVisual.bounds
         poster.frame = close.frame.offsetBy(dx:actions == nil ? -48 : -96,dy:0)
         formats.frame = CGRect(x:r.minX+4,y:r.minY,width:min(160,r.width-150),height:44)
         glass.frame = formats.frame.insetBy(dx:0,dy:4)
-        if paperWidth != paper.width && !tracks.isEmpty { compose(paper.width) }
+        if !tracks.isEmpty && (paperWidth != r.width || paperInset != r.minX || sheetWidth != paper.width) {
+            paperInset = r.minX
+            sheetWidth = paper.width
+            compose(r.width)
+        }
         render(progress)
+        #if DEBUG
+        Breadcrumbs.log("store.sleeve.layout rev=\(revision) bounds=\(view.bounds) safe=\(r) page=\(pageVisual.center)/\(page.bounds.size) cover=\(inside.center)/\(inside.bounds.size) travel=\(travel) progress=\(progress)")
+        #endif
     }
 
     func configureShelf(_ items: [(String,URL?)], current: Int?, select: @escaping (Int) -> Void) {
@@ -414,12 +423,12 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             travel = reduced ? 0 : CGFloat(direction) * stage.width * 0.48 + travel
             selectAlbum(index)
             render(progress)
-            if !vinyl { page.transform = CGAffineTransform(translationX:travel,y:0) }
+            if !vinyl { pageVisual.transform = CGAffineTransform(translationX:travel,y:0) }
         }
         UIView.animate(withDuration:reduced ? 0 : 0.44,delay:0,usingSpringWithDamping:0.87,
                        initialSpringVelocity:0,options:[.allowUserInteraction,.beginFromCurrentState]) {
             self.travel = 0
-            if !self.vinyl { self.page.transform = .identity }
+            if !self.vinyl { self.pageVisual.transform = .identity }
             self.render(self.progress)
         }
     }
@@ -436,7 +445,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         actions = nil
         play = nil
         tracks = []
-        page.isHidden = true
+        pageVisual.isHidden = true
         page.reloadData()
         poster.isEnabled = false
         message.text = albums[index].0
@@ -495,9 +504,9 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
 
     private func render(_ fraction: CGFloat) {
         progress = fraction
-        page.isHidden = tracks.isEmpty
+        pageVisual.isHidden = tracks.isEmpty
         guard vinyl else { return }
-        let s = min(stage.width * (albums.count > 1 ? 0.365 : 0.44),stage.height*0.84)
+        let s = min(stage.width * (albums.count > 1 ? 0.36 : 0.46),stage.height*0.84)
         let sway = max(-1,min(1,travel/max(1,stage.width*0.33)))
         wings.frame = stage
         for (slot, side) in neighbors.enumerated() {
@@ -505,41 +514,41 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             let edge = slot == 0 ? CGFloat.zero : stage.width
             let extent = s * 0.88
             side.bounds.size = CGSize(width:extent,height:extent)
-            side.center = CGPoint(x:edge + sign * (extent/2 - stage.width*0.15) + travel,y:stage.height/2)
+            side.center = CGPoint(x:edge + sign * (extent/2 - min(extent*0.55,stage.width*0.12)) + travel,y:stage.height/2)
             illuminate(side,slot:slot,yaw:-sign*0.38+sway*0.22,sway:sway)
         }
         let mid = stage.midY
         spine.frame = CGRect(x:-5,y:0,width:14,height:s)
         jacket.layer.shadowPath = UIBezierPath(rect:CGRect(x:-5,y:0,width:s+5,height:s)).cgPath
-        let x = stage.midX+travel-s*(0.5+0.19*fraction)
+        let x = stage.midX+travel-s/2
         for item in [disc,inside,jacket] { item.bounds.size = CGSize(width:s,height:s) }
-        jacket.center = CGPoint(x:x,y:mid)
+        jacket.layer.position = CGPoint(x:x,y:mid)
         inside.center = CGPoint(x:x+s/2,y:mid)
-        illuminate(inside,slot:2,yaw:-0.21+sway*0.12,sway:sway)
+        illuminate(inside,slot:2,yaw:sway*0.12,sway:sway)
         illuminate(jacket,slot:3,yaw:-0.16,sway:sway)
         inside.alpha = fraction
-        disc.center = CGPoint(x:stage.midX+travel+s*fraction*0.45,y:mid)
+        disc.center = CGPoint(x:stage.midX+travel+s*fraction*0.49,y:mid)
         needle.bounds.size = CGSize(width:4,height:s*0.36)
-        needle.center = CGPoint(x:stage.midX+travel+s*0.87,y:mid-s*0.44)
+        needle.layer.position = CGPoint(x:disc.center.x+s*0.42,y:disc.center.y-s*0.44)
         pivot.bounds.size = CGSize(width:14,height:14)
-        pivot.center = needle.center
+        pivot.center = needle.layer.position
         needle.alpha = fraction
         pivot.alpha = fraction
         needle.transform = CGAffineTransform(rotationAngle:(32*fraction-6) * .pi/180)
         var perspective = CATransform3DIdentity
         perspective.m34 = -0.001
-        let angle = 0.16 + fraction * (.pi - 0.16) - sway*0.1
+        let angle = fraction * .pi - sway*0.1
         jacket.layer.transform = CATransform3DRotate(perspective,-angle,0,1,0)
         if growing, !didOpen {
             let rect = origin.map { view.convert($0,from:nil) } ?? stage.insetBy(dx:stage.width*0.35,dy:stage.height*0.35)
-            jacket.center = CGPoint(x:rect.minX,y:rect.midY)
+            jacket.layer.position = CGPoint(x:rect.minX,y:rect.midY)
             jacket.layer.transform = CATransform3DMakeScale(rect.width/max(1,s),rect.height/max(1,s),1)
             jacket.layer.shadowOpacity = 0
             spine.opacity = 0
         }
-        page.layer.transform = CATransform3DRotate(perspective,(1-fraction) * .pi/2,0,1,0)
-        page.alpha = fraction
-        page.isUserInteractionEnabled = fraction > 0.5
+        pageVisual.layer.transform = fraction == 1 ? CATransform3DIdentity : CATransform3DRotate(perspective,(1-fraction) * .pi/2,0,1,0)
+        pageVisual.alpha = fraction
+        pageVisual.isUserInteractionEnabled = fraction > 0.5
         jacket.isUserInteractionEnabled = fraction <= 0.5
     }
     private func compose(_ w: CGFloat) {
@@ -554,6 +563,12 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         let title = tracks.first.map { $0.album.isEmpty ? $0.title : $0.album } ?? ""
         let artist = notes.artist.isEmpty ? (tracks.first?.artist.albumText ?? "") : notes.artist.albumText
         let meta = [artist,notes.genre,"\(tracks.count) 首",notes.fallback ? "未匹配完整专辑 · 仅列现有曲目" : ""].filter { !$0.isEmpty }.joined(separator:"  ·  ")
+        func fullWidth(_ content: UIView) -> UIView {
+            let host = UIView(frame:CGRect(x:0,y:0,width:sheetWidth,height:content.bounds.height))
+            content.frame.origin.x = paperInset
+            host.addSubview(content)
+            return host
+        }
         let head = UIView(), foot = UIView()
         let margin = max(18,w*0.06)
         let width = w-2*margin
@@ -648,7 +663,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             section(head,2,"曲目")
         }
         head.frame = CGRect(x:0,y:0,width:w,height:y)
-        page.tableHeaderView = head
+        page.tableHeaderView = fullWidth(head)
         y = 16
         do {
             let info = notes.descriptions(tracks)
@@ -694,7 +709,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         foot.addSubview(imprint)
         y += imprint.bounds.height
         foot.frame = CGRect(x:0,y:0,width:w,height:y+18)
-        page.tableFooterView = foot
+        page.tableFooterView = fullWidth(foot)
         page.reloadData()
         page.setContentOffset(.zero,animated:false)
     }
@@ -786,7 +801,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
                     let limit = stage.width * 0.33
                     travel = max(-limit,min(limit,d.x))
                     if vinyl { render(progress) }
-                    else { page.transform = CGAffineTransform(translationX:travel,y:0) }
+                    else { pageVisual.transform = CGAffineTransform(translationX:travel,y:0) }
                 }
             case .ended,.failed,.cancelled:
                 switching = false
@@ -811,8 +826,8 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
                 start = 0
                 break
             }
-            start = min(1,max(0,CGFloat(page.layer.presentation()?.opacity ?? Float(progress))))
-            for item in [jacket,inside,page,needle,pivot,disc] {
+            start = min(1,max(0,CGFloat(pageVisual.layer.presentation()?.opacity ?? Float(progress))))
+            for item in [jacket,inside,pageVisual,needle,pivot,disc] {
                 for key in item.layer.animationKeys() ?? [] where key != "spin" {
                     item.layer.removeAnimation(forKey:key)
                 }
