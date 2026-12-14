@@ -3,7 +3,7 @@ import UIKit
 import CoreImage
 
 final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
-    private let names = "满幅 留白 圆盘 拱门 双联 三切 九宫 胶片 菱镜 斜岸 回声 轨道 波窗 负片 双月 长焦 拼贴 折扇 圆角 邮票".components(separatedBy: " ")
+    private let names = "几何满幅 几何留白 几何圆盘 几何拱门 撕纸双联 撕纸三切 撕纸九宫 撕纸胶片 像素菱镜 像素斜岸 像素回声 像素轨道 胶片波窗 胶片负片 胶片双月 胶片长焦 杂志拼贴 杂志折扇 杂志圆角 杂志邮票".components(separatedBy: " ")
     private let track: FoliaTrack
     private var tracks: [FoliaTrack]
     private var notes: SleeveNotes
@@ -380,6 +380,27 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             c.scaleBy(x:fit,y:fit)
             text.draw(with:CGRect(x:0,y:0,width:area.width/fit,height:area.height/fit),
                       options:options,attributes:attributes,context:nil)
+            c.restoreGState()
+            // Five reference families: geometric, torn paper, pixel, film, magazine.
+            let family = index / 4
+            c.saveGState()
+            switch family {
+            case 0:
+                c.setStrokeColor(ink.withAlphaComponent(0.35).cgColor); c.setLineWidth(2)
+                c.strokeEllipse(in:CGRect(x:640,y:90,width:210,height:210))
+                c.stroke(CGRect(x:46,y:90,width:120,height:120))
+            case 1:
+                let torn = UIBezierPath(); torn.move(to:CGPoint(x:0,y:bodyY-18))
+                for i in 0...18 { torn.addLine(to:CGPoint(x:CGFloat(i*50),y:bodyY-18+CGFloat(i%2)*14)) }
+                torn.lineWidth = 3; ink.withAlphaComponent(0.5).setStroke(); torn.stroke()
+            case 2:
+                for i in 0..<24 { fill(CGFloat(46+i*34),bodyY-34,22,22,ink.withAlphaComponent(i%3==0 ? 0.55 : 0.2)) }
+            case 3:
+                for i in 0..<16 { fill(18,CGFloat(100+i*52),18,30,ink.withAlphaComponent(0.45)); fill(864,CGFloat(100+i*52),18,30,ink.withAlphaComponent(0.45)) }
+            default:
+                fill(700,96,150,44,UIColor.systemYellow.withAlphaComponent(0.55))
+                fill(60,footer-70,150,44,UIColor.systemYellow.withAlphaComponent(0.45))
+            }
             c.restoreGState()
             fill(46,footer,808,2,ink)
             StoreImprint.draw(in:c,footer:footer,ink:ink,index:index)
