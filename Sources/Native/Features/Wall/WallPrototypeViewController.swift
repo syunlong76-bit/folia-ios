@@ -6132,6 +6132,7 @@ final class WallPosterCell: UICollectionViewCell {
     /// v1.10 三类卡面区分角标：单曲=黑胶盘标、专辑=曲目
     /// 数角标、歌单=叠层标（Miller：混排分不清）。
     private let storeStackEdge = UIView()
+    var sleeveOrigin: CGRect { imageView.convert(imageView.bounds,to:nil) }
     var openAlbum: ((UIImage?, UIMenu) -> Void)?
     @objc private func holdAlbum(_ g: UILongPressGestureRecognizer) {
         switch g.state {
@@ -6270,6 +6271,8 @@ final class WallPosterCell: UICollectionViewCell {
 
 #if STORE_EDITION
         addInteraction(UIContextMenuInteraction(delegate: self))
+        albumHold.allowableMovement = 6
+        albumHold.minimumPressDuration = 0.46
         addGestureRecognizer(albumHold)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshLikedCover),
                                                name: StoreLikedCover.changed, object: nil)
@@ -6801,6 +6804,12 @@ final class WallPosterCell: UICollectionViewCell {
     }
 
     func applyPressTransform(_ pressed: Bool) {
+#if STORE_EDITION
+        if albumHold.isEnabled && openAlbum != nil {
+            contentView.transform = .identity
+            return
+        }
+#endif
         UIView.animate(withDuration: pressed ? 0.18 : 0.25, delay: 0,
                        usingSpringWithDamping: pressed ? 0.8 : 0.65,
                        initialSpringVelocity: 0.2,
@@ -6826,6 +6835,7 @@ final class WallPosterCell: UICollectionViewCell {
         lightWall82 = wall
         lightEntryId82 = entry.id
 #if STORE_EDITION
+        contentView.transform = .identity
         albumHold.isEnabled = openAlbum != nil && (entry.id.hasPrefix("am_album_")
             || entry.id.hasPrefix("am_song_") || entry.id.hasPrefix("am_playlist_"))
 #endif

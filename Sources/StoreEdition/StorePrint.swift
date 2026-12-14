@@ -2,7 +2,7 @@
 import UIKit
 import CoreImage
 
-final class StorePrint: UIViewController {
+final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
     private let names = "满幅 留白 圆盘 拱门 双联 三切 九宫 胶片 菱镜 斜岸 回声 轨道 波窗 负片 双月 长焦 拼贴 折扇 圆角 邮票".components(separatedBy: " ")
     private let track: FoliaTrack
     private var tracks: [FoliaTrack]
@@ -41,12 +41,17 @@ final class StorePrint: UIViewController {
         view.backgroundColor = UIColor(white: 0.085, alpha: 1)
         preview.contentMode = .scaleAspectFit
         preview.isUserInteractionEnabled = true
-        preview.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan)))
-        let back = EdgeBack101.install(on:self,page:"store-print") { [weak self] in self?.dismiss(animated:true) }
-        if let pan = back.pan { preview.gestureRecognizers?.first?.require(toFail:pan) }
+        let swipe = UIPanGestureRecognizer(target:self,action:#selector(pan))
+        swipe.maximumNumberOfTouches = 1
+        swipe.delegate = self
+        view.addGestureRecognizer(swipe)
         let doubleTap = UITapGestureRecognizer(target:self,action:#selector(nextDesign))
         doubleTap.numberOfTapsRequired = 2
-        preview.addGestureRecognizer(doubleTap)
+        doubleTap.delegate = self
+        view.addGestureRecognizer(doubleTap)
+        doubleTap.require(toFail:swipe)
+        let back = EdgeBack101.install(on:self,page:"store-print") { [weak self] in self?.dismiss(animated:true) }
+        if let edge = back.pan { swipe.require(toFail:edge) }
         for row in [styles, tools] {
             row.spacing = 6
             view.addSubview(row)
@@ -108,6 +113,22 @@ final class StorePrint: UIViewController {
         }
         present(controller, animated: true)
     }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        let p = touch.location(in:view)
+        let allowed = p.x > 24 && !styles.frame.contains(p) && !tools.frame.contains(p)
+        if !allowed { Breadcrumbs.log("store.print.defer.controlOrEdge") }
+        return allowed
+    }
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+        let v = pan.velocity(in:view)
+        if abs(v.x) <= abs(v.y) {
+            Breadcrumbs.log("store.print.cancel.vertical")
+            return false
+        }
+        return true
+    }
+
     @objc private func nextDesign() {
         Breadcrumbs.log("store.print.double from=\(index+1)")
         turn(1)
@@ -116,7 +137,12 @@ final class StorePrint: UIViewController {
     @objc private func pan(_ g: UIPanGestureRecognizer) {
         let x = g.translation(in: view).x
         switch g.state {
-        case .began: Breadcrumbs.log("v4.print.begin")
+        case .began:
+            Breadcrumbs.log("v4.print.begin")
+            let x = preview.layer.presentation()?.affineTransform().tx ?? preview.transform.tx
+            preview.layer.removeAllAnimations()
+            preview.transform = CGAffineTransform(translationX:x,y:0)
+            g.setTranslation(CGPoint(x:x,y:0),in:view)
         case .changed: preview.transform = CGAffineTransform(translationX: x, y: 0)
         case .ended: turn(abs(x) < 44 ? 0 : x < 0 ? 1 : -1)
         case .cancelled, .failed: Breadcrumbs.log("v4.print.cancel"); turn(0)
@@ -127,8 +153,12 @@ final class StorePrint: UIViewController {
         Breadcrumbs.log("v4.print.end step=\(step)")
         index = (index + step + names.count) % names.count
         if step != 0 {
-            paint()
-            preview.transform = CGAffineTransform(translationX: CGFloat(step)*48, y: 0)
+            let reduced = UIAccessibility.isReduceMotionEnabled
+            UIView.transition(with:preview,duration:reduced ? 0.12 : 0.22,
+                              options:[.transitionCrossDissolve,.allowUserInteraction,.beginFromCurrentState]) {
+                self.paint()
+            }
+            if !reduced { preview.transform = CGAffineTransform(translationX:CGFloat(step)*36,y:0) }
         }
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.36,
                        delay: 0, usingSpringWithDamping: 0.87, initialSpringVelocity: 0,
@@ -191,7 +221,10 @@ final class StorePrint: UIViewController {
                 if filter == nil && amount > 0 { fill(-w/2,-height/2,w,height,UIColor.black.withAlphaComponent(amount)) }
             }
             func label(_ text: String,_ x: CGFloat,_ baseline: CGFloat,_ size: CGFloat,_ width: CGFloat, serif: Bool = false) {
-                let font = serif ? UIFont(name:"Georgia",size:size) ?? UIFont.systemFont(ofSize:size) : UIFont.systemFont(ofSize:size)
+                let base = UIFont.systemFont(ofSize:size,weight:size >= 48 ? .bold : .medium)
+                let face = serif ? UIFont(name:"Georgia-Bold",size:size) ?? base : base
+                let measured = (text.albumText as NSString).size(withAttributes:[.font:face]).width
+                let font = face.withSize(size * max(0.68,min(1,width/max(1,measured))))
                 let style = NSMutableParagraphStyle()
                 style.lineBreakMode = .byTruncatingTail
                 (text.albumText as NSString).draw(in:CGRect(x:x,y:baseline-font.ascender,width:width,height:font.lineHeight+3),
@@ -201,10 +234,10 @@ final class StorePrint: UIViewController {
             let title = track.album.isEmpty ? track.title : track.album
             let topTitle = [1,3,6,8,11,14,17,19].contains(index)
             let split = [2,4,7,10,13,16,18].contains(index)
-            let artHeight = min(940, h*0.59)
+            let artHeight = min(940, h*0.53)
             let y: CGFloat = topTitle ? 226 : 86
             let titleY: CGFloat = topTitle ? 86 : y+artHeight
-            let bodyY = artHeight+240
+            let bodyY = artHeight+252
             let footer = h-128
             c.saveGState()
             c.translateBy(x:0,y:y)
@@ -289,11 +322,13 @@ final class StorePrint: UIViewController {
                 fill(165,titleY+22,2,104,ink)
             }
             let left: CGFloat = split ? 190 : 46
-            label(title,left,titleY+78,65,854-left,serif:index % 2 == 0)
+            label(title,left,titleY+78,68,854-left,serif:index % 2 == 0)
             let meta = [track.artist,notes.year,notes.fallback ? "仅现有曲目" : notes.genre,"\(tracks.count) 首"].filter { !$0.isEmpty && $0 != "—" }
             label(meta.joined(separator:"   /   "),left,titleY+121,26,854-left)
             fill(46,bodyY,808,2,ink)
-            let rows = max(1,Int((footer-bodyY-12)/40))
+            let info = notes.descriptions(tracks)
+            let extra: CGFloat = h >= 1600 ? 160 : 76
+            let rows = max(1,Int((footer-bodyY-extra-16)/40))
             let columns = tracks.count > rows ? 2 : 1
             let count = min(rows*columns,tracks.count)
             let perColumn = max(1,(count+columns-1)/columns)
@@ -304,16 +339,20 @@ final class StorePrint: UIViewController {
                 label(String(format:"%02d",i+1),x,line,21,48)
                 label(tracks[i].title+more,x+52,line,26,columns == 2 ? 337 : 752)
             }
-            let copyY = bodyY+CGFloat(perColumn)*40+22
-            if footer-copyY >= 44 {
-                let text = notes.copy.isEmpty ? [notes.rights,track.artist,title].filter { !$0.isEmpty }.joined(separator:"  ·  ") : notes.copy
-                let paragraph = NSMutableParagraphStyle()
-                paragraph.lineSpacing = 7
-                paragraph.lineBreakMode = .byTruncatingTail
-                (text.albumText as NSString).draw(with:CGRect(x:46,y:copyY,width:808,height:footer-copyY-6),
+            let copyY = bodyY+CGFloat(perColumn)*40+16
+            let lineHeight = (footer-copyY-4)/2
+            func paragraph(_ heading: String, _ text: String, _ y: CGFloat) {
+                guard !text.isEmpty else { return }
+                label(heading,46,y+23,22,100)
+                let style = NSMutableParagraphStyle()
+                style.lineSpacing = 4
+                style.lineBreakMode = .byTruncatingTail
+                (text as NSString).draw(with:CGRect(x:158,y:y,width:696,height:lineHeight-2),
                     options:[.usesLineFragmentOrigin,.truncatesLastVisibleLine],
-                    attributes:[.font:UIFont.systemFont(ofSize:25),.foregroundColor:ink,.paragraphStyle:paragraph],context:nil)
+                    attributes:[.font:UIFont.systemFont(ofSize:24),.foregroundColor:ink,.paragraphStyle:style],context:nil)
             }
+            paragraph("专辑",info.album,copyY)
+            paragraph("艺人",info.artist,copyY+lineHeight)
             fill(46,footer,808,2,ink)
             StoreImprint.draw(in:c,footer:footer,ink:ink,index:index)
         }

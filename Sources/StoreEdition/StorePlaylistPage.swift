@@ -422,29 +422,39 @@ final class StorePlaylistPageViewController: UIViewController,
                 self.collection.scrollToItem(at:path,at:.top,animated:!UIAccessibility.isReduceMotionEnabled)
             }
         } else {
-            showAlbum(selected, image:image, vinyl:true)
+            let rect = (cell as? StoreTrackCell16)?.sleeveOrigin ?? (cell as? StorePosterCell16)?.sleeveOrigin
+            showAlbum(selected, image:image, vinyl:true, origin:rect)
         }
         Breadcrumbs.log("v4.album.end")
     }
 
-    private func showAlbum(_ selected: Int, image: UIImage?, vinyl: Bool) {
+    private func showAlbum(_ selected: Int, image: UIImage?, vinyl: Bool, origin: CGRect? = nil) {
         guard presentedViewController == nil else { return }
         let book = StoreSleeve(image:image, vinyl:vinyl)
-        present(book,animated:true)
+        book.origin = origin
+        var keys = Set<[String]>()
+        let whole = wallId.hasPrefix("am_album_") || wallId.hasPrefix("local_album_")
+        let indices = tracks.indices.filter { i in
+            let t = tracks[i]
+            return whole ? i == selected : keys.insert(t.album.isEmpty ? [t.id] : [t.album,t.artist]).inserted
+        }
+        let current = indices.firstIndex { i in
+            i == selected || (!tracks[i].album.isEmpty && tracks[i].album == tracks[selected].album && tracks[i].artist == tracks[selected].artist)
+        }
+        book.configureShelf(indices.map { (tracks[$0].album.isEmpty ? tracks[$0].title : tracks[$0].album, tracks[$0].artworkURL) },current:current) { [weak self, weak book] i in
+            guard let book else { return }
+            self?.loadAlbum(indices[i], into:book)
+        }
+        present(book,animated:!vinyl)
+        loadAlbum(selected, into:book)
+    }
+
+    private func loadAlbum(_ selected: Int, into book: StoreSleeve) {
+        let revision = book.revision
         let t = tracks[selected]
         let whole = wallId.hasPrefix("am_album_") || wallId.hasPrefix("local_album_")
         let ids = tracks.indices.filter {
             whole || $0 == selected || (!t.album.isEmpty && tracks[$0].album == t.album && tracks[$0].artist == t.artist)
-        }
-        if vinyl {
-            var seen = Set([t.album])
-            var neighbors = [URL]()
-            for item in tracks {
-                guard let url = item.artworkURL, seen.insert(item.album).inserted else { continue }
-                neighbors.append(url)
-                if neighbors.count == 2 { break }
-            }
-            book.showNeighbors(neighbors)
         }
         let rows = ids.map { tracks[$0] }
         let available = songs.isEmpty ? [] : ids.map { songs[$0] }
@@ -454,20 +464,20 @@ final class StorePlaylistPageViewController: UIViewController,
             var list = rows
             var queue = available
             if !whole && !available.isEmpty {
-                if let album = await AppleMusicService.shared.catalogAlbum(title:t.album,artist:t.artist) {
+                if let album = await AppleMusicService.shared.catalogAlbum(title:t.album,artist:t.artist,knownTitles:rows.map(\.title)) {
                     notes = album.notes
                     list = album.tracks
                     queue = album.songs
                 } else { notes.fallback = true }
             }
-            book?.populate(list,notes:notes,refreshCover:!queue.isEmpty) { [weak self,list,queue] row in
+            guard let book, book.revision == revision else { return }
+            book.populate(list,notes:notes,refreshCover:!queue.isEmpty) { [weak self,list,queue] row in
                 guard let self else { return }
                 if queue.isEmpty {
                     QueueManager.shared.setQueue(list,startingAt:row,source:"search19-local")
                 } else {
                     AppleMusicBridge.shared.playCollection(wallId:self.wallId,tracks:list,songs:queue,startingAt:row)
                 }
-                self.deck.setExpanded(true)
             }
         }
     }
@@ -605,7 +615,7 @@ final class StorePlaylistPageViewController: UIViewController,
                 let studio = StorePrint(track:track,image:image,tracks:rows,notes:self.albumNotes)
                 if !self.songs.isEmpty && !whole {
                     Task { @MainActor [weak studio] in
-                        if let album = await AppleMusicService.shared.catalogAlbum(title:track.album,artist:track.artist) {
+                        if let album = await AppleMusicService.shared.catalogAlbum(title:track.album,artist:track.artist,knownTitles:rows.map(\.title)) {
                             studio?.updateAlbum(album.tracks,notes:album.notes)
                             if let url = album.tracks.first?.artworkURL,
                                let cover = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:768) {
@@ -725,6 +735,7 @@ private func storeLoadCover16(into imageView: StoreArtworkView,
 
 /// 网格/列表/拍立得共用 cell（mode 切排版）。
 final class StoreTrackCell16: UICollectionViewCell {
+    var sleeveOrigin: CGRect { cover.convert(cover.bounds,to:nil) }
     var onPlay: (() -> Void)?
     private let spine = CAGradientLayer()
     private let indexLabel = UILabel()
@@ -886,6 +897,7 @@ final class StoreTrackCell16: UICollectionViewCell {
 
 /// 海报形态 cell：整页大封面＋歌名歌手（左右滑选歌，点按起播）。
 final class StorePosterCell16: UICollectionViewCell {
+    var sleeveOrigin: CGRect { cover.convert(cover.bounds,to:nil) }
     func containsCover(_ point: CGPoint) -> Bool { cover.convert(cover.bounds,to:self).contains(point) }
     var onDesign: (() -> Void)?
     func followArtwork(_ action: @escaping (UIImage) -> Void) { cover.didLoad = action }

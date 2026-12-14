@@ -1,5 +1,6 @@
 #if STORE_EDITION
 import UIKit
+import Combine
 
 extension String {
     var albumText: String {
@@ -30,10 +31,51 @@ struct SleeveNotes {
     var genre = ""
     var copy = ""
     var rights = ""
+    var label = ""
+    var artist = ""
+    var bio = ""
+
+    func descriptions(_ rows: [FoliaTrack]) -> (album: String, artist: String) {
+        var facts = [year == "—" ? "" : year,genre,label,"\(rows.count) 首"].filter { !$0.isEmpty }
+        let seconds = rows.compactMap { t -> Int? in
+            guard t.duration.isFinite, t.duration > 0, t.duration < 86400 else { return nil }
+            return Int(t.duration)
+        }
+        if seconds.count == rows.count && !seconds.isEmpty {
+            let total = seconds.reduce(0,+)
+            facts.append(String(format:"%d:%02d",total/60,total%60))
+        }
+        if let first = rows.first, let last = rows.last, rows.count > 1 {
+            facts.append("从《"+first.title+"》到《"+last.title+"》")
+        }
+        if !rights.isEmpty { facts.append(rights) }
+        let name = artist.isEmpty ? (rows.first?.artist ?? "") : artist
+        let titles = rows.filter { $0.artist == name }.prefix(3).map { "《"+$0.title+"》" }
+        let credit = name.isEmpty ? "" : name + (titles.isEmpty ? "" : " · "+titles.joined(separator:"、"))
+        return (copy.albumText.isEmpty ? facts.joined(separator:" · ") : copy.albumText,
+                bio.albumText.isEmpty ? credit : bio.albumText)
+    }
     var related: [(String, URL?)] = []
 }
 
-final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate {
+private final class SleeveThumbnail: UICollectionViewCell {
+    let image = UIImageView()
+    var token = UUID()
+    override init(frame: CGRect) {
+        super.init(frame:frame)
+        image.frame = contentView.bounds.insetBy(dx:3,dy:3)
+        image.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        image.contentMode = .scaleAspectFill
+        image.clipsToBounds = true
+        image.layer.cornerRadius = 4
+        contentView.addSubview(image)
+        layer.cornerRadius = 6
+        layer.borderColor = UIColor.white.cgColor
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+final class StoreSleeve: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate, UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate {
     private let backdrop = UIImageView()
     private var notes = SleeveNotes()
     private let formats = UIButton(type: .system)
@@ -41,7 +83,23 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     private let menuShield = UIControl()
     private let panel = UIVisualEffectView(effect:UIBlurEffect(style:.systemMaterialDark))
     private let choices = UIScrollView()
-    private let sides = [UIImageView(), UIImageView()]
+    var origin: CGRect?
+    private var growing = false
+    private var interruptedGrowth = false
+    private let spine = CAGradientLayer()
+    private var playback: AnyCancellable?
+    private var albums: [(String,URL?)] = []
+    private var selected: Int?
+    private var centerShelf = true
+    private var switchAlbum: ((Int) -> Void)?
+    private(set) var revision = 0
+    private let shelf: UICollectionView = {
+        let layout = UICollectionViewFlowLayout()
+        layout.scrollDirection = .horizontal
+        layout.itemSize = CGSize(width:56,height:56)
+        layout.minimumLineSpacing = 8
+        return UICollectionView(frame:.zero,collectionViewLayout:layout)
+    }()
     private let inside = UIImageView()
     private let vinyl: Bool
     private var stage = CGRect.zero
@@ -55,7 +113,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     private weak var headerCover: UIImageView?
     private var paperWidth: CGFloat = 0
     private var ink: UIColor { [2,5].contains(edition) ? UIColor(white:0.94,alpha:1) : UIColor(white:0.13,alpha:1) }
-    private lazy var accent: UIColor = {
+    private var accent: UIColor {
         var pixel = [UInt8](repeating:0,count:4)
         if let image = jacket.image?.cgImage {
             pixel.withUnsafeMutableBytes { bytes in
@@ -66,7 +124,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             }
         }
         return UIColor(red:CGFloat(pixel[0])/600,green:CGFloat(pixel[1])/600,blue:CGFloat(pixel[2])/600,alpha:1)
-    }()
+    }
     private let jacket = UIImageView()
     private let disc: VinylDiscView
     private let page = UITableView()
@@ -90,6 +148,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         super.init(nibName:nil,bundle:nil)
         jacket.image = cover
         if vinyl && StorePrefs.bool("feedback",true) {
+            Breadcrumbs.log("store.sleeve.impact")
             UIImpactFeedbackGenerator(style:.medium).impactOccurred()
         }
         Breadcrumbs.log("store.album.open vinyl=\(vinyl)")
@@ -110,7 +169,14 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         jacket.layer.anchorPoint = CGPoint(x:0,y:0.5)
         jacket.layer.isDoubleSided = false
         jacket.layer.cornerRadius = 3
-        jacket.clipsToBounds = true
+        jacket.layer.shadowOpacity = 0.48
+        jacket.layer.shadowOffset = CGSize(width:5,height:10)
+        jacket.layer.shadowRadius = 12
+        spine.colors = [UIColor.black,UIColor.darkGray,UIColor.white,UIColor.black,UIColor.clear].map { $0.cgColor }
+        spine.locations = [0,0.25,0.34,0.42,1]
+        spine.startPoint = CGPoint(x:0,y:0.5)
+        spine.endPoint = CGPoint(x:1,y:0.5)
+        jacket.layer.addSublayer(spine)
         jacket.contentMode = .scaleAspectFill
         page.layer.anchorPoint = CGPoint(x:1,y:0.5)
         page.layer.isDoubleSided = false
@@ -183,14 +249,20 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         pivot.layer.borderWidth = 2
         needle.isUserInteractionEnabled = false
         pivot.isUserInteractionEnabled = false
-        for (i,side) in sides.enumerated() {
-            side.image = NativeCoverLoader.shared.placeholderImage(for:"side-\(i)")
-            side.contentMode = .scaleAspectFill
-            side.clipsToBounds = true
-            side.layer.cornerRadius = 3
-            side.alpha = 0.75
-            view.addSubview(side)
-        }
+        shelf.backgroundColor = .clear
+        shelf.showsHorizontalScrollIndicator = false
+        shelf.contentInsetAdjustmentBehavior = .never
+        shelf.register(SleeveThumbnail.self,forCellWithReuseIdentifier:"album")
+        shelf.dataSource = self
+        shelf.delegate = self
+        view.addSubview(shelf)
+        playback = PlaybackEngine.shared.$currentTrack.combineLatest(PlaybackEngine.shared.$isPlaying)
+            .receive(on:DispatchQueue.main).sink { [weak self] _ in
+                guard let self else { return }
+                for path in self.page.indexPathsForVisibleRows ?? [] {
+                    if let cell = self.page.cellForRow(at:path) { self.updatePlayback(cell,path.row) }
+                }
+            }
         inside.image = jacket.image
         inside.contentMode = .scaleAspectFill
         inside.clipsToBounds = true
@@ -213,6 +285,12 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         pan.delegate = self
         view.addGestureRecognizer(pan)
         page.panGestureRecognizer.require(toFail:pan)
+        shelf.panGestureRecognizer.require(toFail:pan)
+        if vinyl && !UIAccessibility.isReduceMotionEnabled {
+            growing = true
+            view.backgroundColor = .clear
+            for item in view.subviews where item !== jacket { item.alpha = 0 }
+        }
     }
     private func setMenu(_ visible: Bool) {
         menuShield.isHidden = !visible
@@ -236,7 +314,14 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         choices.frame = panel.bounds.insetBy(dx:0,dy:8)
         close.frame = CGRect(x:r.maxX-48,y:r.minY,width:44,height:44)
         more.frame = close.frame.offsetBy(dx: -48, dy: 0)
-        let body = CGRect(x:r.minX,y:r.minY+50,width:r.width,height:max(1,r.height-50))
+        let strip: CGFloat = albums.count > 1 ? 62 : 0
+        shelf.isHidden = strip == 0
+        shelf.frame = CGRect(x:r.minX+12,y:r.minY+48,width:max(1,r.width-24),height:58)
+        if centerShelf, strip > 0, let selected {
+            centerShelf = false
+            shelf.scrollToItem(at:IndexPath(item:selected,section:0),at:.centeredHorizontally,animated:false)
+        }
+        let body = CGRect(x:r.minX,y:r.minY+50+strip,width:r.width,height:max(1,r.height-50-strip))
         let wide = r.width > r.height
         stage = wide ? CGRect(x:body.minX,y:body.minY,width:body.width*0.46,height:body.height)
                      : CGRect(x:body.minX,y:body.minY,width:body.width,height:body.height*0.34)
@@ -255,10 +340,60 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         render(progress)
     }
 
-    private var neighborCount = 0
-    func showNeighbors(_ urls: [URL]) {
-        neighborCount = min(urls.count,sides.count)
-        for (side,url) in zip(sides,urls) { loadCover(url,into:side) }
+    func configureShelf(_ items: [(String,URL?)], current: Int?, select: @escaping (Int) -> Void) {
+        albums = items
+        selected = current
+        switchAlbum = select
+    }
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { albums.count }
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt path: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier:"album",for:path) as! SleeveThumbnail
+        let (title,url) = albums[path.item]
+        cell.accessibilityLabel = title
+        cell.isAccessibilityElement = true
+        cell.accessibilityTraits = path.item == selected ? [.button,.selected] : .button
+        cell.layer.borderWidth = path.item == selected ? 1.5 : 0
+        cell.image.image = NativeCoverLoader.shared.placeholderImage(for:title)
+        let token = UUID()
+        cell.token = token
+        if let url {
+            Task { @MainActor [weak cell] in
+                let art = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:256)
+                if let art, cell?.token == token { cell?.image.image = art }
+            }
+        }
+        return cell
+    }
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt path: IndexPath) {
+        Breadcrumbs.log("store.shelf.select item=\(path.item)")
+        if selected == path.item && !tracks.isEmpty {
+            page.setContentOffset(.zero,animated:!UIAccessibility.isReduceMotionEnabled)
+            if vinyl { settle(true) }
+            return
+        }
+        revision += 1
+        let image = (shelf.cellForItem(at:path) as? SleeveThumbnail)?.image.image
+        selected = path.item
+        shelf.reloadData()
+        shelf.scrollToItem(at:path,at:.centeredHorizontally,animated:!UIAccessibility.isReduceMotionEnabled)
+        more.isHidden = true
+        actions = nil
+        play = nil
+        tracks = []
+        page.isHidden = true
+        page.reloadData()
+        poster.isEnabled = false
+        message.text = albums[path.item].0
+        message.isHidden = false
+        if let image {
+            jacket.image = image
+            inside.image = image
+            backdrop.image = image
+            disc.setAlbumCover(image)
+        }
+        if vinyl && !open { settle(true) }
+        view.setNeedsLayout()
+        switchAlbum?(path.item)
     }
 
     func populate(_ rows: [FoliaTrack], notes: SleeveNotes, refreshCover: Bool = true, play: @escaping (Int) -> Void) {
@@ -273,13 +408,11 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         poster.isEnabled = true
         paperWidth = 0
         view.setNeedsLayout()
-        for (side,record) in zip(sides.dropFirst(neighborCount),notes.related) {
-            loadCover(record.1, into:side)
-        }
-        if refreshCover, let url = rows.first?.artworkURL {
+        let request = revision
+        if refreshCover || request > 0, let url = rows.first?.artworkURL {
             Task { @MainActor [weak self] in
                 guard let art = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:768),
-                      let self else { return }
+                      let self, self.revision == request else { return }
                 self.jacket.image = art
                 self.inside.image = art
                 self.backdrop.image = art
@@ -306,12 +439,8 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         guard vinyl else { return }
         let s = min(stage.width*0.44,stage.height*0.84)
         let mid = stage.midY
-        for (i,side) in sides.enumerated() {
-            let sign: CGFloat = i == 0 ? -1 : 1
-            side.bounds.size = CGSize(width:s*0.64,height:s*0.64)
-            side.center = CGPoint(x:stage.midX+sign*(stage.width/2-s*0.36),y:mid)
-            side.transform = CGAffineTransform(rotationAngle:sign*0.08)
-        }
+        spine.frame = CGRect(x:-5,y:0,width:14,height:s)
+        jacket.layer.shadowPath = UIBezierPath(rect:CGRect(x:-5,y:0,width:s+5,height:s)).cgPath
         let x = stage.midX-s*(0.5+0.19*fraction)
         for item in [disc,inside,jacket] { item.bounds.size = CGSize(width:s,height:s) }
         jacket.center = CGPoint(x:x,y:mid)
@@ -326,7 +455,15 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         needle.transform = CGAffineTransform(rotationAngle:(32*fraction-6) * .pi/180)
         var perspective = CATransform3DIdentity
         perspective.m34 = -0.001
-        jacket.layer.transform = CATransform3DRotate(perspective,-fraction * .pi,0,1,0)
+        let angle = 0.16 + fraction * (.pi - 0.16)
+        jacket.layer.transform = CATransform3DRotate(perspective,-angle,0,1,0)
+        if growing, !didOpen {
+            let rect = origin.map { view.convert($0,from:nil) } ?? stage.insetBy(dx:stage.width*0.35,dy:stage.height*0.35)
+            jacket.center = CGPoint(x:rect.minX,y:rect.midY)
+            jacket.layer.transform = CATransform3DMakeScale(rect.width/max(1,s),rect.height/max(1,s),1)
+            jacket.layer.shadowOpacity = 0
+            spine.opacity = 0
+        }
         page.layer.transform = CATransform3DRotate(perspective,(1-fraction) * .pi/2,0,1,0)
         page.alpha = fraction
         page.isUserInteractionEnabled = fraction > 0.5
@@ -334,6 +471,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     }
     private func compose(_ w: CGFloat) {
         paperWidth = w
+        let accent = self.accent
         formats.setTitle(editions[edition]+"  ﹀",for:.normal)
         let cream = UIColor(red:0.98,green:0.96,blue:0.9,alpha:1)
         let colors: [UIColor] = [cream,.white,UIColor(white:0.08,alpha:1),
@@ -434,21 +572,13 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             y = height+20
             line(head,title,min(43,w*0.092),true)
             line(head,meta,13)
-            if !notes.copy.isEmpty {
-                section(head,2,"编辑手记")
-                line(head,notes.copy,16)
-            } else {
-                let seconds = tracks.reduce(0) { total, track in
-                    total + (track.duration.isFinite && track.duration > 0 && track.duration < 86400 ? Int(track.duration) : 0)
-                }
-                var facts = [String]()
-                if notes.year != "—" { facts.append(notes.year+" 年发行") }
-                if seconds > 0 { facts.append(String(format:"总时长 %d:%02d",seconds/60,seconds%60)) }
-                if let first = tracks.first, let last = tracks.last, tracks.count > 1 {
-                    facts.append("从《"+first.title+"》到《"+last.title+"》")
-                }
-                line(head,facts.joined(separator:" · "),16)
-                line(head,notes.rights,14)
+            let info = notes.descriptions(tracks)
+            section(head,2,"专辑信息")
+            line(head,info.album,16)
+            if !notes.copy.albumText.isEmpty { line(head,notes.label,14) }
+            if !info.artist.isEmpty {
+                line(head,"艺人介绍",17,true)
+                line(head,info.artist,16)
             }
             section(head,3,"曲目")
         }
@@ -499,11 +629,27 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         super.viewDidAppear(animated)
         guard vinyl, !didOpen else { return }
         didOpen = true
-        settle(true)
+        guard growing else { settle(true); return }
+        Breadcrumbs.log("store.sleeve.grow")
+        UIView.animate(withDuration:0.42,delay:0,usingSpringWithDamping:0.9,initialSpringVelocity:0,
+                       options:[.allowUserInteraction,.beginFromCurrentState]) {
+            self.view.backgroundColor = UIColor.black.withAlphaComponent(0.86)
+            for item in self.view.subviews where item !== self.jacket { item.alpha = 1 }
+            self.backdrop.alpha = 0.42
+            self.jacket.layer.shadowOpacity = 0.48
+            self.spine.opacity = 0.85
+            self.render(0)
+        } completion: { [weak self] _ in
+            guard let self, self.growing else { return }
+            self.growing = false
+            if !self.isBeingDismissed { self.settle(true) }
+        }
     }
 
     @objc private func toggle() { settle(!open) }
     private func settle(_ value: Bool) {
+        Breadcrumbs.log("store.sleeve.settle open=\(value)")
+        growing = false
         open = value
         if value && !UIAccessibility.isReduceMotionEnabled && disc.layer.animation(forKey:"spin") == nil {
             let spin = CABasicAnimation(keyPath:"transform.rotation.z")
@@ -525,7 +671,12 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
         guard menuShield.isHidden else { return false }
         let v = pan.velocity(in:view)
-        if let rail, rail.bounds.contains(pan.location(in:rail)), abs(v.x) > abs(v.y) { return false }
+        let x = pan.location(in:view).x - pan.translation(in:view).x
+        if !shelf.isHidden, shelf.bounds.contains(pan.location(in:shelf)), x > 24 {
+            Breadcrumbs.log("store.sleeve.defer.shelf")
+            return false
+        }
+        if x > 24, let rail, rail.bounds.contains(pan.location(in:rail)), abs(v.x) > abs(v.y) { return false }
         if abs(v.x) > abs(v.y) { return v.x > 0 || (vinyl && (!open || jacket.layer.animationKeys()?.isEmpty == false)) }
         return v.y > 0 && page.contentOffset.y <= 0
     }
@@ -538,8 +689,13 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             down = speed.y > abs(speed.x)
             exiting = down || speed.x > abs(speed.y)
             if !vinyl { return }
-            let current = jacket.layer.presentation()?.transform.m11 ?? cos(progress * .pi)
-            start = acos(max(-1,min(1,current))) / .pi
+            interruptedGrowth = growing
+            if growing {
+                growing = false
+                start = 0
+                break
+            }
+            start = min(1,max(0,CGFloat(page.layer.presentation()?.opacity ?? Float(progress))))
             for item in [jacket,inside,page,needle,pivot,disc] {
                 for key in item.layer.animationKeys() ?? [] where key != "spin" {
                     item.layer.removeAnimation(forKey:key)
@@ -549,11 +705,18 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
 
         case .changed:
             if exiting { view.transform = CGAffineTransform(translationX:down ? 0 : max(0,d.x),y:down ? max(0,d.y) : 0) }
-            else if vinyl { render(min(1,max(0,start+(abs(d.x)>abs(d.y) ? -d.x : d.y)/110))) }
+            else if vinyl {
+                let target = min(1,max(0,start-d.x/110))
+                if interruptedGrowth {
+                    interruptedGrowth = false
+                    UIView.animate(withDuration:0.18,delay:0,usingSpringWithDamping:1,initialSpringVelocity:0,
+                                   options:[.allowUserInteraction,.beginFromCurrentState]) { self.render(target) }
+                } else { render(target) }
+            }
         case .ended:
             Breadcrumbs.log("v4.sleeve.end")
             if exiting && (down ? d.y : d.x) > 65 { dismiss(animated:true) }
-            else { settle(vinyl && progress > 0.5) }
+            else { settle(vinyl && (interruptedGrowth || progress > 0.5)) }
         case .cancelled,.failed: Breadcrumbs.log("v4.sleeve.cancel"); settle(open)
         default: break
         }
@@ -578,16 +741,26 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             cell.accessoryView = time
         } else { cell.accessoryView = nil }
         cell.textLabel?.text = String(format:"%02d   ",path.row+1)+tracks[path.row].title.albumText
-        cell.imageView?.image = UIImage(systemName:"play.fill")
+        updatePlayback(cell,path.row)
         cell.tintColor = ink
         return cell
     }
     func tableView(_ tableView: UITableView, didSelectRowAt path: IndexPath) {
         choose(path.row)
     }
+    private func updatePlayback(_ cell: UITableViewCell, _ i: Int) {
+        guard tracks.indices.contains(i) else { return }
+        let engine = PlaybackEngine.shared
+        let active = tracks[i].id == engine.currentTrack?.id
+        cell.imageView?.image = UIImage(systemName:active ? (engine.isPlaying ? "waveform" : "pause.fill") : "play.fill")
+        cell.accessibilityValue = active ? (engine.isPlaying ? "正在播放" : "已暂停") : nil
+        cell.backgroundColor = active ? ink.withAlphaComponent(0.1) : .clear
+    }
     private func choose(_ i: Int) {
+        guard tracks.indices.contains(i) else { return }
+        page.deselectRow(at:IndexPath(row:i,section:0),animated:true)
         Breadcrumbs.log("store.sleeve.play row=\(i)")
-        dismiss(animated:true) { [play] in play?(i) }
+        play?(i)
     }
 }
 #endif

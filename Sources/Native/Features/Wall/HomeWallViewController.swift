@@ -238,10 +238,11 @@ final class HomeWallViewController: UIViewController,
     private var storeVinylOn = false
     private let seasonLayer = MiniPlayerThemeLayer.makeSnowEmitter()
     private var appliedSeason = -1
+    private weak var storePinch: UIPinchGestureRecognizer?
     private var zoomBase = 1.0
 
     @objc private func scaleStoreWall(_ g: UIPinchGestureRecognizer) {
-        guard didCenterCamera, !seamGridMode, !storeVinylOn else { return }
+        guard presentedViewController == nil, didCenterCamera, !seamGridMode, !storeVinylOn else { return }
         switch g.state {
         case .began:
             zoomBase = wallLayout.cameraScale
@@ -1474,8 +1475,13 @@ final class HomeWallViewController: UIViewController,
 #if STORE_EDITION
         let albumIndex = collectionView === gridCollectionView ? indexPath.item : wallLayout.instances[indexPath.item].queueIndex
         let albumID = entries[albumIndex].id
-        cell.openAlbum = { [weak self] image, menu in
-            self?.openStoreAlbum(albumID, image: image, menu: menu, vinyl:true)
+        cell.openAlbum = { [weak self, weak cell] image, menu in
+            guard let self else { return }
+            if let pinch = self.storePinch, pinch.numberOfTouches > 1 || pinch.state == .began || pinch.state == .changed {
+                Breadcrumbs.log("store.album.hold.defer.pinch")
+                return
+            }
+            self.openStoreAlbum(albumID, image: image, menu: menu, vinyl:true, origin:cell?.sleeveOrigin)
         }
 #endif
         if collectionView === gridCollectionView {
@@ -4075,6 +4081,7 @@ extension HomeWallViewController {
 #if STORE_EDITION
         configureStoreGrid(grid)
         let pinch = UIPinchGestureRecognizer(target:self,action:#selector(scaleStoreWall))
+        storePinch = pinch
         collectionView.addGestureRecognizer(pinch)
         view.layer.addSublayer(seasonLayer)
         NotificationCenter.default.addObserver(self,selector:#selector(updateSeason),name:StorePrefs.changed,object:nil)
@@ -4682,31 +4689,46 @@ extension HomeWallViewController {
     /// v1.11 样板进包装配（Miller 2026-12-12 02:45 验收）：
     /// 液态玻璃播放台（旧概念台删除）＋右上角软轮盘（设置
     /// 齿轮在轮盘内）＋黑胶墙主题（照片墙/黑胶墙切换）。
-    private func openStoreAlbum(_ albumID: String, image: UIImage?, menu: UIMenu? = nil, vinyl: Bool = false) {
+    private func openStoreAlbum(_ albumID: String, image: UIImage?, menu: UIMenu? = nil, vinyl: Bool = false, origin: CGRect? = nil) {
         guard presentedViewController == nil else { return }
         let book = StoreSleeve(image:image, vinyl:vinyl)
         book.actions = menu
-        present(book, animated:true)
-        if vinyl, let i = entries.firstIndex(where: { $0.id == albumID }) {
-            let neighbors = (1..<entries.count).lazy.compactMap { offset -> URL? in
-                let entry = self.entries[(i+offset) % self.entries.count]
-                guard entry.id.hasPrefix("am_"), let raw = entry.picUrl else { return nil }
-                return URL(string:raw)
-            }
-            book.showNeighbors(Array(neighbors.prefix(2)))
+        book.origin = origin
+        let service = AppleMusicService.shared
+        let currentKey = service.shelfKey(albumID)
+        let albumKeys = Set(entries.filter { $0.id.hasPrefix("am_album_") }.map { service.shelfKey($0.id) })
+        var seenSongs = Set<[String]>()
+        let albums = entries.filter { item in
+            if item.id == albumID || item.id.hasPrefix("am_album_") { return true }
+            guard item.id.hasPrefix("am_song_") else { return false }
+            let key = service.shelfKey(item.id)
+            return key != currentKey && !albumKeys.contains(key) && seenSongs.insert(key).inserted
         }
-        Task { @MainActor [weak self, weak book] in
-            let result = await AppleMusicService.shared.preparePlayback(wallId:albumID)
+        book.configureShelf(albums.map { item in
+            let key = service.shelfKey(item.id)
+            return (key.count == 2 ? key[0] : item.title, item.picUrl.flatMap { URL(string:$0) })
+        },
+                            current:albums.firstIndex { $0.id == albumID }) { [weak self, weak book] i in
             guard let book else { return }
+            self?.loadWallAlbum(albums[i].id, into:book)
+        }
+        present(book, animated:!vinyl)
+        loadWallAlbum(albumID, into:book)
+    }
+
+    private func loadWallAlbum(_ albumID: String, into book: StoreSleeve) {
+        let revision = book.revision
+        Task { @MainActor [weak book] in
+            let result = await AppleMusicService.shared.preparePlayback(wallId:albumID)
+            guard let book, book.revision == revision else { return }
             guard let result else {
                 book.populate([], notes:SleeveNotes()) { _ in }
                 return
             }
             let album = albumID.hasPrefix("am_album_") || albumID.hasPrefix("am_song_")
-            book.populate(result.tracks, notes:result.notes, refreshCover:album) { [weak self] row in
+            book.populate(result.tracks, notes:result.notes, refreshCover:album) { row in
                 AppleMusicBridge.shared.playCollection(wallId:albumID, tracks:result.tracks,
                                                        songs:result.songs, startingAt:row)
-                self?.storeDeck?.setExpanded(true)
             }
         }
     }
@@ -4715,9 +4737,9 @@ extension HomeWallViewController {
         let vinyl = StoreVinylWallView()
         vinyl.translatesAutoresizingMaskIntoConstraints = false
         vinyl.isHidden = true
-        vinyl.onAlbum = { [weak self] index, image in
+        vinyl.onAlbum = { [weak self] index, image, rect in
             guard let self, self.entries.indices.contains(index) else { return }
-            self.openStoreAlbum(self.entries[index].id, image: image, vinyl:true)
+            self.openStoreAlbum(self.entries[index].id, image: image, vinyl:true, origin:rect)
         }
         vinyl.onBack = { [weak self] index, image in
             guard let self, self.entries.indices.contains(index) else { return }

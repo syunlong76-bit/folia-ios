@@ -532,12 +532,26 @@ final class AppleMusicService {
         return Array(response.items)
     }
 
-    private func sleeveDetails(_ album: Album, related: [Album] = []) -> SleeveNotes {
+    func shelfKey(_ id: String) -> [String] {
+        if let album = albumsByWallId[id] { return [album.title,album.artistName] }
+        if let song = songsByWallId[id], let title = song.albumTitle, !title.isEmpty {
+            return [title,song.artistName]
+        }
+        return [id]
+    }
+
+    private func sleeveDetails(_ album: Album, related: [Album] = []) async -> SleeveNotes {
         var notes = SleeveNotes()
         notes.year = album.releaseDate.map { String(Calendar(identifier: .gregorian).component(.year, from: $0)) } ?? "—"
         notes.genre = album.genreNames.joined(separator: " / ").albumText
         notes.copy = album.editorialNotes?.standard ?? album.editorialNotes?.short ?? ""
         notes.rights = album.copyright ?? ""
+        notes.label = album.recordLabelName ?? ""
+        notes.artist = album.artistName
+        if let expanded = try? await album.with([.artists]),
+           let artist = expanded.artists?.first(where: { $0.name == album.artistName }) {
+            notes.bio = artist.editorialNotes?.standard ?? artist.editorialNotes?.short ?? ""
+        }
         var seen = Set([album.title.lowercased()])
         notes.related = (related + Array(albumsByWallId.values)).filter {
             $0.id != album.id && $0.artistName == album.artistName &&
@@ -554,56 +568,97 @@ final class AppleMusicService {
 
     typealias AlbumQueue = (tracks: [FoliaTrack], songs: [Song], notes: SleeveNotes)
 
-    func catalogAlbum(title: String, artist: String) async -> AlbumQueue? {
+    func catalogAlbum(title: String, artist: String, knownTitles: [String]) async -> AlbumQueue? {
         func key(_ text: String) -> String {
-            text.albumText.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
-                .components(separatedBy: .whitespacesAndNewlines).joined()
+            text.albumText.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive], locale: nil)
+                .components(separatedBy: CharacterSet.alphanumerics.inverted).joined()
         }
-        guard !key(title).isEmpty, !key(artist).isEmpty else { return nil }
-        do {
-            var search = MusicCatalogSearchRequest(term: title.albumText + " " + artist.albumText, types: [Album.self])
-            search.limit = 25
-            let results = try await search.response()
-            let matches = results.albums.filter {
-                key($0.title) == key(title) && key($0.artistName) == key(artist)
+        func artistKey(_ name: String) -> String {
+            let value = key(name)
+            // 同一歌手在不同地区的署名，不能靠标题推断歌手身份。
+            return ["davidtao", "陶喆davidtao", "davidtao陶喆"].contains(value) ? "陶喆" : value
+        }
+        func base(_ value: String) -> String {
+            for suffix in ["同名专辑", "同名專輯"] where value.hasSuffix(suffix) {
+                return String(value.dropLast(suffix.count))
             }
-            for album in matches.sorted(by: { ($0.trackCount ?? 0) > ($1.trackCount ?? 0) }) {
-                do {
-                    let expanded = try await album.with([.tracks])
-                    guard var batch = expanded.tracks else { continue }
-                    var items = Array(batch)
-                    while batch.hasNextBatch {
-                        guard let next = try await batch.nextBatch(limit:nil) else { break }
-                        batch = next
-                        items.append(contentsOf: next)
-                    }
-                    guard items.count >= (album.trackCount ?? 0) else { continue }
-                    let songs: [Song] = items.compactMap {
-                        if case .song(let song) = $0 { return song }
-                        return nil
-                    }
-                    guard !songs.isEmpty else { continue }
-                    let tracks = songs.map { song in
-                        FoliaTrack(id: "am_\(song.id.rawValue)", sourceType: .appleMusic,
-                                   title: song.title, artist: song.artistName, album: album.title,
-                                   duration: song.duration ?? 0,
-                                   artworkURL: storeArtworkURL(song.artwork ?? album.artwork))
-                    }
-                    var others = Array(results.albums)
-                    var artistSearch = MusicCatalogSearchRequest(term: artist, types: [Album.self])
-                    artistSearch.limit = 20
-                    if let found = try? await artistSearch.response() {
-                        others.append(contentsOf: found.albums)
-                    }
-                    Breadcrumbs.log("am.play prepare catalog=\(album.id) tracks=\(items.count) playable=\(songs.count)")
-                    return (tracks, songs, sleeveDetails(album, related: others))
-                } catch {
-                    Breadcrumbs.log("am.album.candidate.failed id=\(album.id)")
+            return value
+        }
+        func hasLatin(_ value: String) -> Bool {
+            value.rangeOfCharacter(from: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz")) != nil
+        }
+        let target = key(title), singer = artistKey(artist)
+        let known = Set(knownTitles.map(key).filter { !$0.isEmpty })
+        guard !target.isEmpty, !singer.isEmpty, !known.isEmpty else { return nil }
+        let stem = base(target)
+        let selfTitled = stem != target || artistKey(stem) == singer
+        func score(_ album: Album) -> Int {
+            guard artistKey(album.artistName) == singer else { return 0 }
+            let name = key(album.title)
+            guard !name.isEmpty else { return 0 }
+            if name == target { return 4 }
+            let other = base(name)
+            if (!stem.isEmpty && stem == other) || (selfTitled && artistKey(other) == singer) { return 3 }
+            if !stem.isEmpty && !other.isEmpty && (stem.contains(other) || other.contains(stem)) { return 2 }
+            return hasLatin(name) || hasLatin(target) ? 1 : 0
+        }
+
+        var albums: [Album] = []
+        var seen = Set<MusicItemID>()
+        let terms = selfTitled ? [artist.albumText, title.albumText + " " + artist.albumText]
+                               : [title.albumText + " " + artist.albumText, artist.albumText]
+        for term in terms {
+            guard !Task.isCancelled else { return nil }
+            do {
+                var search = MusicCatalogSearchRequest(term: term, types: [Album.self])
+                search.limit = 25
+                let results = try await search.response()
+                albums.append(contentsOf: results.albums.filter { seen.insert($0.id).inserted })
+            } catch { Breadcrumbs.log("am.album.catalog.failed \(error.localizedDescription)") }
+        }
+        let candidates = albums.map { (album: $0, score: score($0)) }
+            .filter { $0.score > 0 }.sorted { $0.score > $1.score }
+        Breadcrumbs.log("am.album.catalog candidates=\(candidates.count) known=\(known.count)")
+        var best: (album: Album, songs: [Song], score: Int)?
+        candidateLoop: for candidate in candidates {
+            guard !Task.isCancelled else { return nil }
+            let album = candidate.album
+            do {
+                let expanded = try await album.with([.tracks])
+                guard var batch = expanded.tracks else { continue }
+                var items = Array(batch)
+                while batch.hasNextBatch {
+                    guard let next = try await batch.nextBatch(limit:nil) else { continue candidateLoop }
+                    batch = next
+                    items.append(contentsOf: next)
                 }
+                guard items.count >= (album.trackCount ?? 0) else { continue }
+                let songs: [Song] = items.compactMap {
+                    if case .song(let song) = $0 { return song }
+                    return nil
+                }
+                guard known.isSubset(of: Set(songs.map { key($0.title) })) else { continue }
+                // 按实际歌曲数选最完整版本，数量相同时保留标题分更高的候选。
+                if songs.count > (best?.songs.count ?? 0) {
+                    best = (album, songs, candidate.score)
+                }
+            } catch {
+                Breadcrumbs.log("am.album.candidate.failed id=\(album.id)")
             }
-        } catch { Breadcrumbs.log("am.album.catalog.failed \(error.localizedDescription)") }
-        Breadcrumbs.log("am.album.catalog.fallback")
-        return nil
+        }
+        guard let winner = best else {
+            Breadcrumbs.log("am.album.catalog.fallback candidates=\(candidates.count) selected=none")
+            return nil
+        }
+        let album = winner.album
+        let tracks = winner.songs.map { song in
+            FoliaTrack(id: "am_\(song.id.rawValue)", sourceType: .appleMusic,
+                       title: song.title, artist: song.artistName, album: album.title,
+                       duration: song.duration ?? 0,
+                       artworkURL: storeArtworkURL(song.artwork ?? album.artwork))
+        }
+        Breadcrumbs.log("am.play prepare catalog=\(album.id) candidates=\(candidates.count) score=\(winner.score) playable=\(tracks.count)")
+        return (tracks, winner.songs, await sleeveDetails(album, related: albums))
     }
 
     /// 点卡：取集合曲目，组 FoliaTrack 队列并备好系统队列。
@@ -637,16 +692,17 @@ final class AppleMusicService {
                 return (foliaTracks, likedSongs, SleeveNotes())
             }
             if let selected = songsByWallId[wallId] {
-                if let queue = await catalogAlbum(title: selected.albumTitle ?? "", artist: selected.artistName) {
-                    return queue
-                }
-                var notes = SleeveNotes()
-                notes.fallback = true
                 let related = librarySongsOrdered.filter {
                     $0.id != selected.id && selected.albumTitle?.isEmpty == false &&
                     $0.albumTitle == selected.albumTitle && $0.artistName == selected.artistName
                 }
                 let songs = [selected] + related
+                if let queue = await catalogAlbum(title: selected.albumTitle ?? "", artist: selected.artistName,
+                                                  knownTitles: songs.map(\.title)) {
+                    return queue
+                }
+                var notes = SleeveNotes()
+                notes.fallback = true
                 return (songs.map { song in
                     FoliaTrack(id: "am_\(song.id.rawValue)", sourceType: .appleMusic,
                                title: song.title, artist: song.artistName,
@@ -657,12 +713,17 @@ final class AppleMusicService {
             let tracks: [Track]
             var notes = SleeveNotes()
             if let album = albumsByWallId[wallId] {
-                if let queue = await catalogAlbum(title: album.title, artist: album.artistName) {
+                tracks = Array(try await album.with([.tracks]).tracks ?? [])
+                let knownTitles = tracks.compactMap { track -> String? in
+                    if case .song(let song) = track { return song.title }
+                    return nil
+                }
+                if let queue = await catalogAlbum(title: album.title, artist: album.artistName,
+                                                  knownTitles: knownTitles) {
                     return queue
                 }
-                notes = sleeveDetails(album)
+                notes = await sleeveDetails(album)
                 notes.fallback = true
-                tracks = Array(try await album.with([.tracks]).tracks ?? [])
             } else if let playlist = playlistsByWallId[wallId] {
                 tracks = Array(try await playlist.with([.tracks]).tracks ?? [])
             } else {

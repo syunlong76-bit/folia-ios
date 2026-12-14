@@ -17,11 +17,11 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
     }
     var onBack: ((Int, UIImage?) -> Void)?
     var onPlay: ((Int) -> Void)?
-    var onAlbum: ((Int, UIImage?) -> Void)?
+    var onAlbum: ((Int, UIImage?, CGRect) -> Void)?
     @objc private func sleeveHeld(_ gesture: UILongPressGestureRecognizer) {
         if gesture.state == .began, items.indices.contains(selected) {
             Breadcrumbs.log("store.vinyl.sleeve.begin")
-            onAlbum?(items[selected].index, sleeve.image)
+            onAlbum?(items[selected].index, sleeve.image, sleeve.convert(sleeve.bounds,to:nil))
         } else if gesture.state == .failed || gesture.state == .cancelled {
             Breadcrumbs.log("store.vinyl.sleeve.cancel")
         }
@@ -169,7 +169,7 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
                     }
                 }
             }
-            card.onAlbum = { [weak self] image in self?.onAlbum?(item.index, image) }
+            card.onAlbum = { [weak self] image, rect in self?.onAlbum?(item.index, image, rect) }
             card.onTap = { [weak self] in self?.cardTapped(i) }
             card.onSwipeUp = { [weak self] in self?.fly(i) }
             crate.addSubview(card)
@@ -425,11 +425,11 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
 final class StoreVinylCardView: UIView {
     var artwork: UIImage? { imageView.image }
     var onTap: (() -> Void)?
-    var onAlbum: ((UIImage?) -> Void)?
+    var onAlbum: ((UIImage?, CGRect) -> Void)?
     @objc private func held(_ gesture: UILongPressGestureRecognizer) {
         if gesture.state == .began {
             Breadcrumbs.log("store.vinyl.card.begin")
-            onAlbum?(imageView.image)
+            onAlbum?(imageView.image, imageView.convert(imageView.bounds,to:nil))
         } else if gesture.state == .failed || gesture.state == .cancelled {
             Breadcrumbs.log("store.vinyl.card.cancel")
         }
