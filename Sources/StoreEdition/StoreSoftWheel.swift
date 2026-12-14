@@ -1,15 +1,12 @@
 #if STORE_EDITION
 import UIKit
 
-/// 软轮盘（v1.11，蓝本 soft-wheel-sample 验收版）：右上角
-/// 36 小主钮（v1.12 缩小腾空间贴角落）（两线两圆极简滑杆，清透液态玻璃），点按扇形
-/// 展开八功能钮向左下（双环错角），设置项极简齿轮；再点
-/// 主钮或点钮后收回。动作走 StoreFunctionCard.handler 同
-/// 落点（本地/日记/搜索/设置/更多/控制台/视图）。
+/// 右上角玻璃滑槽。拖动主钮展开，点按执行原有功能。
 final class StoreSoftWheelView: UIView {
 
     private let hub = UIButton(type: .system)
-    private var buttons: [UIButton] = []
+    private let tray = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+    private var origin: CGFloat = 0
     private var open = false
     private static let items: [(icon: String, name: String, action: String)] = [
         ("photo.on.rectangle", "切换墙面", "wall-style"),
@@ -19,7 +16,7 @@ final class StoreSoftWheelView: UIView {
         ("gearshape", "设置", "settings"),
         ("ellipsis", "更多", "more"),
         ("music.note.list", "控制台", "console"),
-        ("square.grid.2x2", "视图", "layout-cycle"),
+        ("heart.fill", "我喜欢的音乐", "liked"),
     ]
 
     override init(frame: CGRect) {
@@ -29,27 +26,28 @@ final class StoreSoftWheelView: UIView {
         styleGlass(hub)
         hub.setImage(Self.hubIcon(), for: .normal)
         hub.tintColor = UIColor(red: 0.15, green: 0.15, blue: 0.17, alpha: 0.92)
-        hub.accessibilityLabel = "功能"
+        hub.accessibilityLabel = "设置台"
         hub.addTarget(self, action: #selector(hubTapped), for: .touchUpInside)
+        hub.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(slide(_:))))
         addSubview(hub)
-        for item in Self.items {
-            let b = UIButton(type: .system)
-            b.frame = CGRect(x: 3, y: 3, width: 30, height: 30)
-            styleGlass(b)
-            b.setImage(UIImage(systemName: item.icon,
-                withConfiguration: UIImage.SymbolConfiguration(
-                    pointSize: 13, weight: .light)), for: .normal)
-            b.tintColor = UIColor(red: 0.15, green: 0.15, blue: 0.17, alpha: 0.92)
-            b.accessibilityLabel = item.name
-            b.alpha = 0
-            b.isUserInteractionEnabled = false
-            b.addAction(UIAction { [weak self] _ in
-                self?.fire(item.action)
+        tray.frame = CGRect(x: -148, y: 44, width: 184, height: 96)
+        tray.layer.cornerRadius = 25
+        tray.layer.cornerCurve = .continuous
+        tray.clipsToBounds = true
+        addSubview(tray)
+        for (i, item) in Self.items.enumerated() {
+            let button = UIButton(type: .system)
+            button.frame = CGRect(x: 4 + 44 * (i % 4), y: 4 + 44 * (i / 4), width: 44, height: 44)
+            button.setImage(UIImage(systemName: item.icon), for: .normal)
+            button.tintColor = .label
+            button.accessibilityLabel = item.name
+            button.addAction(UIAction { [weak self] _ in
+                self?.settle(false)
+                StoreFunctionCard.handler?(item.action)
             }, for: .touchUpInside)
-            buttons.append(b)
-            addSubview(b)
+            tray.contentView.addSubview(button)
         }
-        bringSubviewToFront(hub)
+        render(0)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
 
@@ -84,62 +82,51 @@ final class StoreSoftWheelView: UIView {
         return image.withRenderingMode(.alwaysTemplate)
     }
 
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        if hub.frame.insetBy(dx: -6, dy: -6).contains(point) { return true }
-        guard open else { return false }
-        return buttons.contains { $0.frame.insetBy(dx: -4, dy: -4).contains(point) }
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !isHidden, alpha > 0.01, isUserInteractionEnabled else { return nil }
+        if hub.frame.insetBy(dx: -4, dy: -4).contains(point) { return hub }
+        return open ? tray.hitTest(convert(point, to: tray), with: event) : nil
     }
 
-    @objc private func hubTapped() {
-        open.toggle()
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        Breadcrumbs.log("store.wheel open=\(open ? 1 : 0)")
-        // 钮 30、双环 66/116 拉开；列表（队列）钮已删
-        // （Miller 2026-12-12），剩 8 钮双环各 4 角度均布。
-        let angles: [CGFloat] = [84, 56, 28, 0, 88, 62, 36, 10]
-        let radii: [CGFloat] = [66, 66, 66, 66, 116, 116, 116, 116]
-        for (i, b) in buttons.enumerated() {
-            let target: CGPoint
-            if open {
-                let rad = angles[i] * .pi / 180
-                target = CGPoint(x: 18 - cos(rad) * radii[i],
-                                 y: 18 + sin(rad) * radii[i])
-            } else {
-                target = CGPoint(x: 18, y: 18)
-            }
-            b.isUserInteractionEnabled = open
-            UIView.animate(withDuration: 0.5,
-                           delay: open ? Double(i) * 0.015 : 0,
-                           usingSpringWithDamping: 0.72,
-                           initialSpringVelocity: 0.4,
-                           options: [.allowUserInteraction, .beginFromCurrentState]) {
-                b.center = target
-                b.alpha = self.open ? 1 : 0
-                b.transform = self.open
-                    ? .identity
-                    : CGAffineTransform(scaleX: 0.5, y: 0.5)
-            }
-        }
-        UIView.animate(withDuration: 0.45, delay: 0,
-                       usingSpringWithDamping: 0.7, initialSpringVelocity: 0.4,
-                       options: [.allowUserInteraction, .beginFromCurrentState]) {
-            self.hub.transform = self.open
-                ? CGAffineTransform(rotationAngle: .pi / 2) : .identity
+    private func render(_ p: CGFloat) {
+        tray.alpha = p
+        tray.transform = UIAccessibility.isReduceMotionEnabled ? .identity :
+            CGAffineTransform(translationX: 0, y: (p - 1) * 32).scaledBy(x: 1, y: 0.4 + 0.6 * p)
+    }
+
+    @objc private func hubTapped() { settle(!open) }
+
+    @objc private func slide(_ pan: UIPanGestureRecognizer) {
+        let distance = pan.translation(in: self).y
+        switch pan.state {
+        case .began:
+            Breadcrumbs.log("store.tray begin")
+            origin = CGFloat(tray.layer.presentation()?.opacity ?? tray.layer.opacity)
+            tray.layer.removeAllAnimations()
+            render(origin)
+        case .changed:
+            render(min(1, max(0, origin + distance / 96)))
+        case .ended:
+            settle(origin + (distance + 0.15 * pan.velocity(in: self).y) / 96 > 0.5)
+        case .cancelled, .failed:
+            Breadcrumbs.log("store.tray cancel")
+            settle(open)
+        default: break
         }
     }
 
-    private func fire(_ action: String) {
-        if open { hubTapped() }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if action == "layout-cycle" {
-            let cur = StoreFunctionCard.homeMode
-            let next = (cur + 1) % 4
-            Breadcrumbs.log("store.wheel tap=layout\(next)")
-            StoreFunctionCard.handler?("layout\(next)")
-            return
+    private func settle(_ show: Bool) {
+        if show != open && StorePrefs.bool("feedback", true) {
+            UISelectionFeedbackGenerator().selectionChanged()
         }
-        Breadcrumbs.log("store.wheel tap=\(action)")
-        StoreFunctionCard.handler?(action)
+        open = show
+        hub.accessibilityValue = show ? "展开" : "收起"
+        Breadcrumbs.log("store.tray open=\(show)")
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.12 : 0.36,
+                       delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.render(show ? 1 : 0)
+        }
     }
 }
 #endif

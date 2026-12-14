@@ -925,7 +925,7 @@ final class StageViewController: UIViewController {
         NSLayoutConstraint.activate([
             deck.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             deck.bottomAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -6),
+                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -2),
         ])
     }
 #endif

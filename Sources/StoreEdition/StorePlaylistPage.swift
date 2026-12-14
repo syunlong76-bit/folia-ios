@@ -112,6 +112,12 @@ final class StorePlaylistPageViewController: UIViewController,
 
     // MARK: 顶行（歌单名＋首数＋搜索＋视图图标）
 
+    private let likedThumbnail = UIImageView()
+
+    @objc private func updateLikedThumbnail() {
+        likedThumbnail.image = StoreLikedCover.image
+    }
+
     private func buildTopBar() {
         titleLabel.text = pageTitle
         titleLabel.font = .systemFont(ofSize: 24, weight: .bold)
@@ -151,12 +157,28 @@ final class StorePlaylistPageViewController: UIViewController,
         if wallId == "store_liked" {
             let change = UIButton(type:.system)
             change.setTitle("更换封面",for:.normal)
+            change.setContentCompressionResistancePriority(.required, for: .horizontal)
+            titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            likedThumbnail.translatesAutoresizingMaskIntoConstraints = false
+            likedThumbnail.contentMode = .scaleAspectFill
+            likedThumbnail.clipsToBounds = true
+            likedThumbnail.layer.cornerRadius = 8
+            change.addSubview(likedThumbnail)
+            change.contentHorizontalAlignment = .right
+            updateLikedThumbnail()
+            NotificationCenter.default.addObserver(self, selector: #selector(updateLikedThumbnail),
+                name: StoreLikedCover.changed, object: nil)
             change.titleLabel?.font = .systemFont(ofSize:13,weight:.medium)
             change.tintColor = .white
             change.translatesAutoresizingMaskIntoConstraints = false
             change.addAction(UIAction { [weak self] _ in self?.chooseLikedCover() },for:.touchUpInside)
             view.addSubview(change)
             NSLayoutConstraint.activate([
+                likedThumbnail.leadingAnchor.constraint(equalTo: change.leadingAnchor),
+                likedThumbnail.centerYAnchor.constraint(equalTo: change.centerYAnchor),
+                likedThumbnail.widthAnchor.constraint(equalToConstant: 30),
+                likedThumbnail.heightAnchor.constraint(equalToConstant: 30),
+                change.widthAnchor.constraint(equalToConstant: 92),
                 change.trailingAnchor.constraint(equalTo:searchBtn.leadingAnchor,constant:-4),
                 change.heightAnchor.constraint(equalToConstant:44),
                 change.centerYAnchor.constraint(equalTo:backBtn.centerYAnchor),
@@ -269,6 +291,13 @@ final class StorePlaylistPageViewController: UIViewController,
             collection.reloadData()
             Breadcrumbs.log("store.playlist16 local loaded "
                 + "wallId=\(wallId) n=\(tracks.count)")
+            return
+        }
+        if wallId == "store_liked",
+           (UserDefaults.standard.stringArray(forKey: "folia.likedTrackIds") ?? []).isEmpty {
+            countLabel.text = "0 首"
+            emptyLabel.text = "还没有喜欢的音乐"
+            emptyLabel.isHidden = false
             return
         }
         spinner.startAnimating()
@@ -536,7 +565,7 @@ final class StorePlaylistPageViewController: UIViewController,
         NSLayoutConstraint.activate([
             deck.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             deck.bottomAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -6),
+                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -2),
         ])
     }
 

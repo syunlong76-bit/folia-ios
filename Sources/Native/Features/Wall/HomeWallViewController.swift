@@ -1711,7 +1711,7 @@ final class HomeWallViewController: UIViewController,
             }
         }
 #if STORE_EDITION
-        if entries.indices.contains(lightQueueIndex), (entries[lightQueueIndex].id.hasPrefix("am_album_") || entries[lightQueueIndex].id.hasPrefix("am_song_") || entries[lightQueueIndex].id.hasPrefix("am_playlist_") || entries[lightQueueIndex].id == "store_liked") {
+        if entries.indices.contains(lightQueueIndex), (entries[lightQueueIndex].id.hasPrefix("am_album_") || entries[lightQueueIndex].id.hasPrefix("am_song_") || entries[lightQueueIndex].id.hasPrefix("am_playlist_")) {
             let cell = collectionView.cellForItem(at:indexPath) as? WallPosterCell
             openStoreAlbum(entries[lightQueueIndex].id,image:cell?.coverImage)
             return
@@ -4418,6 +4418,10 @@ extension HomeWallViewController {
             guard let self else { return }
             Breadcrumbs.log("store.funccard dispatch=\(action)")
             switch action {
+            case "liked":
+                if let index = self.entries.firstIndex(where: { $0.id == "store_liked" }) {
+                    self.seamOpenEntry(at: index)
+                }
             case "wall-style":
                 // v1.13 批注：页面样式切换进总设置台（软轮盘），
                 // 不再单独摆在封面外。
@@ -4735,10 +4739,8 @@ extension HomeWallViewController {
         view.addSubview(deck)
         NSLayoutConstraint.activate([
             deck.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            // 底距由播放台统一贴苹果横线（距屏底恒 20，
-            // 横竖屏/所有页面一致），此处初值与歌单/舞台同口径。
             deck.bottomAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -6),
+                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -2),
         ])
         storeDeck = deck
         let wheel = StoreSoftWheelView()

@@ -173,7 +173,11 @@ final class StoreSettingsViewController: UIViewController {
                       set: { StorePrefs.setBool("lyricOnline", $0)
                              Breadcrumbs.log("store.lyric online=\($0 ? 1 : 0)") }),
         ]))
-        stack.addArrangedSubview(group("外观", count: 3, rows: [
+        stack.addArrangedSubview(group("外观", count: 4, rows: [
+            choiceRow("rectangle.3.group", "页面样式", "首页排列",
+                      options: ["照片墙", "列表", "拍立得", "海报"],
+                      get: { StoreFunctionCard.homeMode },
+                      set: { StoreFunctionCard.handler?("layout\($0)") }),
             choiceRow("paintpalette", "主题", "界面主色",
                       options: ["靛蓝夜", "墨黑", "紫雾"],
                       get: { StorePrefs.int("theme", 0) },

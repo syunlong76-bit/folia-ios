@@ -2,6 +2,7 @@
 import UIKit
 import PhotosUI
 import ImageIO
+import UniformTypeIdentifiers
 
 enum StoreLikedCover {
     static let changed = Notification.Name("StoreLikedCoverChanged")
@@ -24,6 +25,7 @@ enum StoreLikedCover {
 
 extension StorePlaylistPageViewController: PHPickerViewControllerDelegate {
     func chooseLikedCover() {
+        Breadcrumbs.log("store.liked.pick open")
         var config = PHPickerConfiguration()
         config.filter = .images
         config.selectionLimit = 1
@@ -33,8 +35,21 @@ extension StorePlaylistPageViewController: PHPickerViewControllerDelegate {
     }
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-        picker.dismiss(animated: true)
-        results.first?.itemProvider.loadFileRepresentation(forTypeIdentifier: "public.image") { [weak self] url, _ in
+        guard let provider = results.first?.itemProvider else {
+            Breadcrumbs.log("store.liked.pick cancel")
+            picker.dismiss(animated: true)
+            return
+        }
+        let type = provider.registeredTypeIdentifiers.first {
+            UTType($0)?.conforms(to: .image) == true
+        } ?? UTType.image.identifier
+        picker.dismiss(animated: true) { [weak self] in
+            self?.saveLikedCover(provider, type: type)
+        }
+    }
+
+    private func saveLikedCover(_ provider: NSItemProvider, type: String) {
+        provider.loadFileRepresentation(forTypeIdentifier: type) { [weak self] url, _ in
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
@@ -45,11 +60,13 @@ extension StorePlaylistPageViewController: PHPickerViewControllerDelegate {
                let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.88),
                (try? data.write(to: StoreLikedCover.url, options: .atomic)) != nil {
                 DispatchQueue.main.async {
-                    StoreLikedCover.image = UIImage(cgImage: cg)
+                    Breadcrumbs.log("store.liked.pick saved")
+                    StoreLikedCover.image = UIImage(data: data) ?? UIImage(cgImage: cg)
                     NotificationCenter.default.post(name: StoreLikedCover.changed, object: nil)
                 }
             } else {
                 DispatchQueue.main.async {
+                    Breadcrumbs.log("store.liked.pick failed")
                     let alert = UIAlertController(title: "封面保存失败", message: "请换一张图片重试", preferredStyle: .alert)
                     alert.addAction(UIAlertAction(title: "好", style: .default))
                     self?.present(alert, animated: true)

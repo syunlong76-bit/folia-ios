@@ -29,7 +29,7 @@ enum StorePrefs {
         UserDefaults.standard.set(v, forKey: "store." + key); post()
     }
     /// v1.13 心态图标二十形态（mood-icons-v6 审定）：爱心/叶子/
-    /// 蘑菇/铃铛/梨子/灯笼/贝壳/雪人，点按粒子贴满变形切换。
+    /// 蘑菇/铃铛/梨子/灯笼/贝壳/雪人，点按弹簧换形。
     static var knobStyle: Int {
         get { min(max(int("knobStyle13", 0), 0), knobNames.count - 1) }
         set { setInt("knobStyle13", min(max(newValue, 0), knobNames.count - 1)) }
@@ -60,11 +60,10 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         effect: UIBlurEffect(style: .systemThinMaterial))
     private let tint = CAGradientLayer()
     private let rim = CAShapeLayer()
-    private var rippleRings: [CAShapeLayer] = []
-    private var albumTint = UIColor(red: 0.85, green: 0.88, blue: 0.82, alpha: 1)
+    private let wave = CAGradientLayer()
+    private weak var sampledArtwork: UIImage?
     private var pausedSince: Date?
     private var pendingRippleTrackId: String?
-    private var burstRings: [CAShapeLayer] = []
     private let content = UIView()
     private var widthC: NSLayoutConstraint!
     private var heightC: NSLayoutConstraint!
@@ -105,49 +104,10 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         rim.strokeColor = UIColor.white.withAlphaComponent(0.75).cgColor
         rim.lineWidth = 1
         blur.contentView.layer.addSublayer(rim)
-        // 台面水波纹（Miller 2026-12-12 改水波样式）：椭圆
-        // 水面涟漪自台面中心一圈圈扩散、变细淡出，像水面
-        // 被轻轻点开；背景随唱片颜色变，切歌时新色波纹动一次。
-        for i in 0..<6 {
-            let ring = CAShapeLayer()
-            ring.fillColor = UIColor.clear.cgColor
-            ring.strokeColor = UIColor.white.withAlphaComponent(0.5).cgColor
-            ring.lineWidth = 1.0
-            blur.contentView.layer.insertSublayer(ring, at: 1)
-            rippleRings.append(ring)
-            let anim = CABasicAnimation(keyPath: "transform.scale")
-            anim.fromValue = 0.16
-            anim.toValue = 1.75
-            anim.duration = 3.6
-            anim.timeOffset = Double(i) * 0.6
-            anim.repeatCount = .infinity
-            anim.timingFunction = CAMediaTimingFunction(
-                controlPoints: 0.16, 0.72, 0.30, 1)
-            ring.add(anim, forKey: "ripple")
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0.65
-            fade.toValue = 0
-            fade.duration = 3.6
-            fade.timeOffset = Double(i) * 0.6
-            fade.repeatCount = .infinity
-            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            ring.add(fade, forKey: "rippleFade")
-            let thin = CABasicAnimation(keyPath: "lineWidth")
-            thin.fromValue = 1.6
-            thin.toValue = 0.4
-            thin.duration = 3.6
-            thin.timeOffset = Double(i) * 0.6
-            thin.repeatCount = .infinity
-            ring.add(thin, forKey: "rippleThin")
-        }
-        for _ in 0..<3 {
-            let ring = CAShapeLayer()
-            ring.fillColor = UIColor.clear.cgColor
-            ring.lineWidth = 1.6
-            ring.opacity = 0
-            blur.contentView.layer.addSublayer(ring)
-            burstRings.append(ring)
-        }
+        wave.opacity = 0
+        wave.startPoint = CGPoint(x: 0, y: 0.5)
+        wave.endPoint = CGPoint(x: 1, y: 0.5)
+        blur.contentView.layer.insertSublayer(wave, above: tint)
         content.translatesAutoresizingMaskIntoConstraints = false
         blur.contentView.addSubview(content)
         NSLayoutConstraint.activate([
@@ -160,17 +120,16 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
             content.topAnchor.constraint(equalTo: blur.contentView.topAnchor),
             content.bottomAnchor.constraint(equalTo: blur.contentView.bottomAnchor),
         ])
-        widthC = widthAnchor.constraint(equalToConstant: 134)
-        heightC = heightAnchor.constraint(equalToConstant: 24)
+        widthC = widthAnchor.constraint(equalToConstant: 232)
+        heightC = heightAnchor.constraint(equalToConstant: 44)
         NSLayoutConstraint.activate([widthC, heightC])
         buildContent()
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(deckTapped))
         tap.delegate = self
         addGestureRecognizer(tap)
-        let swipe = UISwipeGestureRecognizer(target: self,
-                                             action: #selector(deckSwipedDown))
-        swipe.direction = .down
+        let swipe = UIPanGestureRecognizer(target: self, action: #selector(dragDeck(_:)))
+        swipe.delegate = self
         addGestureRecognizer(swipe)
 
         let engine = PlaybackEngine.shared
@@ -220,10 +179,14 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         progress.onKnobTap = { [weak self] in self?.cycleKnob() }
         playButton.addTarget(self, action: #selector(playTapped),
                              for: .touchUpInside)
+        nextButton.isAccessibilityElement = true
+        nextButton.accessibilityLabel = "下一曲"
+        nextButton.accessibilityTraits = .button
         nextButton.addTarget(self, action: #selector(nextTapped),
                              for: .touchUpInside)
         thinTrack.backgroundColor = UIColor.black.withAlphaComponent(0.22)
         thinTrack.layer.cornerRadius = 2.5
+        thinTrack.clipsToBounds = true
         thinFill.backgroundColor = UIColor.black.withAlphaComponent(0.75)
         thinFill.layer.cornerRadius = 2.5
         thinKnob.isUserInteractionEnabled = true
@@ -246,25 +209,15 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
             }
         }
         tint.frame = bounds
-        // 水波椭圆：宽 0.62 倍台宽、高 0.86 倍台高，扩散时
-        // 横向铺满台面、纵向不溢出，像水面涟漪。
-        for ring in rippleRings + burstRings {
-            let w = bounds.width * 0.62
-            let h = bounds.height * 0.86
-            ring.frame = CGRect(x: bounds.midX - w / 2,
-                                y: bounds.midY - h / 2,
-                                width: w, height: h)
-            ring.path = UIBezierPath(ovalIn: CGRect(
-                x: 1, y: 1, width: w - 2, height: h - 2)).cgPath
-        }
         let radius = form == .thin ? bounds.height / 2 : 34
         blur.layer.cornerRadius = radius
         rim.path = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
                                 cornerRadius: radius).cgPath
         rim.frame = bounds
         if form == .thin {
-            let barY = bounds.height - 5
-            thinTrack.frame = CGRect(x: 0, y: barY, width: 134, height: 5)
+            nextButton.frame = CGRect(x: bounds.midX + 72, y: 0, width: 44, height: 44)
+            let barY = bounds.midY - 2.5
+            thinTrack.frame = CGRect(x: bounds.midX - 67, y: barY, width: 134, height: 5)
             layoutThinFill()
         } else {
             let cover: CGFloat = 48
@@ -290,10 +243,10 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         let e = PlaybackEngine.shared
         let f = e.duration > 0
             ? CGFloat(min(max(e.currentTime / e.duration, 0), 1)) : 0
-        let barY = bounds.height - 5
-        thinFill.frame = CGRect(x: 0, y: barY, width: 134 * f, height: 5)
+        let barY = bounds.midY - 2.5
+        thinFill.frame = CGRect(x: bounds.midX - 67, y: barY, width: 134 * f, height: 5)
         // v1.12：把手钳在细条内整只展示，不被两端裁掉。
-        thinKnob.frame = CGRect(x: min(max(134 * f - 16, 0), 102),
+        thinKnob.frame = CGRect(x: bounds.midX - 67 + min(max(134 * f - 16, 0), 102),
                                  y: barY + 2.5 - 16,
                                  width: 32, height: 32)
     }
@@ -301,32 +254,11 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
     // MARK: 形态
 
     private func targetSize() -> (CGFloat, CGFloat) {
-        let hostW = superview?.bounds.width ?? 390
-        if form == .thin { return (134, 24) }
+        let hostW = superview?.safeAreaLayoutGuide.layoutFrame.width ?? 390
+        if form == .thin { return (232, 44) }
         let wide = landscape ? min(max(hostW - 48, 280), 520)
                              : min(max(hostW - 32, 280), 366)
         return (wide, 68)
-    }
-
-    /// v1.13 批注：播放台贴苹果横线，横竖屏同口径——台底
-    /// 距屏底 20（横线底距 8、高 5，间隙 7 只留小圆点距离），
-    /// 展开/收起两态一致。
-    private func adjustBottomAnchor() {
-        guard let host = superview else { return }
-        // 约束口径：deck.bottom = safeArea.bottom + constant，
-        // 台底距屏底 = inset - constant，恒定 20 即贴苹果横线
-        // （横线底距 8、高 5，间隙 7）。竖屏 inset 34、
-        // 横屏 21、无横线机型 0，公式自动适配、所有页面一致。
-        let inset = window?.safeAreaInsets.bottom ?? host.safeAreaInsets.bottom
-        let constant = inset - 20
-        for c in host.constraints
-        where (c.firstItem as? UIView) === self
-            && c.firstAttribute == .bottom
-            && abs(c.constant - constant) > 0.5 {
-            c.constant = constant
-            Breadcrumbs.log(
-                "store.deck anchor inset=\(Int(inset)) gap=20")
-        }
     }
 
     override func didMoveToWindow() {
@@ -336,7 +268,7 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
 
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
-        adjustBottomAnchor()
+        applyForm(animated: false)
     }
 
     private func applyForm(animated: Bool = true) {
@@ -350,19 +282,21 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
             : UIBlurEffect(style: .systemThinMaterial)
         blur.clipsToBounds = !thin
         content.clipsToBounds = false
-        if !thin { content.bringSubviewToFront(nextButton) }
+        nextButton.backgroundColor = thin ? UIColor.white.withAlphaComponent(0.78) : .clear
+        nextButton.layer.cornerRadius = 22
+        content.bringSubviewToFront(nextButton)
         tint.isHidden = thin
         rim.isHidden = thin
         progress.knob.active = !thin
         thinKnob.active = thin
         applyLight()
         [coverView, titleLabel, artistLabel, progress,
-         playButton, nextButton].forEach { $0.isHidden = thin }
+         playButton].forEach { $0.isHidden = thin }
         [thinTrack, thinFill, thinKnob].forEach { $0.isHidden = !thin }
-        adjustBottomAnchor()
+
         setNeedsLayout()
         let work = { self.superview?.layoutIfNeeded(); self.layoutIfNeeded() }
-        if animated {
+        if animated && !UIAccessibility.isReduceMotionEnabled {
             UIView.animate(withDuration: 0.55, delay: 0,
                            usingSpringWithDamping: 0.82,
                            initialSpringVelocity: 0.2,
@@ -407,9 +341,14 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         rim.shadowOpacity = neon ? 1 : 0
         rim.shadowRadius = 6
         rim.lineWidth = neon ? 2 : 1
-        for ring in rippleRings + burstRings {
-            ring.isHidden = hidden || neon || UIAccessibility.isReduceMotionEnabled
+        let surface = hidden ? thinTrack.layer : blur.contentView.layer
+        if wave.superlayer !== surface {
+            wave.removeAllAnimations()
+            if hidden { surface.addSublayer(wave) }
+            else { surface.insertSublayer(wave, above: tint) }
         }
+        wave.isHidden = neon || UIAccessibility.isReduceMotionEnabled
+        if wave.isHidden { wave.removeAllAnimations() }
         if neon && !hidden && !UIAccessibility.isReduceMotionEnabled {
             guard rim.animation(forKey: "breath") == nil else { return }
             let pulse = CABasicAnimation(keyPath: "opacity")
@@ -434,6 +373,7 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
 
     @objc private func prefsChanged() {
         applyLight()
+        scheduleIdle()
         if progress.knobStyle != StorePrefs.knobStyle { progress.knob.morphToNext() }
         if thinKnob.style != StorePrefs.knobStyle { thinKnob.morphToNext() }
     }
@@ -455,10 +395,34 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         form = form == .thin ? .expanded : .thin
         applyForm()
     }
-    @objc private func deckSwipedDown() {
-        guard form == .expanded else { return }
-        form = .thin
-        applyForm()
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+        let velocity = pan.velocity(in: superview)
+        return form == .expanded && velocity.y > abs(velocity.x)
+    }
+
+    @objc private func dragDeck(_ pan: UIPanGestureRecognizer) {
+        let dy = max(0, pan.translation(in: superview).y)
+        switch pan.state {
+        case .began:
+            idleWork?.cancel()
+            Breadcrumbs.log("store.deck drag begin")
+        case .changed:
+            if !UIAccessibility.isReduceMotionEnabled {
+                content.transform = CGAffineTransform(translationX: 0, y: 20 * dy / (20 + dy))
+            }
+        case .ended, .cancelled, .failed:
+            let collapse = pan.state == .ended && dy + 0.12 * pan.velocity(in: superview).y > 34
+            Breadcrumbs.log("store.deck drag state=\(pan.state.rawValue) collapse=\(collapse)")
+            if collapse { form = .thin }
+            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.32,
+                           delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.content.transform = .identity
+            }
+            applyForm()
+        default: break
+        }
     }
     @objc private func coverTapped() { poke(); onLyricsTapped?() }
     @objc private func thinKnobTapped() { cycleKnob() }
@@ -466,8 +430,6 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         poke()
         StorePrefs.knobStyle = (StorePrefs.knobStyle + 1) % StorePrefs.knobNames.count
         Breadcrumbs.log("store.deck knob=\(StorePrefs.knobNames[StorePrefs.knobStyle])")
-        // 粒子聚拢贴满覆盖→旋变下一个形态→散去环绕。
-        pulseRipple()
     }
 
     private func refresh(trackChanged: Bool) {
@@ -478,6 +440,7 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         artistLabel.text = track?.artist ?? ""
         coverView.image = e.currentArtwork
         if trackChanged, track?.id != lastTrackId {
+            sampledArtwork = nil
             lastTrackId = track?.id
             pendingRippleTrackId = track?.id
             poke()
@@ -490,37 +453,30 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
                ? .sleep : .idle)
         progress.knob.mood = mood
         thinKnob.mood = mood
-        if let art = e.currentArtwork {
-            let newTint = Self.averageColor(art)
-            let isSwitch = pendingRippleTrackId != nil
-                && pendingRippleTrackId == track?.id
-            if isSwitch {
-                // 切歌：台面变色渐变过渡＋波纹动一次。
-                let oldColors = tint.colors
-                albumTint = newTint
-                tint.colors = [albumTint.withAlphaComponent(0.55).cgColor,
-                               UIColor.white.withAlphaComponent(0.28).cgColor,
-                               albumTint.withAlphaComponent(0.35).cgColor]
-                let colorAnim = CABasicAnimation(keyPath: "colors")
-                colorAnim.fromValue = oldColors
-                colorAnim.toValue = tint.colors
-                colorAnim.duration = 0.65
-                colorAnim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                tint.add(colorAnim, forKey: "albumTintSwitch")
-                pendingRippleTrackId = nil
-                rippleOnce()
-                Breadcrumbs.log("store.deck switch-ripple track=\(track?.id ?? "none")")
-            } else {
-                albumTint = newTint
-                tint.colors = [albumTint.withAlphaComponent(0.55).cgColor,
-                               UIColor.white.withAlphaComponent(0.28).cgColor,
-                               albumTint.withAlphaComponent(0.35).cgColor]
-            }
-            for ring in rippleRings {
-                ring.strokeColor = albumTint.withAlphaComponent(0.55).cgColor
+        if let art = e.currentArtwork, sampledArtwork !== art {
+            sampledArtwork = art
+            let color = Self.averageColor(art)
+            let animate = pendingRippleTrackId != nil && pendingRippleTrackId == track?.id
+            pendingRippleTrackId = nil
+            let old = tint.presentation()?.colors ?? tint.colors
+            thinTrack.backgroundColor = color.withAlphaComponent(0.68)
+            thinFill.backgroundColor = UIColor.black.withAlphaComponent(0.48)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            tint.colors = [color.withAlphaComponent(0.62).cgColor,
+                           UIColor.white.withAlphaComponent(0.34).cgColor,
+                           color.withAlphaComponent(0.46).cgColor]
+            CATransaction.commit()
+            if animate && !wave.isHidden && window != nil {
+                let fade = CABasicAnimation(keyPath: "colors")
+                fade.fromValue = old
+                fade.toValue = tint.colors
+                fade.duration = 0.65
+                tint.add(fade, forKey: "albumTintSwitch")
+                rippleOnce(color)
             }
         }
-        if e.isPlaying {
+        if e.isPlaying && !UIAccessibility.isReduceMotionEnabled {
             if coverView.layer.animation(forKey: "spin") == nil {
                 let spin = CABasicAnimation(keyPath: "transform.rotation.z")
                 spin.fromValue = 0
@@ -536,64 +492,58 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         tickProgress()
     }
 
-    /// 切歌波纹只动一次：三圈同心环以新唱片色依次扩散消退。
-    private func rippleOnce() {
+    // 沿弯曲波前采样衰减的水面坡度。用明暗色带表示迎光面和背光面。
+    private func rippleOnce(_ color: UIColor) {
         layoutIfNeeded()
-        for (i, ring) in burstRings.enumerated() {
-            ring.strokeColor = albumTint.withAlphaComponent(0.85).cgColor
-            ring.removeAllAnimations()
-            let begin = CACurrentMediaTime() + Double(i) * 0.16
-            let scale = CABasicAnimation(keyPath: "transform.scale")
-            scale.fromValue = 0.18; scale.toValue = 1.65
-            scale.duration = 1.15; scale.beginTime = begin
-            scale.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            scale.fillMode = .backwards
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0.85; fade.toValue = 0
-            fade.duration = 1.15; fade.beginTime = begin
-            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            fade.fillMode = .backwards
-            ring.add(scale, forKey: "switchRippleScale")
-            ring.add(fade, forKey: "switchRippleFade")
+        let size = form == .thin ? thinTrack.bounds.size : bounds.size
+        let w = size.width, h = size.height
+        guard w > 0, h > 0 else { return }
+        let path = UIBezierPath()
+        for row in 0...32 {
+            let v = CGFloat(row) / 32
+            let bend = 12 * sin(v * 5) - 24 * (v - 0.4) * (v - 0.4)
+            let x: CGFloat = 100 + bend
+            let point = CGPoint(x: x, y: v * h)
+            if row == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
+        path.addLine(to: CGPoint(x: 0, y: h))
+        path.addLine(to: .zero)
+        path.close()
+        let mask = CAShapeLayer()
+        mask.frame = CGRect(x: 0, y: 0, width: 120, height: h)
+        mask.path = path.cgPath
+        wave.frame = CGRect(x: 0, y: 0, width: 120, height: h)
+        wave.mask = mask
+        wave.colors = (0...48).map { i -> CGColor in
+            let d = CGFloat(i) * 2.5 - 72
+            let slope = cos(d * 0.14 - d * d * 0.001) * exp(-abs(d) / 26)
+            let ink: UIColor = slope > 0 ? .white : color
+            return ink.withAlphaComponent(abs(slope) * 0.65).cgColor
+        }
+        let travel = CABasicAnimation(keyPath: "transform.translation.x")
+        travel.fromValue = -120
+        travel.toValue = w
+        travel.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [0, 1, 0.65, 0]
+        fade.keyTimes = [0, 0.15, 0.6, 1]
+        let pass = CAAnimationGroup()
+        pass.animations = [travel, fade]
+        pass.duration = 0.88
+        wave.add(pass, forKey: "switchWave")
+        Breadcrumbs.log("store.deck switch-ripple")
     }
-    private func pulseRipple() {
-        for ring in rippleRings {
-            ring.removeAnimation(forKey: "ripple")
-            ring.removeAnimation(forKey: "rippleFade")
-        }
-        setNeedsLayout()
-        layoutIfNeeded()
-        for (i, ring) in rippleRings.enumerated() {
-            let anim = CABasicAnimation(keyPath: "transform.scale")
-            anim.fromValue = 0.2; anim.toValue = 1.7
-            anim.duration = 2.4; anim.timeOffset = Double(i) * 0.6
-            anim.repeatCount = .infinity
-            anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            ring.add(anim, forKey: "ripple")
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0.7; fade.toValue = 0
-            fade.duration = 2.4; fade.timeOffset = Double(i) * 0.6
-            fade.repeatCount = .infinity
-            ring.add(fade, forKey: "rippleFade")
-        }
-        Breadcrumbs.log("store.deck ripple-pulse tint=album")
-    }
+
     private static func averageColor(_ image: UIImage) -> UIColor {
-        let size = CGSize(width: 1, height: 1)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let px = renderer.image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        guard let cg = px.cgImage,
-              let data = cg.dataProvider?.data,
-              CFDataGetLength(data) >= 4,
-              let bytes = CFDataGetBytePtr(data) else {
-            return UIColor(red: 0.85, green: 0.88, blue: 0.82, alpha: 1)
-        }
-        // 1×1 位图字节序按 RGBA/BGRA 均可近似取色（台面底色）。
-        return UIColor(red: CGFloat(bytes[0]) / 255,
-                       green: CGFloat(bytes[1]) / 255,
+        guard let cg = image.cgImage,
+              let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = context.data else { return .systemTeal }
+        context.interpolationQuality = .high
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let bytes = data.assumingMemoryBound(to: UInt8.self)
+        return UIColor(red: CGFloat(bytes[0]) / 255, green: CGFloat(bytes[1]) / 255,
                        blue: CGFloat(bytes[2]) / 255, alpha: 1)
     }
     private func tickProgress() {
@@ -607,6 +557,7 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
         poke(); PlaybackEngine.shared.togglePlayPause()
     }
     @objc private func nextTapped() {
+        Breadcrumbs.log("store.deck next")
         poke(); QueueManager.shared.playNext(manual: true)
     }
 }
@@ -738,11 +689,15 @@ final class StoreLiquidProgressView: UIView {
     @objc private func panned(_ g: UIPanGestureRecognizer) {
         switch g.state {
         case .began, .changed:
+            if !scrubbing { Breadcrumbs.log("store.deck seek begin") }
             scrubbing = true
             fraction = Double(min(max(
                 g.location(in: self).x / max(bounds.width, 1), 0), 1))
             applyFraction()
-        case .ended, .cancelled:
+        case .cancelled, .failed:
+            scrubbing = false
+            Breadcrumbs.log("store.deck seek cancel")
+        case .ended:
             scrubbing = false
             onSeek?(fraction)
         default: break
