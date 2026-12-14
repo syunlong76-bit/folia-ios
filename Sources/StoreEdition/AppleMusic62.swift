@@ -532,12 +532,21 @@ final class AppleMusicService {
         return Array(response.items)
     }
 
-    func sleeveDetails(wallId: String) -> [String] {
-        guard let album = albumsByWallId[wallId] else { return [] }
-        let notes = album.editorialNotes?.standard ?? album.editorialNotes?.short
-        return [notes, album.releaseDate.map { $0.formatted(date: .numeric, time: .omitted) },
-                album.genreNames.joined(separator: " · "), album.copyright]
-            .compactMap { $0 }.filter { !$0.isEmpty }
+    func sleeveDetails(wallId: String, track: FoliaTrack?) -> SleeveNotes {
+        guard let album = albumsByWallId[wallId] ?? albumsByWallId.values.first(where: {
+            $0.title == track?.album && $0.artistName == track?.artist
+        }) else { return SleeveNotes() }
+        var notes = SleeveNotes()
+        notes.year = album.releaseDate.map { String(Calendar(identifier: .gregorian).component(.year, from: $0)) } ?? "—"
+        notes.genre = album.genreNames.joined(separator: " / ")
+        notes.copy = album.editorialNotes?.standard ?? album.editorialNotes?.short ?? ""
+        notes.rights = album.copyright ?? ""
+        notes.related = albumsByWallId.values.filter {
+            $0.id != album.id && $0.artistName == album.artistName
+        }.sorted { $0.title < $1.title }.prefix(8).map {
+            ($0.title, $0.artwork?.url(width: 180, height: 180))
+        }
+        return notes
     }
 
     /// 点卡：取集合曲目，组 FoliaTrack 队列并备好系统队列。
@@ -733,6 +742,7 @@ final class AppleMusicBridge {
                 try await player.play()
                 Breadcrumbs.log("am.bridge playing index=\(index) track=\(track.id)")
             } catch {
+                NotificationCenter.default.post(name:StorePrefs.playFailed,object:nil)
                 Breadcrumbs.log("am.bridge play failed error=\(error.localizedDescription)")
                 engine.updateExternalPlayback(state: .paused, time: 0,
                                               duration: track.duration)

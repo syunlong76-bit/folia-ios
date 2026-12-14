@@ -15,6 +15,7 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
         let artist: String
         let picUrl: String?
     }
+    var onBack: ((Int, UIImage?) -> Void)?
     var onPlay: ((Int) -> Void)?
     var onAlbum: ((Int, UIImage?) -> Void)?
     @objc private func sleeveHeld(_ gesture: UILongPressGestureRecognizer) {
@@ -97,7 +98,11 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
         barFill.backgroundColor = .white
         barFill.layer.cornerRadius = 1.25
         sleeve.isUserInteractionEnabled = true
-        sleeve.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(sleeveHeld)))
+        let hold = UILongPressGestureRecognizer(target:self,action:#selector(sleeveHeld))
+        let tap = UITapGestureRecognizer(target:self,action:#selector(stageTapped))
+        tap.require(toFail:hold)
+        sleeve.addGestureRecognizer(hold)
+        sleeve.addGestureRecognizer(tap)
         crate.showsHorizontalScrollIndicator = false
         crate.decelerationRate = .fast
         crate.delegate = self
@@ -347,9 +352,17 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
         }
     }
 
+    @objc private func stageTapped() {
+        guard items.indices.contains(selected) else { return }
+        onBack?(items[selected].index,sleeve.image)
+    }
+
     private func cardTapped(_ i: Int) {
-        // v1.12：点选即拆封播放，不先进歌单/不只选中。
-        fly(i)
+        guard items.indices.contains(i), cards.indices.contains(i) else { return }
+        selected = i
+        stageIndex = i
+        syncStage()
+        onBack?(items[i].index,cards[i].artwork)
     }
 
     private func fly(_ i: Int) {
@@ -410,6 +423,7 @@ final class StoreVinylWallView: UIView, UIScrollViewDelegate {
 
 /// 唱片箱封套卡：纸纹占位色/真封面、书脊厚度、顶边受光。
 final class StoreVinylCardView: UIView {
+    var artwork: UIImage? { imageView.image }
     var onTap: (() -> Void)?
     var onAlbum: ((UIImage?) -> Void)?
     @objc private func held(_ gesture: UILongPressGestureRecognizer) {

@@ -147,6 +147,21 @@ final class StorePlaylistPageViewController: UIViewController,
             view.addSubview(v)
         }
         searchBar.searchBarStyle = .minimal
+        if wallId == "store_liked" {
+            let change = UIButton(type:.system)
+            change.setTitle("更换封面",for:.normal)
+            change.titleLabel?.font = .systemFont(ofSize:13,weight:.medium)
+            change.tintColor = .white
+            change.translatesAutoresizingMaskIntoConstraints = false
+            change.addAction(UIAction { [weak self] _ in self?.chooseLikedCover() },for:.touchUpInside)
+            view.addSubview(change)
+            NSLayoutConstraint.activate([
+                change.trailingAnchor.constraint(equalTo:searchBtn.leadingAnchor,constant:-4),
+                change.heightAnchor.constraint(equalToConstant:44),
+                change.centerYAnchor.constraint(equalTo:backBtn.centerYAnchor),
+                countLabel.trailingAnchor.constraint(lessThanOrEqualTo:change.leadingAnchor,constant:-4)
+            ])
+        }
         searchBar.placeholder = "搜索这张歌单"
         searchBar.delegate = self
         searchBar.isHidden = true
@@ -376,7 +391,7 @@ final class StorePlaylistPageViewController: UIViewController,
                 self.collection.scrollToItem(at:path,at:.top,animated:!UIAccessibility.isReduceMotionEnabled)
             }
         } else {
-            let book = StoreSleeve(image:image,tracks:ids.map { tracks[$0] }) { [weak self] row in
+            let book = StoreSleeve(image:image,tracks:ids.map { tracks[$0] },details:AppleMusicService.shared.sleeveDetails(wallId:wallId,track:t)) { [weak self] row in
                 self?.play(at:ids[row], coverImage:image)
             }
             present(book,animated:true)

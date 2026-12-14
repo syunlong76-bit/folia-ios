@@ -449,7 +449,7 @@ final class MiniPlayerThemeLayer: UIView {
         }
     }
 
-    private static func makeSnowEmitter() -> CAEmitterLayer {
+    static func makeSnowEmitter() -> CAEmitterLayer {
         let emitter = CAEmitterLayer()
         emitter.emitterShape = .line
         emitter.renderMode = .oldestLast

@@ -236,6 +236,77 @@ final class HomeWallViewController: UIViewController,
     private var storeVinylWall: StoreVinylWallView?
     private var storeThemeButton: UIButton?
     private var storeVinylOn = false
+    private let seasonLayer = MiniPlayerThemeLayer.makeSnowEmitter()
+    private var appliedSeason = -1
+    private var zoomBase = 1.0
+
+    @objc private func scaleStoreWall(_ g: UIPinchGestureRecognizer) {
+        guard didCenterCamera, !seamGridMode, !storeVinylOn else { return }
+        switch g.state {
+        case .began:
+            zoomBase = wallLayout.cameraScale
+            Breadcrumbs.log("store.zoom.begin")
+        case .changed:
+            let base = WallPrototypeViewController.cameraScale(forWidth:collectionView.bounds.width)
+            let next = min(base*2.4,max(base*0.72,zoomBase*Double(g.scale)))
+            let focus = g.location(in:collectionView)
+            let delta = CGFloat(1/wallLayout.cameraScale-1/next)
+            isWrapping = true
+            wallLayout.worldOrigin.x += (focus.x-collectionView.bounds.minX)*delta
+            wallLayout.worldOrigin.y += (focus.y-collectionView.bounds.minY)*delta
+            wallLayout.cameraScale = next
+            let cell = wallLayout.cellViewSize
+            collectionView.contentOffset = CGPoint(x:cell.width,y:cell.height)
+            if wallLayout.refreshInstances() { collectionView.reloadData() }
+            wallLayout.invalidateLayout()
+            isWrapping = false
+        case .ended:
+            Breadcrumbs.log("store.zoom.end")
+            collectionView.reloadData()
+            scheduleWallPositionSave66()
+        case .failed,.cancelled: Breadcrumbs.log("store.zoom.cancel")
+        default: break
+        }
+    }
+
+    private func configureStoreGrid(_ grid: UICollectionView) {
+        guard let flow = grid.collectionViewLayout as? UICollectionViewFlowLayout else { return }
+        let poster = StoreFunctionCard.homeMode == 3
+        grid.isPagingEnabled = poster
+        grid.alwaysBounceVertical = !poster
+        grid.showsHorizontalScrollIndicator = false
+        grid.contentInsetAdjustmentBehavior = poster ? .never : .automatic
+        flow.scrollDirection = poster ? .horizontal : .vertical
+        flow.minimumLineSpacing = poster ? 0 : StoreFunctionCard.homeMode == 1 ? 5 : 14
+        flow.sectionInset = poster ? .zero : UIEdgeInsets(top:60,left:14,bottom:150,right:14)
+    }
+
+    private func layoutSeason() {
+        seasonLayer.frame = view.bounds
+        seasonLayer.emitterPosition = CGPoint(x:view.bounds.midX,y:-6)
+        seasonLayer.emitterSize = CGSize(width:view.bounds.width*1.25,height:1)
+    }
+
+    @objc private func updateSeason() {
+        let mode = UIAccessibility.isReduceMotionEnabled ? 0 : StorePrefs.int("ambientFx",0)
+        guard mode != appliedSeason else { return }
+        appliedSeason = mode
+        seasonLayer.birthRate = 0
+        guard (1...4).contains(mode), let cell = MiniPlayerThemeLayer.makeSnowEmitter().emitterCells?.first else { return }
+        cell.color = [UIColor.clear,.systemPink,.systemYellow,.systemOrange,.white][mode].cgColor
+        cell.velocity = mode == 2 ? 48 : 105
+        cell.lifetime = 9
+        cell.birthRate = 6
+        cell.alphaSpeed = -0.07
+        cell.xAcceleration = mode == 3 ? 8 : 2
+        cell.spinRange = 2
+        if mode == 1 || mode == 3 {
+            cell.contents = UIImage(systemName:mode == 1 ? "camera.macro" : "leaf.fill")?.withTintColor(.white,renderingMode:.alwaysOriginal).cgImage
+        }
+        seasonLayer.emitterCells = [cell]
+        seasonLayer.birthRate = 1
+        layoutSeason()
+    }
 #endif
     /// (85) 第 1 条：主页世界缝（HomeSeam85View）＋侧边竖
     /// 标签＋开合补间。（84）左缘固定条 HomeSidebar84View
@@ -1219,6 +1290,9 @@ final class HomeWallViewController: UIViewController,
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         centerCameraIfNeeded()
+#if STORE_EDITION
+        layoutSeason()
+#endif
         // 迷你台宽度按竖屏定版（3.7 (21)）：min(宽,高) 即竖屏
         // 布局宽（横屏时宽高互换），减两侧各 12 边距；横竖屏
         // 同一宽度、居中，横屏左右留白。
@@ -1636,6 +1710,13 @@ final class HomeWallViewController: UIViewController,
                 return
             }
         }
+#if STORE_EDITION
+        if entries.indices.contains(lightQueueIndex), entries[lightQueueIndex].id.hasPrefix("am_album_") {
+            let cell = collectionView.cellForItem(at:indexPath) as? WallPosterCell
+            openStoreAlbum(entries[lightQueueIndex].id,image:cell?.coverImage,back:true)
+            return
+        }
+#endif
         // 网格形态（(55) E）：索引即条目序，与墙面点卡同路。
         if collectionView === gridCollectionView {
             seamOpenEntry(at: indexPath.item)
@@ -3985,9 +4066,21 @@ extension HomeWallViewController {
             grid.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             grid.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
+#if STORE_EDITION
+        seamGridMode = StoreFunctionCard.homeMode != 0
+#endif
         grid.isHidden = !seamGridMode
         collectionView.isHidden = seamGridMode
         gridCollectionView = grid
+#if STORE_EDITION
+        configureStoreGrid(grid)
+        let pinch = UIPinchGestureRecognizer(target:self,action:#selector(scaleStoreWall))
+        collectionView.addGestureRecognizer(pinch)
+        view.layer.addSublayer(seasonLayer)
+        NotificationCenter.default.addObserver(self,selector:#selector(updateSeason),name:StorePrefs.changed,object:nil)
+        NotificationCenter.default.addObserver(self,selector:#selector(updateSeason),name:UIAccessibility.reduceMotionStatusDidChangeNotification,object:nil)
+        updateSeason()
+#endif
         // (66) 初始即网格形态时恢复落盘偏移（布局完成后执行，
         // contentSize 就绪才生效）。
         if seamGridMode, SettingsStore.rememberCardPositions {
@@ -4311,7 +4404,8 @@ extension HomeWallViewController {
         guard let grid = gridCollectionView, (0...3).contains(mode) else { return }
         if storeVinylOn { storeThemeChanged11() }
         StoreFunctionCard.homeMode = mode
-        if !seamGridMode { seamToggleLayout() }
+        if seamGridMode != (mode != 0) { seamToggleLayout() }
+        configureStoreGrid(grid)
         grid.collectionViewLayout.invalidateLayout()
         grid.reloadData()
         grid.setContentOffset(CGPoint(x: -grid.adjustedContentInset.left,
@@ -4405,18 +4499,6 @@ extension HomeWallViewController {
         // 被栅栏/无入口关掉的逐项打开，入口汇聚功能卡
         // 「更多」（中缝不恢复，缝功能以封面功能卡为准）。
         // 每项真动作＋桥日志落痕 store.entry19.*。
-        sheet.addAction(UIAlertAction(
-            title: seamGridMode ? "墙面形态：网格（切照片墙）"
-                                : "墙面形态：照片墙（切网格）",
-            style: .default) { [weak self] _ in
-                guard let self else { return }
-                StoreFunctionCard.homeMode = 0
-                self.seamToggleLayout()
-                self.gridCollectionView?.collectionViewLayout.invalidateLayout()
-                self.gridCollectionView?.reloadData()
-                self.collectionView.reloadData()
-                Breadcrumbs.log("store.entry19 grid=\(self.seamGridMode ? 1 : 0)")
-            })
         sheet.addAction(UIAlertAction(
             title: "按标题过滤", style: .default) { [weak self] _ in
                 self?.seamShowFilterBar()
@@ -4596,16 +4678,18 @@ extension HomeWallViewController {
     /// v1.11 样板进包装配（Miller 2026-12-12 02:45 验收）：
     /// 液态玻璃播放台（旧概念台删除）＋右上角软轮盘（设置
     /// 齿轮在轮盘内）＋黑胶墙主题（照片墙/黑胶墙切换）。
-    private func openStoreAlbum(_ albumID: String, image: UIImage?, menu: UIMenu? = nil) {
+    private func openStoreAlbum(_ albumID: String, image: UIImage?, menu: UIMenu? = nil, back: Bool = false) {
         Task { @MainActor [weak self] in
             let result = await AppleMusicService.shared.preparePlayback(wallId: albumID)
             guard let self, self.view.window != nil, self.presentedViewController == nil else { return }
             guard let result, !result.tracks.isEmpty else {
-                if let i = self.entries.firstIndex(where: { $0.id == albumID }) { self.seamOpenEntry(at: i) }
+                let alert = UIAlertController(title:"暂无可播放曲目",message:"请检查 Apple Music 授权、订阅和网络连接。",preferredStyle:.alert)
+                alert.addAction(UIAlertAction(title:"好",style:.default))
+                self.present(alert,animated:true)
                 return
             }
             let sleeve = StoreSleeve(image: image, tracks: result.tracks,
-                                     details: AppleMusicService.shared.sleeveDetails(wallId: albumID)) { [weak self] row in
+                                     details: AppleMusicService.shared.sleeveDetails(wallId:albumID,track:result.tracks.first),back:back) { [weak self] row in
                 AppleMusicBridge.shared.playCollection(wallId: albumID, tracks: result.tracks,
                                                        songs: result.songs, startingAt: row)
                 self?.storeDeck?.setExpanded(true)
@@ -4622,6 +4706,12 @@ extension HomeWallViewController {
         vinyl.onAlbum = { [weak self] index, image in
             guard let self, self.entries.indices.contains(index) else { return }
             self.openStoreAlbum(self.entries[index].id, image: image)
+        }
+        vinyl.onBack = { [weak self] index, image in
+            guard let self, self.entries.indices.contains(index) else { return }
+            if self.entries[index].id.hasPrefix("am_album_") {
+                self.openStoreAlbum(self.entries[index].id,image:image,back:true)
+            } else { self.storeVinylPlay12(at:index) }
         }
         vinyl.onPlay = { [weak self] index in
             self?.storeVinylPlay12(at: index)
@@ -4896,8 +4986,7 @@ extension HomeWallViewController {
                 let side = floor((usable + 10) / columns) - 10
                 return CGSize(width: side, height: side + 46)
             case 3:
-                let side = min(usable, max(1, floor(collectionView.bounds.height * 0.65)))
-                return CGSize(width: side, height: floor(side * 1.25))
+                return collectionView.bounds.size
             default: break
             }
         }
@@ -4922,6 +5011,9 @@ extension HomeWallViewController {
                 ? UIEdgeInsets(top: 60, left: 0, bottom: 150, right: 0)
                 : UIEdgeInsets(top: 60, left: 14, bottom: 150, right: 14)
         }
+#if STORE_EDITION
+        if let grid = gridCollectionView { configureStoreGrid(grid) }
+#endif
         gridCollectionView?.collectionViewLayout.invalidateLayout()
         gridCollectionView?.reloadData()
     }

@@ -7,6 +7,7 @@ import QuartzCore
 /// 旧概念四款播放台整套删除，换液态玻璃播放台（样板
 /// liquid-deck-sample 验收版）；把手四款花/星星/满月/雪花。
 enum StorePrefs {
+    static let playFailed = Notification.Name("StoreMusicPlayFailed")
     static let changed = Notification.Name("StorePrefsChanged14")
     private static func post() {
         NotificationCenter.default.post(name: changed, object: nil)
@@ -85,6 +86,7 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        NotificationCenter.default.addObserver(self,selector:#selector(showPlaybackError),name:StorePrefs.playFailed,object:nil)
         translatesAutoresizingMaskIntoConstraints = false
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOpacity = 0.18
@@ -420,6 +422,16 @@ final class StorePlayerDeckView: UIView, UIGestureRecognizerDelegate {
             rim.add(pulse, forKey: "breath")
         } else { rim.removeAnimation(forKey: "breath") }
     }
+    @objc private func showPlaybackError() {
+        guard let host = window?.rootViewController else { return }
+        var top = host
+        while let presented = top.presentedViewController { top = presented }
+        guard !(top is UIAlertController) else { return }
+        let alert = UIAlertController(title:"Apple Music 无法播放这首歌",message:"请检查订阅、网络或曲目可用性。",preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:"好",style:.default))
+        top.present(alert,animated:true)
+    }
+
     @objc private func prefsChanged() {
         applyLight()
         if progress.knobStyle != StorePrefs.knobStyle { progress.knob.morphToNext() }
