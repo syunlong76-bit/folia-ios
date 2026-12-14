@@ -1475,7 +1475,7 @@ final class HomeWallViewController: UIViewController,
         let albumIndex = collectionView === gridCollectionView ? indexPath.item : wallLayout.instances[indexPath.item].queueIndex
         let albumID = entries[albumIndex].id
         cell.openAlbum = { [weak self] image, menu in
-            self?.openStoreAlbum(albumID, image: image, menu: menu)
+            self?.openStoreAlbum(albumID, image: image, menu: menu, vinyl:true)
         }
 #endif
         if collectionView === gridCollectionView {
@@ -1713,7 +1713,7 @@ final class HomeWallViewController: UIViewController,
 #if STORE_EDITION
         if entries.indices.contains(lightQueueIndex), (entries[lightQueueIndex].id.hasPrefix("am_album_") || entries[lightQueueIndex].id.hasPrefix("am_song_") || entries[lightQueueIndex].id.hasPrefix("am_playlist_") || entries[lightQueueIndex].id == "store_liked") {
             let cell = collectionView.cellForItem(at:indexPath) as? WallPosterCell
-            openStoreAlbum(entries[lightQueueIndex].id,image:cell?.coverImage,back:true)
+            openStoreAlbum(entries[lightQueueIndex].id,image:cell?.coverImage)
             return
         }
 #endif
@@ -4678,24 +4678,32 @@ extension HomeWallViewController {
     /// v1.11 样板进包装配（Miller 2026-12-12 02:45 验收）：
     /// 液态玻璃播放台（旧概念台删除）＋右上角软轮盘（设置
     /// 齿轮在轮盘内）＋黑胶墙主题（照片墙/黑胶墙切换）。
-    private func openStoreAlbum(_ albumID: String, image: UIImage?, menu: UIMenu? = nil, back: Bool = false) {
-        Task { @MainActor [weak self] in
-            let result = await AppleMusicService.shared.preparePlayback(wallId: albumID)
-            guard let self, self.view.window != nil, self.presentedViewController == nil else { return }
-            guard let result, !result.tracks.isEmpty else {
-                let alert = UIAlertController(title:"暂无可播放曲目",message:"请检查 Apple Music 授权、订阅和网络连接。",preferredStyle:.alert)
-                alert.addAction(UIAlertAction(title:"好",style:.default))
-                self.present(alert,animated:true)
+    private func openStoreAlbum(_ albumID: String, image: UIImage?, menu: UIMenu? = nil, vinyl: Bool = false) {
+        guard presentedViewController == nil else { return }
+        let book = StoreSleeve(image:image, vinyl:vinyl)
+        book.actions = menu
+        present(book, animated:true)
+        if vinyl, let i = entries.firstIndex(where: { $0.id == albumID }) {
+            let neighbors = (1..<entries.count).lazy.compactMap { offset -> URL? in
+                let entry = self.entries[(i+offset) % self.entries.count]
+                guard entry.id.hasPrefix("am_"), let raw = entry.picUrl else { return nil }
+                return URL(string:raw)
+            }
+            book.showNeighbors(Array(neighbors.prefix(2)))
+        }
+        Task { @MainActor [weak self, weak book] in
+            let result = await AppleMusicService.shared.preparePlayback(wallId:albumID)
+            guard let book else { return }
+            guard let result else {
+                book.populate([], notes:SleeveNotes()) { _ in }
                 return
             }
-            let sleeve = StoreSleeve(image: image, tracks: result.tracks,
-                                     details: AppleMusicService.shared.sleeveDetails(wallId:albumID,track:result.tracks.first),back:back) { [weak self] row in
-                AppleMusicBridge.shared.playCollection(wallId: albumID, tracks: result.tracks,
-                                                       songs: result.songs, startingAt: row)
+            let album = albumID.hasPrefix("am_album_") || albumID.hasPrefix("am_song_")
+            book.populate(result.tracks, notes:result.notes, refreshCover:album) { [weak self] row in
+                AppleMusicBridge.shared.playCollection(wallId:albumID, tracks:result.tracks,
+                                                       songs:result.songs, startingAt:row)
                 self?.storeDeck?.setExpanded(true)
             }
-            sleeve.actions = menu
-            self.present(sleeve, animated: true)
         }
     }
 
@@ -4705,11 +4713,11 @@ extension HomeWallViewController {
         vinyl.isHidden = true
         vinyl.onAlbum = { [weak self] index, image in
             guard let self, self.entries.indices.contains(index) else { return }
-            self.openStoreAlbum(self.entries[index].id, image: image)
+            self.openStoreAlbum(self.entries[index].id, image: image, vinyl:true)
         }
         vinyl.onBack = { [weak self] index, image in
             guard let self, self.entries.indices.contains(index) else { return }
-            self.openStoreAlbum(self.entries[index].id,image:image,back:true)
+            self.openStoreAlbum(self.entries[index].id,image:image)
         }
         vinyl.onPlay = { [weak self] index in
             self?.storeVinylPlay12(at: index)

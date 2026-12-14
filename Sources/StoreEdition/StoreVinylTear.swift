@@ -1232,6 +1232,8 @@ final class VinylDiscView: UIView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
 
+    func setAlbumCover(_ image: UIImage) { label.image = image }
+
     func setRotorAngle(_ deg: CGFloat) {
         rotor.transform = CGAffineTransform(rotationAngle: deg * .pi / 180)
         sheen.phase = -deg * 0.35   // 反光随盘转缓慢漂移

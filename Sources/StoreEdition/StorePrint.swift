@@ -5,6 +5,13 @@ import CoreImage
 final class StorePrint: UIViewController {
     private let names = "满幅 留白 圆盘 拱门 双联 三切 九宫 胶片 菱镜 斜岸 回声 轨道 波窗 负片 双月 长焦 拼贴 折扇 圆角 邮票".components(separatedBy: " ")
     private let track: FoliaTrack
+    private var tracks: [FoliaTrack]
+    private var notes: SleeveNotes
+    func updateAlbum(_ rows: [FoliaTrack], notes: SleeveNotes) {
+        tracks = rows
+        self.notes = notes
+        if isViewLoaded { paint() }
+    }
     private var art: UIImage
     func updateArt(_ image: UIImage) {
         art = image
@@ -18,7 +25,9 @@ final class StorePrint: UIViewController {
     private var index = 0
     private lazy var filters = CIContext(options: [.cacheIntermediates: false])
 
-    init(track: FoliaTrack, image: UIImage) {
+    init(track: FoliaTrack, image: UIImage, tracks: [FoliaTrack], notes: SleeveNotes) {
+        self.tracks = tracks
+        self.notes = notes
         self.track = track
         art = image
         super.init(nibName: nil, bundle: nil)
@@ -35,6 +44,9 @@ final class StorePrint: UIViewController {
         preview.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan)))
         let back = EdgeBack101.install(on:self,page:"store-print") { [weak self] in self?.dismiss(animated:true) }
         if let pan = back.pan { preview.gestureRecognizers?.first?.require(toFail:pan) }
+        let doubleTap = UITapGestureRecognizer(target:self,action:#selector(nextDesign))
+        doubleTap.numberOfTapsRequired = 2
+        preview.addGestureRecognizer(doubleTap)
         for row in [styles, tools] {
             row.spacing = 6
             view.addSubview(row)
@@ -96,6 +108,11 @@ final class StorePrint: UIViewController {
         }
         present(controller, animated: true)
     }
+    @objc private func nextDesign() {
+        Breadcrumbs.log("store.print.double from=\(index+1)")
+        turn(1)
+    }
+
     @objc private func pan(_ g: UIPanGestureRecognizer) {
         let x = g.translation(in: view).x
         switch g.state {
@@ -135,8 +152,16 @@ final class StorePrint: UIViewController {
         let canvas = UIGraphicsImageRenderer(size: CGSize(width: 900, height: h), format: format)
         return canvas.image { output in
             let c = output.cgContext
-            let light = index % 3 == 1
-            let paper = light ? UIColor(red: 0.97,green: 0.945,blue: 0.894,alpha: 1) : UIColor(white: 0.09,alpha: 1)
+            let light = [1,3,4,6,7,9,12,14,16,18,19].contains(index)
+            let swatches: [UInt32] = [
+                0x17191C, 0xF5EFE3, 0x192334, 0xE5DCD0, 0xF0EAE2,
+                0x27202E, 0xE1E8EB, 0xF4EDDB, 0x202C29, 0xF1D6C5,
+                0x22202B, 0x142938, 0xD9E6DE, 0x322425, 0xEFE2DB,
+                0x1F2120, 0xE5DBCA, 0x25202B, 0xF2EFE8, 0xE8E2D5
+            ]
+            let rgb = swatches[index]
+            let paper = UIColor(red:CGFloat(rgb >> 16)/255, green:CGFloat((rgb >> 8) & 255)/255,
+                                blue:CGFloat(rgb & 255)/255, alpha:1)
             let ink = light ? UIColor(white: 0.12,alpha: 1) : UIColor(red: 1,green: 0.97,blue: 0.915,alpha: 1)
             func fill(_ x: CGFloat,_ y: CGFloat,_ w: CGFloat,_ height: CGFloat,_ color: UIColor) {
                 c.setFillColor(color.cgColor)
@@ -159,6 +184,7 @@ final class StorePrint: UIViewController {
                     let result = input.applyingFilter(filter,parameters:args)
                     if let cg = filters.createCGImage(result,from:input.extent) { image = UIImage(cgImage:cg) }
                 }
+                guard image.size.width > 0, image.size.height > 0 else { return }
                 let s = max(w/image.size.width,height/image.size.height)
                 let a = s*image.size.width, b = s*image.size.height
                 image.draw(in:CGRect(x:-a/2,y:-b/2,width:a,height:b))
@@ -168,16 +194,27 @@ final class StorePrint: UIViewController {
                 let font = serif ? UIFont(name:"Georgia",size:size) ?? UIFont.systemFont(ofSize:size) : UIFont.systemFont(ofSize:size)
                 let style = NSMutableParagraphStyle()
                 style.lineBreakMode = .byTruncatingTail
-                (text as NSString).draw(in:CGRect(x:x,y:baseline-font.ascender,width:width,height:font.lineHeight+3),
+                (text.albumText as NSString).draw(in:CGRect(x:x,y:baseline-font.ascender,width:width,height:font.lineHeight+3),
                     withAttributes:[.font:font,.foregroundColor:ink,.paragraphStyle:style])
             }
             fill(0,0,900,h,paper)
-            let y = (h-1020)/2
+            let title = track.album.isEmpty ? track.title : track.album
+            let topTitle = [1,3,6,8,11,14,17,19].contains(index)
+            let split = [2,4,7,10,13,16,18].contains(index)
+            let artHeight = min(940, h*0.59)
+            let y: CGFloat = topTitle ? 226 : 86
+            let titleY: CGFloat = topTitle ? 86 : y+artHeight
+            let bodyY = artHeight+240
+            let footer = h-128
             c.saveGState()
             c.translateBy(x:0,y:y)
+            c.clip(to:CGRect(x:0,y:0,width:900,height:artHeight))
+            let zoom = min(1,artHeight/820)
+            c.translateBy(x:450*(1-zoom),y:(artHeight-820*zoom)/2)
+            c.scaleBy(x:zoom,y:zoom)
             let gray = "CIColorControls"
             switch index {
-            case 0: tile(0,-y,900,h,amount:0.33)
+            case 0: tile(-80,-80,1060,980,amount:0.12)
             case 1: tile(70,60,760,700)
             case 2:
                 c.setStrokeColor(UIColor.white.withAlphaComponent(0.21).cgColor)
@@ -198,7 +235,20 @@ final class StorePrint: UIViewController {
                     fill(CGFloat(i*52),130,30,36,paper)
                     fill(CGFloat(i*52),664,30,36,paper)
                 }
-                for i in -1...1 { tile(CGFloat(230+i*460),190,440,450) }
+                for i in [-1,1] { tile(CGFloat(230+i*460),190,440,450,filter:gray) }
+                tile(230,190,440,450,amount:0.64)
+                let eye = UIBezierPath()
+                eye.move(to:CGPoint(x:238,y:415))
+                eye.addQuadCurve(to:CGPoint(x:662,y:415),controlPoint:CGPoint(x:450,y:118))
+                eye.addQuadCurve(to:CGPoint(x:238,y:415),controlPoint:CGPoint(x:450,y:712))
+                eye.close()
+                paper.setFill()
+                eye.fill()
+                tile(307,272,286,286,143)
+                c.setFillColor(ink.cgColor)
+                c.fillEllipse(in:CGRect(x:412,y:377,width:76,height:76))
+                c.setFillColor(paper.cgColor)
+                c.fillEllipse(in:CGRect(x:452,y:387,width:18,height:18))
             case 8: tile(175,135,550,550,0,.pi/4)
             case 9: tile(-100,95,1100,580,0,-0.21)
             case 10:
@@ -216,7 +266,7 @@ final class StorePrint: UIViewController {
                 tile(455,-y,445,800+y)
                 c.translateBy(x:320,y:785)
                 c.rotate(by: -.pi/2)
-                label(track.title,0,0,135,780,serif:true)
+                label(title,0,0,135,780,serif:true)
             case 16: tile(55,80,540,540,0,-0.15,filter:gray); tile(335,260,490,490,0,0.16)
             case 17:
                 for i in -3...3 { tile(CGFloat(260+i*62),CGFloat(100+abs(i)*36),380,600,24,CGFloat(i)*0.18) }
@@ -230,10 +280,75 @@ final class StorePrint: UIViewController {
                 }
             }
             c.restoreGState()
-            label("V I R E L A I",48,58,23,600)
-            label(String(format:"%02d / 20",index+1),730,58,22,155)
-            label(track.title,45,h-158,94,810,serif:true)
-            label(track.artist+"   /   "+track.album,50,h-72,32,800)
+            let issue = String(format:"%02d / 20",index+1)
+            label("VIRELAI    /    "+names[index],46,55,26,550)
+            label(issue,720,55,25,150)
+            fill(46,74,808,2,ink)
+            if split {
+                label(String(format:"%02d",index+1),44,titleY+82,78,115,serif:true)
+                fill(165,titleY+22,2,104,ink)
+            }
+            let left: CGFloat = split ? 190 : 46
+            label(title,left,titleY+78,65,854-left,serif:index % 2 == 0)
+            let meta = [track.artist,notes.year,notes.fallback ? "仅现有曲目" : notes.genre,"\(tracks.count) 首"].filter { !$0.isEmpty && $0 != "—" }
+            label(meta.joined(separator:"   /   "),left,titleY+121,26,854-left)
+            fill(46,bodyY,808,2,ink)
+            let rows = max(1,Int((footer-bodyY-12)/40))
+            let columns = tracks.count > rows ? 2 : 1
+            let count = min(rows*columns,tracks.count)
+            let perColumn = max(1,(count+columns-1)/columns)
+            for i in 0..<count {
+                let x = 46+CGFloat(i/perColumn)*414
+                let line = bodyY+38+CGFloat(i%perColumn)*40
+                let more = i == count-1 && tracks.count > count ? "  …" : ""
+                label(String(format:"%02d",i+1),x,line,21,48)
+                label(tracks[i].title+more,x+52,line,26,columns == 2 ? 337 : 752)
+            }
+            let copyY = bodyY+CGFloat(perColumn)*40+22
+            if footer-copyY >= 44 {
+                let text = notes.copy.isEmpty ? [notes.rights,track.artist,title].filter { !$0.isEmpty }.joined(separator:"  ·  ") : notes.copy
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.lineSpacing = 7
+                paragraph.lineBreakMode = .byTruncatingTail
+                (text.albumText as NSString).draw(with:CGRect(x:46,y:copyY,width:808,height:footer-copyY-6),
+                    options:[.usesLineFragmentOrigin,.truncatesLastVisibleLine],
+                    attributes:[.font:UIFont.systemFont(ofSize:25),.foregroundColor:ink,.paragraphStyle:paragraph],context:nil)
+            }
+            fill(46,footer,808,2,ink)
+            StoreImprint.draw(in:c,footer:footer,ink:ink,index:index)
+        }
+    }
+}
+
+enum StoreImprint {
+    static func draw(in c: CGContext, footer: CGFloat, ink: UIColor, index: Int) {
+        // Folded V and an intentionally non-scannable registration mark.
+        let mark = UIBezierPath()
+        mark.move(to:CGPoint(x:46,y:footer+44))
+        mark.addLine(to:CGPoint(x:69,y:footer+86))
+        mark.addLine(to:CGPoint(x:95,y:footer+34))
+        mark.lineWidth = 10
+        ink.setFill()
+        ink.setStroke()
+        mark.stroke()
+        ("V I R E L A I" as NSString).draw(at:CGPoint(x:118,y:footer+40),
+            withAttributes:[.font:UIFont.systemFont(ofSize:34,weight:.semibold),.foregroundColor:ink])
+        for row in 0..<17 {
+            for col in 0..<17 {
+                let a = min(row,16-row), b = min(col,16-col)
+                let finder = a<5 && b<5 && (row<5 || col<5)
+                let on = finder ? (a == 0 || b == 0 || a == 4 || b == 4 || (a == 2 && b == 2))
+                                : (row*11+col*7+row*col+index)%13 < 6
+                if on { c.fill(CGRect(x:769+CGFloat(col*5),y:footer+21+CGFloat(row*5),width:5,height:5)) }
+            }
+        }
+    }
+
+    static func image(width: CGFloat, ink: UIColor, index: Int) -> UIImage {
+        let scale = width/900
+        return UIGraphicsImageRenderer(size:CGSize(width:width,height:128*scale)).image { output in
+            output.cgContext.scaleBy(x:scale,y:scale)
+            draw(in:output.cgContext,footer:0,ink:ink,index:index)
         }
     }
 }

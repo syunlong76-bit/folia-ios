@@ -12,12 +12,13 @@ import UIKit
 /// （preparePlayback 同通路），封面走 NativeCoverLoader
 /// 商店版直连＋降档重试＋MP 兜底（与墙面同一通路）。
 final class StorePlaylistPageViewController: UIViewController,
-    UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UIGestureRecognizerDelegate {
 
     private let wallId: String
     private let pageTitle: String
     private let coverUrl: String?
     private var tracks: [FoliaTrack] = []
+    private var albumNotes = SleeveNotes()
     private var songs: [Song] = []
     private var filtered: [Int] = []   // tracks 下标（搜索过滤）
     private var mode: Int {
@@ -280,8 +281,9 @@ final class StorePlaylistPageViewController: UIViewController,
                 if let prepared, !prepared.tracks.isEmpty {
                     self.tracks = prepared.tracks
                     self.songs = prepared.songs
+                    self.albumNotes = prepared.notes
                     self.filtered = Array(self.tracks.indices)
-                    self.countLabel.text = "\(self.tracks.count) 首"
+                    self.countLabel.text = "\(self.tracks.count) 首" + (prepared.notes.fallback ? " · 仅现有曲目" : "")
                     self.collection.reloadData()
                     Breadcrumbs.log("store.playlist16 loaded n=\(self.tracks.count) mode=\(self.mode)")
                 } else {
@@ -391,12 +393,74 @@ final class StorePlaylistPageViewController: UIViewController,
                 self.collection.scrollToItem(at:path,at:.top,animated:!UIAccessibility.isReduceMotionEnabled)
             }
         } else {
-            let book = StoreSleeve(image:image,tracks:ids.map { tracks[$0] },details:AppleMusicService.shared.sleeveDetails(wallId:wallId,track:t)) { [weak self] row in
-                self?.play(at:ids[row], coverImage:image)
-            }
-            present(book,animated:true)
+            showAlbum(selected, image:image, vinyl:true)
         }
         Breadcrumbs.log("v4.album.end")
+    }
+
+    private func showAlbum(_ selected: Int, image: UIImage?, vinyl: Bool) {
+        guard presentedViewController == nil else { return }
+        let book = StoreSleeve(image:image, vinyl:vinyl)
+        present(book,animated:true)
+        let t = tracks[selected]
+        let whole = wallId.hasPrefix("am_album_") || wallId.hasPrefix("local_album_")
+        let ids = tracks.indices.filter {
+            whole || $0 == selected || (!t.album.isEmpty && tracks[$0].album == t.album && tracks[$0].artist == t.artist)
+        }
+        if vinyl {
+            var seen = Set([t.album])
+            var neighbors = [URL]()
+            for item in tracks {
+                guard let url = item.artworkURL, seen.insert(item.album).inserted else { continue }
+                neighbors.append(url)
+                if neighbors.count == 2 { break }
+            }
+            book.showNeighbors(neighbors)
+        }
+        let rows = ids.map { tracks[$0] }
+        let available = songs.isEmpty ? [] : ids.map { songs[$0] }
+        Task { @MainActor [weak self,weak book] in
+            guard let self else { return }
+            var notes = self.albumNotes
+            var list = rows
+            var queue = available
+            if !whole && !available.isEmpty {
+                if let album = await AppleMusicService.shared.catalogAlbum(title:t.album,artist:t.artist) {
+                    notes = album.notes
+                    list = album.tracks
+                    queue = album.songs
+                } else { notes.fallback = true }
+            }
+            book?.populate(list,notes:notes,refreshCover:!queue.isEmpty) { [weak self,list,queue] row in
+                guard let self else { return }
+                if queue.isEmpty {
+                    QueueManager.shared.setQueue(list,startingAt:row,source:"search19-local")
+                } else {
+                    AppleMusicBridge.shared.playCollection(wallId:self.wallId,tracks:list,songs:queue,startingAt:row)
+                }
+                self.deck.setExpanded(true)
+            }
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var target = touch.view
+        while let item = target, item !== collection {
+            if item is UIControl { return false }
+            target = item.superview
+        }
+        guard let path = collection.indexPathForItem(at:touch.location(in:collection)),
+              let cell = collection.cellForItem(at:path), !expandedRows.contains(path.item) else { return false }
+        let point = touch.location(in:cell)
+        return (cell as? StoreTrackCell16)?.containsCover(point) == true ||
+            (cell as? StorePosterCell16)?.containsCover(point) == true ||
+            (mode == 1 && gestureRecognizer is UILongPressGestureRecognizer)
+    }
+
+    @objc private func coverTapped(_ gesture: UITapGestureRecognizer) {
+        guard let path = collection.indexPathForItem(at:gesture.location(in:collection)),
+              let cell = collection.cellForItem(at:path) else { return }
+        showAlbum(filtered[path.item],image:(cell as? StoreTrackCell16)?.coverImage ?? (cell as? StorePosterCell16)?.coverImage,vinyl:false)
     }
 
     private func buildCollection() {
@@ -407,7 +471,12 @@ final class StorePlaylistPageViewController: UIViewController,
         let hold = UILongPressGestureRecognizer(target:self,action:#selector(held))
         hold.minimumPressDuration = 0.46
         hold.allowableMovement = 6
+        hold.delegate = self
         collection.addGestureRecognizer(hold)
+        let tap = UITapGestureRecognizer(target:self,action:#selector(coverTapped))
+        tap.require(toFail:hold)
+        tap.delegate = self
+        collection.addGestureRecognizer(tap)
         collection.register(UICollectionViewCell.self,forCellWithReuseIdentifier:"albumRow")
         collection.dataSource = self
         collection.delegate = self
@@ -500,7 +569,26 @@ final class StorePlaylistPageViewController: UIViewController,
             cell.configure(track: track)
             cell.onDesign = { [weak self,weak cell] in
                 guard let self, let image = cell?.coverImage else { return }
-                let studio = StorePrint(track:track,image:image)
+                let whole = self.wallId.hasPrefix("am_album_") || self.wallId.hasPrefix("local_album_")
+                let rows = self.tracks.filter {
+                    whole || $0.id == track.id || (!track.album.isEmpty && $0.album == track.album && $0.artist == track.artist)
+                }
+                let studio = StorePrint(track:track,image:image,tracks:rows,notes:self.albumNotes)
+                if !self.songs.isEmpty && !whole {
+                    Task { @MainActor [weak studio] in
+                        if let album = await AppleMusicService.shared.catalogAlbum(title:track.album,artist:track.artist) {
+                            studio?.updateAlbum(album.tracks,notes:album.notes)
+                            if let url = album.tracks.first?.artworkURL,
+                               let cover = await NativeCoverLoader.shared.image(for:url.absoluteString,tier:768) {
+                                studio?.updateArt(cover)
+                            }
+                        } else {
+                            var fallback = SleeveNotes()
+                            fallback.fallback = true
+                            studio?.updateAlbum(rows,notes:fallback)
+                        }
+                    }
+                }
                 cell?.followArtwork { [weak studio] image in studio?.updateArt(image) }
                 self.present(studio,animated:true)
             }
@@ -769,6 +857,7 @@ final class StoreTrackCell16: UICollectionViewCell {
 
 /// 海报形态 cell：整页大封面＋歌名歌手（左右滑选歌，点按起播）。
 final class StorePosterCell16: UICollectionViewCell {
+    func containsCover(_ point: CGPoint) -> Bool { cover.convert(cover.bounds,to:self).contains(point) }
     var onDesign: (() -> Void)?
     func followArtwork(_ action: @escaping (UIImage) -> Void) { cover.didLoad = action }
     private let design = UIButton(type:.system)
