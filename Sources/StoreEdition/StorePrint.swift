@@ -838,7 +838,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     UIBezierPath(roundedRect: CGRect(x:x,y:y,width:w,height:h),cornerRadius:r).fill()
                 }
                 func printLine(_ text: String,_ x: CGFloat,_ y: CGFloat,_ size: CGFloat,_ tint: UIColor) {
-                    (text as NSString).draw(at: CGPoint(x:x,y:y), attributes: [
+                    (text as NSString).draw(at: CGPoint(x:x,y:y), withAttributes: [
                         .font: UIFont.monospacedSystemFont(ofSize:size,weight:.heavy), .foregroundColor:tint])
                 }
                 switch kind {
