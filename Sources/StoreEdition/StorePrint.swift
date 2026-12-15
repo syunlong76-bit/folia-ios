@@ -16,7 +16,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
     private var art: UIImage
     func updateArt(_ image: UIImage) {
         art = image
-        if isViewLoaded { extractPortrait(); paint() }
+        if isViewLoaded { view.backgroundColor = StoreSleeve.tone(art); extractPortrait(); paint() }
     }
     private static let eason: [String:UIImage] = {
         guard let url = Bundle.main.url(forResource:"StorePrintEason",withExtension:"plist",subdirectory:"ThemeArt"),
@@ -119,7 +119,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         overrideUserInterfaceStyle = .dark
-        view.backgroundColor = UIColor(white: 0.085, alpha: 1)
+        view.backgroundColor = StoreSleeve.tone(art)
         preview.addSubview(charm)
         extractPortrait()
         loadRelated()
@@ -198,13 +198,9 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             closeRow.frame = CGRect(x: r.maxX-44, y: r.minY, width: 44, height: 44)
         }
         // A drag can still be transforming the image during rotation.
-        var available = side ? r.size : r.insetBy(dx: 0, dy: 54).size
-        if view.bounds.height > view.bounds.width {
-            // 393 pt portrait reference: 35 pt on each side. Aspect fit caps tall prints.
-            available.width = min(available.width, view.bounds.width * 323 / 393)
-        }
-        preview.bounds = CGRect(origin: .zero, size: available)
-        preview.center = CGPoint(x: r.midX, y: r.midY)
+        let available = side ? r.insetBy(dx:62,dy:0) : r.insetBy(dx:0,dy:52)
+        preview.bounds = CGRect(origin:.zero,size:available.size)
+        preview.center = CGPoint(x:available.midX,y:available.midY)
         layoutCharm()
     }
     private func exportFailure() {
@@ -586,21 +582,36 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 default: font = .systemFont(ofSize:size,weight:size > 40 ? .heavy : .semibold)
                 }
                 let attrs: [NSAttributedString.Key:Any] = [.font:font,.foregroundColor:tone(color)]
-                let line = value as NSString
+                let line = value.components(separatedBy:.newlines).joined(separator:" ") as NSString
                 let measured = line.size(withAttributes:attrs)
                 let b = CGRect(x:x,y:y,width:w,height:size*1.1)
                 turn(b,angle)
                 defer { c.restoreGState() }
                 if index == 15 && size == 104 { fill(b,tone(0x191815)) }
-                c.translateBy(x:x,y:b.midY)
                 let fit = min(1,w/max(1,measured.width))
-                let sx = max(0.76,fit)
-                c.scaleBy(x:sx,y:max(0.82,fit))
-                let style = NSMutableParagraphStyle()
-                style.lineBreakMode = .byTruncatingTail
-                var options = attrs
-                options[.paragraphStyle] = style
-                line.draw(in:CGRect(x:0,y: -measured.height/2,width:w/sx+1,height:measured.height+2),withAttributes:options)
+                // Reflow long display titles inside the existing design slot.
+                if fit < 0.65 && size >= 40 {
+                    let style = NSMutableParagraphStyle()
+                    style.lineBreakMode = .byCharWrapping
+                    let options: NSStringDrawingOptions = [.usesLineFragmentOrigin,.usesFontLeading]
+                    var attributes = attrs
+                    attributes[.paragraphStyle] = style
+                    var pointSize = size * 0.5
+                    while pointSize >= 1 {
+                        attributes[.font] = font.withSize(pointSize)
+                        let rect = line.boundingRect(with:CGSize(width:w,height:.greatestFiniteMagnitude),
+                                                     options:options,attributes:attributes,context:nil)
+                        if ceil(rect.height) <= b.height && rect.width <= w {
+                            let target = CGRect(x:x,y:b.midY-ceil(rect.height)/2,width:w,height:ceil(rect.height))
+                            line.draw(with:target,options:options,attributes:attributes,context:nil)
+                            return
+                        }
+                        pointSize *= 0.92
+                    }
+                }
+                c.translateBy(x:x,y:b.midY)
+                c.scaleBy(x:fit,y:max(0.68,fit))
+                line.draw(at:CGPoint(x:0,y: -measured.height/2),withAttributes:attrs)
             }
             // Measure both paragraphs together so short credits leave more room for the introduction.
             func albumText(_ box: CGRect, _ ink: UInt32, _ size: CGFloat, _ creditSize: CGFloat, serif: Bool) {
@@ -1225,24 +1236,13 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             } else {
                 object.draw(in: box)
             }
-            func bevel(_ end: CGPoint, _ stops: [CGFloat], _ levels: [CGFloat]) {
-                let colors = levels.map { UIColor(white: $0 < 0 ? 0 : 1, alpha: abs($0)).cgColor }
-                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                             colors: colors as CFArray, locations: stops) {
-                    c.drawLinearGradient(gradient,start:.zero,end:end,options:[])
-                }
-            }
-            bevel(CGPoint(x:900,y:0),[0,0.008,0.018,0.035,0.045,0.051,0.067,0.965,0.985,1],
-                  [-0.57,-0.14,0.34,0,-0.33,0.25,0,0,0.13,-0.48])
-            bevel(CGPoint(x:0,y:h),[0,0.006,0.017,0.98,0.994,1],[0.51,0.16,0,0,-0.21,-0.53])
-
         }
     }
 }
 
 enum StoreImprint {
-    static func draw(in c: CGContext, footer: CGFloat, ink: UIColor, index: Int) {
-        // Folded V and an intentionally non-scannable registration mark.
+    private static func draw(footer: CGFloat, ink: UIColor) {
+        // Folded V wordmark.
         let mark = UIBezierPath()
         mark.move(to:CGPoint(x:46,y:footer+44))
         mark.addLine(to:CGPoint(x:69,y:footer+86))
@@ -1253,22 +1253,13 @@ enum StoreImprint {
         mark.stroke()
         ("V I R E L A I" as NSString).draw(at:CGPoint(x:118,y:footer+40),
             withAttributes:[.font:UIFont.systemFont(ofSize:34,weight:.semibold),.foregroundColor:ink])
-        for row in 0..<17 {
-            for col in 0..<17 {
-                let a = min(row,16-row), b = min(col,16-col)
-                let finder = a<5 && b<5 && (row<5 || col<5)
-                let on = finder ? (a == 0 || b == 0 || a == 4 || b == 4 || (a == 2 && b == 2))
-                                : (row*11+col*7+row*col+index)%13 < 6
-                if on { c.fill(CGRect(x:769+CGFloat(col*5),y:footer+21+CGFloat(row*5),width:5,height:5)) }
-            }
-        }
     }
 
-    static func image(width: CGFloat, ink: UIColor, index: Int) -> UIImage {
+    static func image(width: CGFloat, ink: UIColor) -> UIImage {
         let scale = width/900
         return UIGraphicsImageRenderer(size:CGSize(width:width,height:128*scale)).image { output in
             output.cgContext.scaleBy(x:scale,y:scale)
-            draw(in:output.cgContext,footer:0,ink:ink,index:index)
+            draw(footer:0,ink:ink)
         }
     }
 }

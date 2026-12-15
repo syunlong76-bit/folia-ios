@@ -69,11 +69,8 @@ private final class SleeveSheetHost: UIView {
 final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate {
     private let backdrop = UIView()
     private let shade = CAGradientLayer()
-    private let edges = (0..<4).map { _ in CAGradientLayer() }
-    private let lights = (0..<4).map { _ in CAGradientLayer() }
-
-    private let tones = NSMapTable<UIImage,UIColor>.weakToStrongObjects()
-    private func tone(_ image: UIImage?) -> UIColor {
+    private static let tones = NSMapTable<UIImage,UIColor>.weakToStrongObjects()
+    static func tone(_ image: UIImage?) -> UIColor {
         if let image, let cached = tones.object(forKey:image) { return cached }
         var rgb = [UInt8](repeating:0,count:4)
         if let source = image?.cgImage {
@@ -84,40 +81,20 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
                 context?.draw(source,in:CGRect(x:0,y:0,width:1,height:1))
             }
         }
-        func channel(_ i: Int) -> CGFloat { 0.05 + CGFloat(rgb[i]) * 0.36 / 255 }
+        func channel(_ i: Int) -> CGFloat { 0.035 + CGFloat(rgb[i]) * 0.44 / 255 }
         let color = UIColor(red:channel(0),green:channel(1),blue:channel(2),alpha:1)
         if let image { tones.setObject(color,forKey:image) }
         return color
     }
 
     private func tintBackdrop(_ image: UIImage?) {
-        let color = tone(image)
+        let color = Self.tone(image)
         UIView.animate(withDuration:UIAccessibility.isReduceMotionEnabled ? 0.12 : 0.36,
                        delay:0,options:[.beginFromCurrentState,.allowUserInteraction]) {
             self.backdrop.backgroundColor = color
         }
     }
 
-    private func illuminate(_ item: UIImageView, slot: Int, yaw: CGFloat, sway: CGFloat) {
-        let size = item.bounds.width
-        let depth = max(3,size * (0.025 + abs(yaw)*0.06))
-        let right = yaw > 0
-        let edge = edges[slot], light = lights[slot]
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        edge.frame = CGRect(x:right ? size-2 : -depth,y:0,width:depth+2,height:size)
-        light.frame = item.bounds
-        item.layer.shadowPath = UIBezierPath(rect:item.bounds.insetBy(dx:-depth/2,dy:0)).cgPath
-        CATransaction.commit()
-        item.layer.shadowOffset = CGSize(width:size*(0.04+yaw*0.1),height:size*0.075)
-        light.opacity = Float(0.72 + sway*0.23)
-        if slot < neighbors.count {
-            var t = CATransform3DIdentity
-            t.m34 = -1/850
-            t = CATransform3DRotate(t,yaw,0,1,0)
-            item.layer.transform = CATransform3DRotate(t,sway*0.055,0,0,1)
-        }
-    }
     private var notes = SleeveNotes()
     private let formats = UIButton(type: .system)
     private let glass = UIVisualEffectView(effect: UIBlurEffect(style:.systemThinMaterialDark))
@@ -127,7 +104,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     var origin: CGRect?
     private var growing = false
     private var interruptedGrowth = false
-    private let spine = CAGradientLayer()
     private var playback: AnyCancellable?
     private var albums: [(String,URL?)] = []
     private var selected: Int?
@@ -216,48 +192,29 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor.black.withAlphaComponent(0.86)
-        shade.colors = [UIColor.clear.cgColor,UIColor(white:0,alpha:0.82).cgColor]
+        shade.colors = [UIColor.clear.cgColor,UIColor(white:0,alpha:0.56).cgColor]
         shade.startPoint = CGPoint(x:0.15,y:0)
         shade.endPoint = CGPoint(x:0.86,y:1)
         backdrop.layer.addSublayer(shade)
         tintBackdrop(jacket.image)
-        for (i,item) in (neighbors+[inside,jacket]).enumerated() {
-            item.clipsToBounds = false
-            item.layer.shadowOpacity = 0.54
-            item.layer.shadowRadius = 9
-            let edge = edges[i], light = lights[i]
-            edge.colors = [UIColor.black,UIColor.darkGray,UIColor.white,UIColor.black].map { $0.cgColor }
-            edge.locations = [0,0.62,0.78,1]
-            edge.startPoint = CGPoint(x:0,y:0.5)
-            edge.endPoint = CGPoint(x:1,y:0.5)
-            light.colors = [UIColor(white:1,alpha:0.48),.clear,UIColor(white:0,alpha:0.32)].map { $0.cgColor }
-            light.locations = [0,0.42,1]
-            light.startPoint = CGPoint(x:0,y:0)
-            light.endPoint = CGPoint(x:1,y:0.65)
-            item.layer.addSublayer(light)
-            item.layer.addSublayer(edge)
+        for item in neighbors + [inside,jacket] {
+            item.contentMode = .scaleAspectFill
+            item.clipsToBounds = true
+            item.layer.cornerCurve = .continuous
         }
         view.addSubview(backdrop)
         jacket.backgroundColor = .darkGray
         jacket.layer.anchorPoint = CGPoint(x:0,y:0.5)
         jacket.layer.isDoubleSided = false
-        jacket.layer.cornerRadius = 3
-        jacket.layer.shadowOpacity = 0.48
-        jacket.layer.shadowOffset = CGSize(width:5,height:10)
-        jacket.layer.shadowRadius = 12
-        spine.colors = [UIColor.black,UIColor.darkGray,UIColor.white,UIColor.black,UIColor.clear].map { $0.cgColor }
-        spine.locations = [0,0.25,0.34,0.42,1]
-        spine.startPoint = CGPoint(x:0,y:0.5)
-        spine.endPoint = CGPoint(x:1,y:0.5)
-        jacket.layer.addSublayer(spine)
-        jacket.contentMode = .scaleAspectFill
         page.insetsContentViewsToSafeArea = true
         page.layer.isDoubleSided = false
         page.overrideUserInterfaceStyle = .light
         page.backgroundColor = UIColor(red:0.96,green:0.93,blue:0.85,alpha:1)
         page.delegate = self
         page.dataSource = self
-        page.rowHeight = 48
+        page.rowHeight = UITableView.automaticDimension
+        page.estimatedRowHeight = 54
+        page.contentInset.bottom = 16
         page.alwaysBounceVertical = true
         page.contentInsetAdjustmentBehavior = .never
         page.separatorStyle = .none
@@ -325,10 +282,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         wings.clipsToBounds = true
         view.addSubview(wings)
         for side in neighbors {
-            side.contentMode = .scaleAspectFill
-            side.layer.cornerRadius = 4
-            side.layer.borderWidth = 1
-            side.layer.borderColor = UIColor.white.withAlphaComponent(0.38).cgColor
             side.isUserInteractionEnabled = true
             side.isAccessibilityElement = true
             side.accessibilityTraits = .button
@@ -344,9 +297,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
                 }
             }
         inside.image = jacket.image
-        inside.contentMode = .scaleAspectFill
-        inside.layer.borderWidth = 3
-        inside.layer.borderColor = UIColor(white:0.9,alpha:1).cgColor
         message.textColor = .white
         message.textAlignment = .center
         message.numberOfLines = 0
@@ -358,7 +308,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             insert.isSelectable = false
             insert.contentInsetAdjustmentBehavior = .never
             insert.textContainerInset = UIEdgeInsets(top:10,left:8,bottom:10,right:8)
-            insert.layer.cornerRadius = 3
+            insert.layer.cornerCurve = .continuous
             view.addSubview(insert)
             medium.selectedSegmentIndex = 0
             refreshRecord()
@@ -413,16 +363,8 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         }
     }
 
-    private func resetLayoutTransforms() {
-        // Only reset views laid out here. Header art has its own intentional rotation.
-        for item in view.subviews + wings.subviews + [page, panel, choices] {
-            item.layer.transform = CATransform3DIdentity
-        }
-    }
-
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        resetLayoutTransforms()
         backdrop.frame = view.bounds
         shade.frame = backdrop.bounds
         let r = view.safeAreaLayoutGuide.layoutFrame
@@ -432,14 +374,14 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         close.frame = CGRect(x:r.maxX-48,y:r.minY,width:44,height:44)
         more.frame = close.frame.offsetBy(dx: -48, dy: 0)
         let wide = vinyl && r.width > r.height
-        let bodyHeight = max(1,r.height-50-(vinyl && !wide ? 48 : 0))
-        let stageHeight = vinyl ? (wide ? bodyHeight-48 : bodyHeight*0.36) : 0
+        let bodyHeight = max(1,r.height-50-(vinyl && !wide ? 58 : 0))
+        let stageHeight = vinyl ? (wide ? max(1,bodyHeight-58) : bodyHeight*0.40) : 0
         stage = CGRect(x:r.minX,y:r.minY+50,width:wide ? r.width*0.43 : r.width,height:stageHeight)
         let controls = min(stage.width-8,384)
         let left = stage.midX-controls/2
         medium.frame = CGRect(x:left,y:r.maxY-46,width:controls*0.32,height:44)
         modes.frame = CGRect(x:left+controls*0.32+8,y:r.maxY-46,width:controls*0.68-8,height:44)
-        let width = vinyl ? min(440,r.width*(wide ? 0.53 : 0.94)) : r.width
+        let width = vinyl ? min(640,r.width*(wide ? 0.53 : 0.96)) : r.width
         let paper = CGRect(x:wide ? r.maxX-width-r.width*0.02 : r.midX-width/2,y:stage.minY,
                            width:width,height:bodyHeight)
         let inset = wide ? 0 : stageHeight
@@ -449,11 +391,13 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             page.contentInset.top = inset
             if wasAtTop { page.contentOffset.y = -inset }
         }
-        message.frame = paper.insetBy(dx:12,dy:8)
+        message.frame = CGRect(x:paper.minX+12,y:paper.minY+inset+8,
+                               width:paper.width-24,height:max(1,paper.height-inset-16))
         // Never derive layout from a projected frame, even during an interrupted turn.
         pageVisual.bounds.size = paper.size
         pageVisual.center = CGPoint(x:paper.midX,y:paper.midY)
-        page.frame = pageVisual.bounds
+        page.bounds.size = paper.size
+        page.center = CGPoint(x:paper.width/2,y:paper.height/2)
         poster.frame = close.frame.offsetBy(dx:actions == nil ? -48 : -96,dy:0)
         formats.frame = CGRect(x:r.minX+4,y:r.minY,width:min(160,r.width-150),height:44)
         glass.frame = formats.frame.insetBy(dx:0,dy:4)
@@ -541,9 +485,8 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         pull = 0
         disc.rotate(false)
         view.transform = .identity
-        resetLayoutTransforms()
         pendingCover = nil
-        let image = neighbors.first { $0.tag == index }?.image
+        let image = neighbors[direction > 0 ? 1 : 0].image
             ?? NativeCoverLoader.shared.placeholderImage(for:albums[index].0)
         let previous = jacket.image
         selected = index
@@ -555,12 +498,13 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         tracks = []
         pageVisual.isHidden = true
         page.reloadData()
+        page.setContentOffset(CGPoint(x:0,y:-overlay),animated:false)
         poster.isEnabled = false
         message.text = albums[index].0
         message.isHidden = false
         jacket.image = image
         inside.image = image
-        tintBackdrop(image)
+        if !vinyl { tintBackdrop(image) }
         refreshRecord()
         render(progress)
         if vinyl { travel = 0; settle(false) }
@@ -619,12 +563,18 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         guard vinyl else { return }
         let closedSize = min(stage.width*(cd ? 0.51 : 0.59),stage.height*(cd ? 0.78 : 0.58),310)
         let insertSize = min(stage.width*0.45,stage.height*0.66,310)
-        let s = max(1,closedSize+(insertSize-closedSize)*fraction)
         let distance = max(1,stage.width*0.485)
         let blend = min(1,abs(travel)/distance)
+        // Use the same geometry before and after the neighbor becomes the jacket.
+        func extent(_ offset: CGFloat) -> CGFloat {
+            let t = min(1,abs(offset)/distance)
+            return closedSize + (min(closedSize,stage.width*0.35)-closedSize)*t
+        }
+        let size = extent(travel)
+        let s = max(1,size+(insertSize-size)*fraction)
         if albums.count > 1 {
-            let from = tone(jacket.image).cgColor.components ?? []
-            let to = tone(neighbors[travel < 0 ? 1 : 0].image).cgColor.components ?? []
+            let from = Self.tone(jacket.image).cgColor.components ?? []
+            let to = Self.tone(neighbors[travel < 0 ? 1 : 0].image).cgColor.components ?? []
             if from.count >= 3 && to.count >= 3 {
                 func mix(_ i: Int) -> CGFloat { from[i]+(to[i]-from[i])*blend }
                 backdrop.backgroundColor = UIColor(red:mix(0),green:mix(1),blue:mix(2),alpha:1)
@@ -632,23 +582,25 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         }
         pageVisual.transform = CGAffineTransform(translationX:travel*pageVisual.bounds.width/distance,y:0)
         pageVisual.alpha = growing && !didOpen ? 0 : 1-blend*0.45
-        let sway = max(-1,min(1,travel/max(1,stage.width*0.33)))
         wings.bounds = CGRect(origin:.zero,size:stage.size)
         wings.center = CGPoint(x:stage.midX,y:stage.midY)
         for (slot, side) in neighbors.enumerated() {
             let sign: CGFloat = slot == 0 ? -1 : 1
             let edge = stage.width/2 + sign*distance
-            let extent = min(s,stage.width*0.35)
-            side.bounds.size = CGSize(width:extent,height:extent)
+            let sideSize = max(1,extent(sign*distance+travel))
+            side.bounds.size = CGSize(width:sideSize,height:sideSize)
             side.center = CGPoint(x:edge + travel,y:stage.height/2)
-            illuminate(side,slot:slot,yaw:-sign*0.38+sway*0.22,sway:sway)
+            side.layer.cornerRadius = sideSize*0.075
+            side.transform = CGAffineTransform(rotationAngle:cd ? 7 * .pi/180 : 0)
         }
-        let p = pull*(1-fraction)
+        let p = pull*(1-fraction)*(1-blend)
         let center = CGPoint(x:stage.midX + travel - (cd ? s*0.21*p : 0),
                              y:stage.midY - (cd ? 0 : s*0.3264*p))
-        spine.frame = CGRect(x:-5,y:0,width:14,height:s)
-        jacket.layer.shadowPath = UIBezierPath(rect:CGRect(x:-5,y:0,width:s+5,height:s)).cgPath
-        for item in [inside,jacket] { item.bounds.size = CGSize(width:s,height:s) }
+        for item in [inside,jacket] {
+            item.bounds.size = CGSize(width:s,height:s)
+            item.layer.cornerRadius = s*0.075
+        }
+        insert.layer.cornerRadius = s*0.075
         jacket.layer.position = CGPoint(x:center.x-s/2,y:center.y) // Left hinge
         inside.center = center
         insert.bounds.size = inside.bounds.size
@@ -656,8 +608,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         insert.alpha = fraction
         insert.isUserInteractionEnabled = fraction > 0.95
         insert.isHidden = tracks.isEmpty
-        illuminate(inside,slot:2,yaw:sway*0.12,sway:sway)
-        illuminate(jacket,slot:3,yaw:-0.16,sway:sway)
         inside.alpha = fraction
         let diameter = s*(cd ? 0.90 : 0.96)
         disc.bounds.size = CGSize(width:diameter,height:diameter)
@@ -672,30 +622,22 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         needle.transform = CGAffineTransform(rotationAngle:(32*fraction-6) * .pi/180)
         var perspective = CATransform3DIdentity
         perspective.m34 = -0.001
-        let angle = fraction * 119 * .pi / 180 - sway*0.1
+        let angle = fraction * 119 * .pi / 180
         jacket.layer.transform = CATransform3DRotate(perspective,-angle,0,1,0)
         if cd {
             let tilt = 7 * CGFloat.pi/180 * (1-fraction)
             jacket.layer.position = CGPoint(x:center.x-s*cos(tilt)/2,y:center.y-s*sin(tilt)/2)
             jacket.layer.transform = CATransform3DRotate(jacket.layer.transform,tilt,0,0,1)
-            spine.frame = CGRect(x:-s*0.10,y:0,width:s*0.12,height:s)
-            spine.colors = [UIColor.lightGray,UIColor.white,UIColor.gray,UIColor.white,UIColor.clear].map { $0.cgColor }
-        } else {
-            spine.colors = [UIColor.black,UIColor.darkGray,UIColor.white,UIColor.black,UIColor.clear].map { $0.cgColor }
         }
-        jacket.layer.borderWidth = cd ? 3 : 0
-        jacket.layer.borderColor = UIColor.white.withAlphaComponent(0.78).cgColor
         if growing, !didOpen {
             let rect = origin.map { view.convert($0,from:nil) } ?? stage.insetBy(dx:stage.width*0.35,dy:stage.height*0.35)
             jacket.layer.position = CGPoint(x:rect.minX,y:rect.midY)
             jacket.layer.transform = CATransform3DMakeScale(rect.width/max(1,s),rect.height/max(1,s),1)
-            jacket.layer.shadowOpacity = 0
-            spine.opacity = 0
         }
         pageVisual.isUserInteractionEnabled = !growing
         pageVisual.uncovered = max(0,-page.contentOffset.y)
         jacket.isUserInteractionEnabled = fraction <= 0.5
-        if !growing { scrollViewDidScroll(page) }
+        if !growing || didOpen { scrollViewDidScroll(page) }
     }
     private func compose(_ w: CGFloat) {
         paperWidth = w
@@ -844,25 +786,18 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             tag.textAlignment = .center
             tag.backgroundColor = UIColor(white:0.08,alpha:0.83)
             let caption = label(head,"   "+title+"  —  "+artist,CGRect(x:band,y:side-6,width:w-band,height:54),15,.bold,.white)
-            caption.numberOfLines = 2
+            caption.frame.size.height = max(54,ceil(caption.sizeThatFits(
+                CGSize(width:w-band,height:.greatestFiniteMagnitude)).height)+12)
+            spine.frame.size.height = caption.frame.maxY
             caption.backgroundColor = edition == 5 ? UIColor(red:0.72,green:0.1,blue:0.08,alpha:1) : accent
-            y = height+20
+            y = caption.frame.maxY+20
             line(head,title,min(43,w*0.092),true)
             line(head,meta,13)
             section(head,2,"曲目")
         }
         head.frame = CGRect(x:0,y:0,width:w,height:y)
-        if vinyl && edition == 0 {
-            let crease = CAGradientLayer()
-            crease.frame = CGRect(x:0,y:0,width:w*0.06,height:y)
-            crease.colors = [UIColor.black.withAlphaComponent(0.32),UIColor.white.withAlphaComponent(0.6),
-                             UIColor.black.withAlphaComponent(0.25),UIColor.white.withAlphaComponent(0.6),UIColor.clear].map { $0.cgColor }
-            crease.startPoint = CGPoint(x:0,y:0.5)
-            crease.endPoint = CGPoint(x:1,y:0.5)
-            head.layer.addSublayer(crease)
-        }
         head.backgroundColor = paperColor
-        head.layer.cornerRadius = vinyl ? 16 : 0
+        head.layer.cornerRadius = vinyl ? min(32,w*0.065) : 0
         head.layer.cornerCurve = .continuous
         head.clipsToBounds = true
         coverHeight = y
@@ -872,14 +807,18 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             y += paperGap
             let intro = UIView()
             intro.backgroundColor = paperColor
+            intro.layer.cornerCurve = .continuous
+            intro.layer.cornerRadius = head.layer.cornerRadius
+            intro.clipsToBounds = true
             header.addSubview(intro)
             let offset = y
             y = margin
             line(intro,title,28,true)
             line(intro,[meta,notes.year].filter { !$0.isEmpty }.joined(separator:" · "),14)
             line(intro,notes.copy,16)
+            y += margin
             intro.frame = CGRect(x:0,y:offset,width:w,height:y)
-            header.frame.size.height = gap+paperGap+y
+            header.frame.size.height = gap+paperGap+y+paperGap
         }
         page.tableHeaderView = header
         y = 16
@@ -922,12 +861,16 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             }
         }
         if vinyl || !notes.copy.isEmpty { line(foot,notes.rights,12) }
-        let imprint = UIImageView(image:StoreImprint.image(width:w,ink:ink,index:edition))
+        let imprint = UIImageView(image:StoreImprint.image(width:w,ink:ink))
         imprint.frame.origin.y = y
         foot.addSubview(imprint)
         y += imprint.bounds.height
         foot.frame = CGRect(x:0,y:0,width:w,height:y+18)
         foot.backgroundColor = paperColor
+        foot.layer.cornerRadius = head.layer.cornerRadius
+        foot.layer.cornerCurve = .continuous
+        foot.layer.maskedCorners = [.layerMinXMaxYCorner,.layerMaxXMaxYCorner]
+        foot.clipsToBounds = true
         page.tableFooterView = fullWidth(foot)
         page.reloadData()
         page.setContentOffset(CGPoint(x:0,y:-overlay),animated:false)
@@ -951,10 +894,8 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         UIView.animate(withDuration:0.42,delay:0,usingSpringWithDamping:0.9,initialSpringVelocity:0,
                        options:[.allowUserInteraction,.beginFromCurrentState]) {
             self.view.backgroundColor = UIColor.black.withAlphaComponent(0.86)
-            for item in self.view.subviews where item !== self.jacket { item.alpha = 1 }
+            for item in self.view.subviews where item !== self.jacket && item !== self.disc { item.alpha = 1 }
             self.backdrop.alpha = 1
-            self.jacket.layer.shadowOpacity = 0.48
-            self.spine.opacity = 0.85
             self.render(0)
         } completion: { [weak self] _ in
             guard let self, self.growing else { return }
@@ -1018,8 +959,9 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         pageVisual.uncovered = max(0,-page.contentOffset.y)
         let opacity = overlay > 0 ? min(1,pageVisual.uncovered/overlay) : 1
         wings.alpha = opacity
-        if !growing {
-            disc.alpha = opacity
+        if !growing || didOpen {
+            let centered = max(0,1-abs(travel)/max(1,stage.width*0.485))
+            disc.alpha = opacity * min(1, 8 * max(progress,pull)) * centered
             jacket.alpha = opacity
             for part in [inside,insert,needle,pivot] as [UIView] { part.alpha = opacity*progress }
         }
@@ -1028,7 +970,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
                                    targetContentOffset target: UnsafeMutablePointer<CGPoint>) {
         guard scrollView === page, vinyl else { return }
-        let end = max(0,page.contentSize.height-page.bounds.height)
+        let end = max(0,page.contentSize.height+page.contentInset.bottom-page.bounds.height)
         let stops = [-overlay,0,min(end,coverHeight+paperGap)]
         let y = target.pointee.y
         if let nearest = stops.min(by:{ abs($0-y) < abs($1-y) }), y < 0 || abs(nearest-y) < 56 {
@@ -1225,11 +1167,11 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     }
     func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier:"song") ?? UITableViewCell(style:.default,reuseIdentifier:"song")
-        cell.backgroundColor = paperColor
         cell.textLabel?.textColor = ink
         cell.textLabel?.font = .systemFont(ofSize:14,weight:.medium)
-        cell.textLabel?.adjustsFontSizeToFitWidth = true
-        cell.textLabel?.minimumScaleFactor = 0.8
+        cell.textLabel?.numberOfLines = 0
+        cell.textLabel?.lineBreakMode = .byCharWrapping
+        cell.layoutMargins = UIEdgeInsets(top:14,left:16,bottom:14,right:16)
         let seconds = tracks[path.row].duration
         if seconds.isFinite && seconds > 0 && seconds < 86400 {
             let time = UILabel()
@@ -1253,7 +1195,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         let active = tracks[i].id == engine.currentTrack?.id
         cell.imageView?.image = UIImage(systemName:active ? (engine.isPlaying ? "waveform" : "pause.fill") : "play.fill")
         cell.accessibilityValue = active ? (engine.isPlaying ? "正在播放" : "已暂停") : nil
-        cell.backgroundColor = active ? ink.withAlphaComponent(0.1) : .clear
+        cell.backgroundColor = paperColor
     }
     private func choose(_ i: Int) {
         guard tracks.indices.contains(i) else { return }
