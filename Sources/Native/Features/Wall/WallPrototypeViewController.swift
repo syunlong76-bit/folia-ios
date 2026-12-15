@@ -6132,6 +6132,7 @@ final class WallPosterCell: UICollectionViewCell {
     /// v1.10 三类卡面区分角标：单曲=黑胶盘标、专辑=曲目
     /// 数角标、歌单=叠层标（Miller：混排分不清）。
     private let storeStackEdge = UIView()
+    private var photoBinding: CALayer?
     var sleeveOrigin: CGRect { imageView.convert(imageView.bounds,to:nil) }
     var openAlbum: ((UIImage?, UIMenu) -> Void)?
     @objc private func holdAlbum(_ g: UILongPressGestureRecognizer) {
@@ -6626,6 +6627,15 @@ final class WallPosterCell: UICollectionViewCell {
         }
         imageView.bounds.size = coverRect.size
         imageView.center = CGPoint(x: coverRect.midX, y: coverRect.midY)
+        // 书脊贴可见卡边，保留封面外扩的 1pt 补缝区，随封面一起缩放。
+        if mode == 0 && lightWall82 == "home" && !isStoreFunctionCard {
+            let edge = photoBinding ?? SleeveBinding.attach(to: imageView)
+            photoBinding = edge
+            edge.isHidden = false
+            SleeveBinding.fit(edge, imageView.bounds.insetBy(dx: 1, dy: 1))
+        } else {
+            photoBinding?.isHidden = true
+        }
         lightDimView82.bounds.size = coverRect.size
         lightDimView82.center = imageView.center
 #else

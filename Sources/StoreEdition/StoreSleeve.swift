@@ -60,7 +60,7 @@ struct SleeveNotes {
 }
 
 // Stretch only the straight middle of the binding, even for a long track list.
-private enum SleeveBinding {
+enum SleeveBinding {
     static let texture: CGImage? = {
         let size = CGSize(width:900,height:90)
         let format = UIGraphicsImageRendererFormat()
