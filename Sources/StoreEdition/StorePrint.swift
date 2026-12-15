@@ -97,6 +97,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         spring.duration = spring.settlingDuration
         charm.layer.add(spring, forKey: "settle")
     }
+    private let viewport = UIScrollView()
     private let preview = UIImageView()
     private let closeRow = UIStackView()
     private let tools = UIStackView()
@@ -140,7 +141,14 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         doubleTap.require(toFail:swipe)
         let back = EdgeBack101.install(on:self,page:"store-print") { [weak self] in self?.dismiss(animated:true) }
         if let edge = back.pan { swipe.require(toFail:edge) }
-        view.addSubview(preview)
+        viewport.contentInsetAdjustmentBehavior = .never
+        viewport.showsVerticalScrollIndicator = false
+        viewport.panGestureRecognizer.require(toFail:swipe)
+        viewport.addSubview(preview)
+        view.addSubview(viewport)
+        let tap = UITapGestureRecognizer(target:self,action:#selector(toggleTools))
+        tap.require(toFail:doubleTap)
+        viewport.addGestureRecognizer(tap)
         for row in [closeRow, tools] {
             row.spacing = 6
             row.distribution = .fillEqually
@@ -197,12 +205,33 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             tools.frame = CGRect(x: r.midX-w/2, y: r.maxY-44, width: w, height: 44)
             closeRow.frame = CGRect(x: r.maxX-44, y: r.minY, width: 44, height: 44)
         }
-        // A drag can still be transforming the image during rotation.
-        let available = side ? r.insetBy(dx:62,dy:0) : r.insetBy(dx:0,dy:52)
-        preview.bounds = CGRect(origin:.zero,size:available.size)
-        preview.center = CGPoint(x:available.midX,y:available.midY)
+        let safe = view.safeAreaLayoutGuide.layoutFrame
+        let fitted = side ? r.insetBy(dx:62,dy:0) : r.insetBy(dx:0,dy:52)
+        let area = ratio == 3 ? fitted : safe
+        guard area.width > 0, area.height > 0 else { return }
+        let height = ratio == 3 ? area.height : area.width * heights[ratio] / 900
+        let size = CGSize(width:area.width,height:height)
+        let fraction = viewport.contentOffset.y / max(1,viewport.contentSize.height)
+        let resized = viewport.bounds.size != area.size || preview.bounds.size != size
+        viewport.frame = area
+        preview.bounds = CGRect(origin:.zero,size:size)
+        preview.center = CGPoint(x:area.width/2,y:max(height,area.height)/2)
+        viewport.contentSize = size
+        if resized {
+            viewport.contentOffset.y = min(max(0,height-area.height),max(0,fraction*height))
+        }
         layoutCharm()
     }
+
+    @objc private func toggleTools() {
+        let alpha: CGFloat = tools.alpha > 0 ? 0 : 1
+        UIView.animate(withDuration:UIAccessibility.isReduceMotionEnabled ? 0 : 0.22,
+                       delay:0,options:[.beginFromCurrentState,.allowUserInteraction]) {
+            self.closeRow.alpha = alpha
+            self.tools.alpha = alpha
+        }
+    }
+
     private func exportFailure() {
         let alert = UIAlertController(title: "导出失败", message: nil, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "好", style: .default))
@@ -227,7 +256,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         let p = touch.location(in:view)
         let allowed = p.x > 24 && view.safeAreaLayoutGuide.layoutFrame.contains(p)
-            && !closeRow.frame.contains(p) && !tools.frame.contains(p)
+            && (tools.alpha == 0 || (!closeRow.frame.contains(p) && !tools.frame.contains(p)))
         if !allowed { Breadcrumbs.log("store.print.defer.controlOrEdge") }
         return allowed
     }
@@ -284,6 +313,8 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             button.accessibilityTraits = i == ratio ? [.button, .selected] : .button
         }
         preview.image = render(height: heights[ratio], scale: 1, interactive: true)
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
         layoutCharm()
     }
 
@@ -381,7 +412,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             }
             let papers: [UInt32] = [0x195749, 0x26745c, 0xf5efdf, 0xeadfc2, 0x102e57, 0xf2ead8, 0xefbb58, 0xf7f2e8, 0x201e1b, 0xeee8d5, 0xe6e3d4, 0xf4b9cb, 0x101e29, 0xddc8a4, 0x2821b3, 0xe4d4ab, 0x622c23, 0x192f30, 0xe9dfca, 0x25493a]
             let page = CGRect(x: 0, y: 0, width: 900, height: h)
-            let radius: CGFloat = interactive ? page.width * 8 / 323 : 27
+            let radius: CGFloat = page.width * 0.065
             UIBezierPath(roundedRect: page, cornerRadius: radius).addClip()
             fill(page, tone(papers[index]))
             // Route extra height to photography, track leading and editorial copy separately.

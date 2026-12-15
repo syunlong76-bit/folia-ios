@@ -149,9 +149,10 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     private var draggingRecord = false
     private var pullStart: CGFloat = 0
     private let pageVisual = SleeveSheetHost()
-    private let modes = UISegmentedControl(items:["square.grid.2x2","list.bullet","photo","person.text.rectangle"].map {
-        UIImage(systemName:$0) ?? UIImage()
-    })
+    private let inserts = UIButton(type:.system)
+    private var chromeHidden = false
+    private var landscapeStage = false
+    private var toolbar: [UIView] { [glass,formats,medium,inserts,poster,more,close] }
     private let insert = UITextView()
     private var paperColor = UIColor.white
     private var entryDirection: CGFloat = 0
@@ -159,7 +160,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     private var activeInsert = 0
     private var coverHeight: CGFloat = 0
     private var overlay = CGFloat.zero
-    private let paperGap: CGFloat = 14
     private let page = UITableView()
     private let needle = UIView()
     private let pivot = UIView()
@@ -254,13 +254,13 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         if let actions {
             more.menu = actions
             more.showsMenuAsPrimaryAction = true
-            more.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
+            more.setImage(UIImage(systemName: "ellipsis"), for: .normal)
             more.tintColor = .white
             view.addSubview(more)
         }
         poster.accessibilityLabel = "海报详情与分享"
         poster.tintColor = .white
-        poster.setImage(UIImage(systemName:"square.and.arrow.up"),for:.normal)
+        poster.setImage(UIImage(systemName:"rectangle.portrait.on.rectangle.portrait"),for:.normal)
         poster.isEnabled = false
         poster.addAction(UIAction { [weak self] _ in
             guard let self, let track = self.tracks.first, let art = self.jacket.image else { return }
@@ -317,12 +317,13 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             disc.addGestureRecognizer(UITapGestureRecognizer(target:self,action:#selector(toggleRecord)))
             jacket.isAccessibilityElement = true
             jacket.accessibilityTraits = .button
-            modes.selectedSegmentIndex = 0
-            for (i,title) in ["封底曲目单","聆听手记","乐评档案","人物访谈"].enumerated() {
-                modes.imageForSegment(at:i)?.accessibilityLabel = title
-            }
-            modes.addTarget(self,action:#selector(changeInsert),for:.valueChanged)
-            view.addSubview(modes)
+            inserts.accessibilityLabel = "切换内页"
+            inserts.setImage(UIImage(systemName:"book.closed"),for:.normal)
+            inserts.showsMenuAsPrimaryAction = true
+            inserts.menu = UIMenu(children:["封底曲目单","聆听手记","乐评档案","人物访谈"].enumerated().map { i,title in
+                UIAction(title:title) { [weak self] _ in self?.changeInsert(i) }
+            })
+            view.addSubview(inserts)
             let hold = UILongPressGestureRecognizer(target:self,action:#selector(holdSleeve(_:)))
             hold.minimumPressDuration = 0.42
             jacket.addGestureRecognizer(hold)
@@ -330,7 +331,18 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         for part in [disc,inside,jacket,needle,pivot,pageVisual,message,poster,close] { view.addSubview(part) }
         if vinyl {
             view.insertSubview(insert,aboveSubview:inside)
-            view.bringSubviewToFront(modes)
+            for control in toolbar where control.superview === view { view.bringSubviewToFront(control) }
+            for button in [inserts,poster,more,close] {
+                button.tintColor = .white
+                button.setPreferredSymbolConfiguration(.init(pointSize:15,weight:.semibold),forImageIn:.normal)
+                let backing = UIView(frame:CGRect(x:6,y:6,width:32,height:32))
+                backing.isUserInteractionEnabled = false
+                backing.backgroundColor = UIColor.black.withAlphaComponent(0.32)
+                backing.layer.cornerRadius = 16
+                button.insertSubview(backing,at:0)
+            }
+            formats.titleLabel?.adjustsFontSizeToFitWidth = true
+            formats.titleLabel?.minimumScaleFactor = 0.7
         }
         for part in [disc,inside,jacket,needle,pivot] { part.isHidden = !vinyl }
         inside.isUserInteractionEnabled = true
@@ -371,20 +383,25 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         menuShield.frame = view.bounds
         panel.frame = CGRect(x:r.minX+6,y:r.minY+46,width:192,height:min(324,max(1,r.height-52)))
         choices.frame = panel.bounds.insetBy(dx:0,dy:8)
-        close.frame = CGRect(x:r.maxX-48,y:r.minY,width:44,height:44)
-        more.frame = close.frame.offsetBy(dx: -48, dy: 0)
         let wide = vinyl && r.width > r.height
-        let bodyHeight = max(1,r.height-50-(vinyl && !wide ? 58 : 0))
-        let stageHeight = vinyl ? (wide ? max(1,bodyHeight-58) : bodyHeight*0.40) : 0
-        stage = CGRect(x:r.minX,y:r.minY+50,width:wide ? r.width*0.43 : r.width,height:stageHeight)
-        let controls = min(stage.width-8,384)
-        let left = stage.midX-controls/2
-        medium.frame = CGRect(x:left,y:r.maxY-46,width:controls*0.32,height:44)
-        modes.frame = CGRect(x:left+controls*0.32+8,y:r.maxY-46,width:controls*0.68-8,height:44)
+        landscapeStage = wide
+        close.frame = CGRect(x:r.maxX-44,y:r.minY,width:44,height:44)
+        more.frame = close.frame.offsetBy(dx:-44,dy:0)
+        poster.frame = close.frame.offsetBy(dx:actions == nil || more.isHidden ? -44 : -88,dy:0)
+        inserts.frame = poster.frame.offsetBy(dx:-44,dy:0)
+        let right = vinyl ? inserts.frame.minX : poster.frame.minX
+        let compact = vinyl && right-r.minX < 190
+        let top: CGFloat = compact ? 92 : 48
+        medium.frame = CGRect(x:compact ? r.midX-48 : right-96,y:r.minY+(compact ? 44 : 0),width:96,height:44)
+        formats.frame = CGRect(x:r.minX+4,y:r.minY,width:min(150,right-r.minX-(vinyl && !compact ? 104 : 8)),height:44)
+        glass.frame = formats.frame.insetBy(dx:0,dy:5)
+        let bodyHeight = max(1,r.height-top)
+        let stageHeight = vinyl ? (wide ? bodyHeight : bodyHeight*0.40) : 0
+        stage = CGRect(x:r.minX,y:r.minY+top,width:wide ? r.width*0.43 : r.width,height:stageHeight)
         let width = vinyl ? min(640,r.width*(wide ? 0.53 : 0.96)) : r.width
-        let paper = CGRect(x:wide ? r.maxX-width-r.width*0.02 : r.midX-width/2,y:stage.minY,
-                           width:width,height:bodyHeight)
-        let inset = wide ? 0 : stageHeight
+        let paper = CGRect(x:wide ? r.maxX-width-r.width*0.02 : r.midX-width/2,y:vinyl ? r.minY : stage.minY,
+                           width:width,height:vinyl ? r.height : bodyHeight)
+        let inset = vinyl ? top + (wide ? 0 : stageHeight) : 0
         if overlay != inset {
             let wasAtTop = page.contentOffset.y <= -overlay+1
             overlay = inset
@@ -398,9 +415,10 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         pageVisual.center = CGPoint(x:paper.midX,y:paper.midY)
         page.bounds.size = paper.size
         page.center = CGPoint(x:paper.width/2,y:paper.height/2)
-        poster.frame = close.frame.offsetBy(dx:actions == nil ? -48 : -96,dy:0)
-        formats.frame = CGRect(x:r.minX+4,y:r.minY,width:min(160,r.width-150),height:44)
-        glass.frame = formats.frame.insetBy(dx:0,dy:4)
+        if vinyl {
+            page.layer.cornerCurve = .continuous
+            page.layer.cornerRadius = width*0.065
+        }
         if !tracks.isEmpty && (paperWidth != width || sheetWidth != paper.width) {
             paperInset = 0
             sheetWidth = paper.width
@@ -590,7 +608,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             let sideSize = max(1,extent(sign*distance+travel))
             side.bounds.size = CGSize(width:sideSize,height:sideSize)
             side.center = CGPoint(x:edge + travel,y:stage.height/2)
-            side.layer.cornerRadius = sideSize*0.075
+            side.layer.cornerRadius = sideSize*0.065
             side.transform = CGAffineTransform(rotationAngle:cd ? 7 * .pi/180 : 0)
         }
         let p = pull*(1-fraction)*(1-blend)
@@ -598,9 +616,9 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
                              y:stage.midY - (cd ? 0 : s*0.3264*p))
         for item in [inside,jacket] {
             item.bounds.size = CGSize(width:s,height:s)
-            item.layer.cornerRadius = s*0.075
+            item.layer.cornerRadius = s*0.065
         }
-        insert.layer.cornerRadius = s*0.075
+        insert.layer.cornerRadius = s*0.065
         jacket.layer.position = CGPoint(x:center.x-s/2,y:center.y) // Left hinge
         inside.center = center
         insert.bounds.size = inside.bounds.size
@@ -797,28 +815,24 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         }
         head.frame = CGRect(x:0,y:0,width:w,height:y)
         head.backgroundColor = paperColor
-        head.layer.cornerRadius = vinyl ? min(32,w*0.065) : 0
+        head.layer.cornerRadius = vinyl ? w*0.065 : 0
+        head.layer.maskedCorners = [.layerMinXMinYCorner,.layerMaxXMinYCorner]
         head.layer.cornerCurve = .continuous
         head.clipsToBounds = true
         coverHeight = y
         let header = fullWidth(head)
         if vinyl {
-            let gap = y
-            y += paperGap
+            let offset = y
             let intro = UIView()
             intro.backgroundColor = paperColor
-            intro.layer.cornerCurve = .continuous
-            intro.layer.cornerRadius = head.layer.cornerRadius
-            intro.clipsToBounds = true
             header.addSubview(intro)
-            let offset = y
             y = margin
             line(intro,title,28,true)
             line(intro,[meta,notes.year].filter { !$0.isEmpty }.joined(separator:" · "),14)
             line(intro,notes.copy,16)
             y += margin
             intro.frame = CGRect(x:0,y:offset,width:w,height:y)
-            header.frame.size.height = gap+paperGap+y+paperGap
+            header.frame.size.height = offset+y
         }
         page.tableHeaderView = header
         y = 16
@@ -936,14 +950,13 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         insert.setContentOffset(.zero,animated:false)
     }
 
-    @objc private func changeInsert() {
-        let next = modes.selectedSegmentIndex
+    private func changeInsert(_ next: Int) {
         let duration = UIAccessibility.isReduceMotionEnabled ? 0.0 : 0.2
         UIView.animate(withDuration:duration,delay:0,usingSpringWithDamping:0.9,initialSpringVelocity:0,
                        options:[.allowUserInteraction,.beginFromCurrentState]) {
             self.render(0)
         } completion: { [weak self] finished in
-            guard let self, finished, self.modes.selectedSegmentIndex == next else { return }
+            guard let self, finished else { return }
             self.activeInsert = next
             self.updateInsert()
             self.settle(true)
@@ -957,7 +970,21 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard scrollView === page, vinyl else { return }
         pageVisual.uncovered = max(0,-page.contentOffset.y)
-        let opacity = overlay > 0 ? min(1,pageVisual.uncovered/overlay) : 1
+        if page.isDragging || (chromeHidden && page.contentOffset.y <= -overlay+1) {
+            let speed = page.panGestureRecognizer.velocity(in:view).y
+            let hide = page.contentOffset.y > -overlay+8 && (speed < -30 || (chromeHidden && speed < 30))
+            if hide != chromeHidden {
+                chromeHidden = hide
+                UIView.animate(withDuration:UIAccessibility.isReduceMotionEnabled ? 0 : 0.32,delay:0,
+                               usingSpringWithDamping:0.92,initialSpringVelocity:0,options:[.allowUserInteraction,.beginFromCurrentState]) {
+                    for control in self.toolbar {
+                        control.alpha = hide ? 0 : 1
+                        control.transform = hide && !UIAccessibility.isReduceMotionEnabled ? CGAffineTransform(translationX:0,y:-22) : .identity
+                    }
+                }
+            }
+        }
+        let opacity = landscapeStage || overlay == 0 ? 1 : min(1,pageVisual.uncovered/overlay)
         wings.alpha = opacity
         if !growing || didOpen {
             let centered = max(0,1-abs(travel)/max(1,stage.width*0.485))
@@ -971,7 +998,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
                                    targetContentOffset target: UnsafeMutablePointer<CGPoint>) {
         guard scrollView === page, vinyl else { return }
         let end = max(0,page.contentSize.height+page.contentInset.bottom-page.bounds.height)
-        let stops = [-overlay,0,min(end,coverHeight+paperGap)]
+        let stops = [-overlay,0,min(end,coverHeight)]
         let y = target.pointee.y
         if let nearest = stops.min(by:{ abs($0-y) < abs($1-y) }), y < 0 || abs(nearest-y) < 56 {
             target.pointee.y = nearest
@@ -1036,10 +1063,10 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         let v = pan.velocity(in:view)
         let x = pan.location(in:view).x - pan.translation(in:view).x
         if x > 24, let rail, rail.bounds.contains(pan.location(in:rail)), abs(v.x) > abs(v.y) { return false }
-        if vinyl && (medium.frame.contains(pan.location(in:view)) || modes.frame.contains(pan.location(in:view))) { return false }
+        if vinyl && x > 24 && !chromeHidden && toolbar.contains(where:{ $0.superview === view && !$0.isHidden && $0.frame.contains(pan.location(in:view)) }) { return false }
         if grabsRecord(pan) { return true }
         if canSwitch(pan) { return true }
-        if vinyl && x > 24 && stage.contains(pan.location(in:view)) && (overlay == 0 || pan.location(in:pageVisual).y < pageVisual.uncovered) {
+        if vinyl && x > 24 && stage.contains(pan.location(in:view)) && (landscapeStage || pan.location(in:pageVisual).y < pageVisual.uncovered) {
             if insert.isUserInteractionEnabled && insert.frame.contains(pan.location(in:view)) && abs(v.y) > abs(v.x) { return false }
             if abs(v.y) > abs(v.x) && (open || v.y < 0) { return true }
         }
@@ -1053,7 +1080,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         let point = pan.location(in:view)
         let origin = CGPoint(x:point.x-d.x,y:point.y-d.y)
         guard origin.x > 24, (jacket.frame.contains(origin) || disc.frame.contains(origin)),
-              overlay == 0 || origin.y < pageVisual.frame.minY+pageVisual.uncovered else { return false }
+              landscapeStage || origin.y < pageVisual.frame.minY+pageVisual.uncovered else { return false }
         return cd ? abs(v.x) > abs(v.y) : abs(v.y) > abs(v.x)
     }
 

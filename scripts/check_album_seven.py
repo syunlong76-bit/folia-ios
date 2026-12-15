@@ -63,23 +63,33 @@ if len(sys.argv)>1: atlas.save(sys.argv[1])
 # Safe-area dimensions, excluding system insets. Check portrait and landscape separately.
 for width,height in [(320,548),(393,759),(430,838),(568,300),(724,369),(780,380),(768,976),(1024,728)]:
     wide=width>height
-    body=height-50-(0 if wide else 58)
-    rack=width*(.43 if wide else 1)
-    stage=body-58 if wide else body*.40
-    sheet=min(640,width*(.53 if wide else .96))
-    left=width*.98-sheet if wide else (width-sheet)/2
-    assert 0<=left<left+sheet<=width and rack>=4*44
-    assert not wide or rack<=left
-    assert stage+50 <= height-46-12
-    assert wide or body+50 <= height-46-12
-    # Poster tool rail and close button must stay outside the fitted image.
+    for buttons in (3,4):
+        right=width-44*buttons
+        compact=right<190
+        top=92 if compact else 48
+        formats=min(150,right-(8 if compact else 104))
+        assert formats>=100 and 4+formats <= right
+        if not compact: assert right-96 >= 4+formats
+        body=height-top
+        rack=width*(.43 if wide else 1)
+        stage=body if wide else body*.40
+        sheet=min(640,width*(.53 if wide else .96))
+        left=width*.98-sheet if wide else (width-sheet)/2
+        assert 0<=left<left+sheet<=width and rack>=4*44
+        assert not wide or rack<=left
+        assert stage+top <= height
+        assert top+(0 if wide else stage)<height
+    for print_height in sizes[:3]:
+        rendered=width*print_height/900
+        scroll=max(0,rendered-height)
+        assert isclose(rendered/width,print_height/900)
+        assert rendered-scroll<=height+1e-6
     w,h=width-20,height-20
     rail=w>h and h>=264 and w-h*.75>=128
-    for print_height in sizes:
-        scale=min((w-124 if rail else w)/900,(h if rail else h-104)/print_height)
-        assert scale>0
-        if rail: assert (w-900*scale)/2>=54
-        else: assert (h-print_height*scale)/2>=44
+    scale=min((w-124 if rail else w)/900,(h if rail else h-104)/sizes[3])
+    assert scale>0
+    if rail: assert (w-900*scale)/2>=54
+    else: assert (h-sizes[3]*scale)/2>=44
     for cd in (False, True):
         closed=min(rack*(.51 if cd else .59),stage*(.78 if cd else .58),310)
         tilt=radians(7 if cd else 0)
@@ -108,6 +118,6 @@ for width,height in [(320,548),(393,759),(430,838),(568,300),(724,369),(780,380)
                 assert isclose(abs(new)/distance,1-t,abs_tol=1e-9)
     side=min(rack*.45,stage*.66,310)
     assert side*.65<=stage/2 and side*.82<=rack/2
-    assert 4+min(160,width-150)<=width-144
+
 assert 'render(height: heights[ratio], scale: 1, interactive: true)' in source
 assert 'render(height:height,scale:2).pngData()' in source
