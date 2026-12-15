@@ -201,16 +201,18 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             tools.frame = CGRect(x: r.midX-w/2, y: r.maxY-44, width: w, height: 44)
             closeRow.frame = CGRect(x: r.maxX-44, y: r.minY, width: 44, height: 44)
         }
-        let area = view.safeAreaLayoutGuide.layoutFrame
+        let area = view.bounds
         guard area.width > 0, area.height > 0 else { return }
-        let height = area.width * heights[ratio] / 900
-        let size = CGSize(width:area.width,height:height)
+        // Fill the display without stretching the artwork or changing the export.
+        let scale = max(area.width/900,area.height/heights[ratio])
+        let height = heights[ratio] * scale
+        let size = CGSize(width:900*scale,height:height)
         let fraction = viewport.contentOffset.y / max(1,viewport.contentSize.height)
         let resized = viewport.bounds.size != area.size || preview.bounds.size != size
         viewport.frame = area
         preview.bounds = CGRect(origin:.zero,size:size)
         preview.center = CGPoint(x:area.width/2,y:max(height,area.height)/2)
-        viewport.contentSize = size
+        viewport.contentSize = CGSize(width:area.width,height:height)
         if resized {
             viewport.contentOffset.y = min(max(0,height-area.height),max(0,fraction*height))
         }
@@ -1279,8 +1281,8 @@ enum AlbumBinding {
                                         colors: colors as CFArray, locations: positions) else { return }
             context.drawLinearGradient(ramp, start: start, end: end, options: [])
         }
-        roll([(0,-0.22),(0.23,-0.09),(0.30,0),(0.42,0.24),(0.50,0),
-              (0.70,-0.10),(1,0)], from: .zero, to: CGPoint(x:w*0.042,y:0))
+        roll([(0,-0.18),(0.12,-0.10),(0.26,0),(0.44,0.055),
+              (0.58,0.065),(0.78,0.035),(1,0)], from: .zero, to: CGPoint(x:w*0.055,y:0))
         roll([(0,-0.14),(0.35,-0.065),(1,0)], from: CGPoint(x:w,y:0), to: CGPoint(x:w*0.977,y:0))
         roll([(0,0.16),(1,0)], from: .zero, to: CGPoint(x:0,y:w*0.009))
         roll([(0,-0.12),(1,0)], from: CGPoint(x:0,y:h), to: CGPoint(x:0,y:h-w*0.014))

@@ -194,7 +194,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     private var draggingRecord = false
     private var pullStart: CGFloat = 0
     private let pageVisual = SleeveSheetHost()
-    private let inserts = UIButton(type:.system)
     private var chromeHidden = false
     private var landscapeStage = false
 
@@ -211,7 +210,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     var actions: UIMenu?
     private let poster = UIButton(type: .custom)
 
-    private let close = UIButton(type: .system)
     private var tracks = [FoliaTrack]()
     private var play: ((Int) -> Void)?
     private var open = false
@@ -263,7 +261,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         page.alwaysBounceVertical = true
         page.contentInsetAdjustmentBehavior = .never
         page.separatorStyle = .none
-        poster.menu = actions
+        poster.menu = posterMenu()
         poster.accessibilityLabel = "海报详情与分享"
         poster.tintColor = .white
         poster.setImage(UIImage(systemName:"square.and.arrow.up"),for:.normal)
@@ -272,10 +270,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             guard let self, let track = self.tracks.first, let art = self.jacket.image else { return }
             self.present(StorePrint(track: track, image: art, tracks:self.tracks, notes:self.notes), animated: true)
         }, for: .touchUpInside)
-        close.setImage(UIImage(systemName:"xmark"),for:.normal)
-        close.accessibilityLabel = "关闭"
-        close.tintColor = .white
-        close.addAction(UIAction { [weak self] _ in self?.dismiss(animated:true) },for:.touchUpInside)
         needle.layer.anchorPoint = CGPoint(x:0.5,y:0)
         needle.backgroundColor = .lightGray
         needle.layer.cornerRadius = 2
@@ -322,12 +316,6 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             disc.addGestureRecognizer(UITapGestureRecognizer(target:self,action:#selector(toggleRecord)))
             jacket.isAccessibilityElement = true
             jacket.accessibilityTraits = .button
-            inserts.accessibilityLabel = "切换内页"
-            inserts.setImage(UIImage(systemName:"book.closed"),for:.normal)
-            inserts.showsMenuAsPrimaryAction = true
-            inserts.menu = UIMenu(children:["封底曲目单","聆听手记","乐评档案","人物访谈"].enumerated().map { i,title in
-                UIAction(title:title) { [weak self] _ in self?.changeInsert(i) }
-            })
             let hold = UILongPressGestureRecognizer(target:self,action:#selector(holdSleeve(_:)))
             hold.minimumPressDuration = 0.42
             jacket.addGestureRecognizer(hold)
@@ -337,16 +325,9 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         glass.layer.cornerRadius = 22
         glass.clipsToBounds = true
         view.addSubview(glass)
-        if vinyl {
-            glass.contentView.addSubview(medium)
-            glass.contentView.addSubview(inserts)
-        }
-        for button in [inserts,poster,close] {
-            button.tintColor = .white
-            button.setPreferredSymbolConfiguration(.init(pointSize:16,weight:.semibold),forImageIn:.normal)
-        }
+        if vinyl { glass.contentView.addSubview(medium) }
+        poster.setPreferredSymbolConfiguration(.init(pointSize:16,weight:.semibold),forImageIn:.normal)
         glass.contentView.addSubview(poster)
-        glass.contentView.addSubview(close)
         for part in [disc,inside,jacket,needle,pivot] { part.isHidden = !vinyl }
         inside.isUserInteractionEnabled = true
         inside.addGestureRecognizer(UITapGestureRecognizer(target:self,action:#selector(toggle)))
@@ -383,15 +364,11 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         let r = view.safeAreaLayoutGuide.layoutFrame
         let wide = vinyl && r.width > r.height
         landscapeStage = wide
-        let barWidth: CGFloat = vinyl ? 240 : 100
+        let barWidth: CGFloat = vinyl ? 156 : 44
         glass.bounds.size = CGSize(width:barWidth,height:44)
-        glass.center = CGPoint(x:r.midX,y:r.minY+22)
-        close.frame = CGRect(x:barWidth-50,y:0,width:44,height:44)
-        poster.frame = close.frame.offsetBy(dx:-44,dy:0)
-        if vinyl {
-            inserts.frame = poster.frame.offsetBy(dx:-44,dy:0)
-            medium.frame = CGRect(x:8,y:6,width:96,height:32)
-        }
+        glass.center = CGPoint(x:r.maxX-12-barWidth/2,y:r.minY+22)
+        poster.frame = CGRect(x:barWidth-44,y:0,width:44,height:44)
+        if vinyl { medium.frame = CGRect(x:8,y:6,width:96,height:32) }
         let top: CGFloat = 54
         let bodyHeight = max(1,r.height-top)
         let stageHeight = vinyl ? (wide ? bodyHeight : bodyHeight*0.40) : 0
@@ -506,8 +483,8 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         selected = index
         refreshNeighbors()
         if vinyl { neighbors[direction > 0 ? 0 : 1].image = previous }
-        poster.menu = nil
         actions = nil
+        poster.menu = posterMenu()
         play = nil
         tracks = []
         pageVisual.isHidden = true
@@ -914,6 +891,14 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         insert.backgroundColor = dark ? UIColor(white:0.12,alpha:1) : UIColor(red:0.97,green:0.94,blue:0.87,alpha:1)
         insert.attributedText = text
         insert.setContentOffset(.zero,animated:false)
+    }
+
+    private func posterMenu() -> UIMenu? {
+        guard vinyl else { return actions }
+        let pages = UIMenu(title:"切换内页",children:["封底曲目单","聆听手记","乐评档案","人物访谈"].enumerated().map { i,title in
+            UIAction(title:title) { [weak self] _ in self?.changeInsert(i) }
+        })
+        return UIMenu(children:(actions?.children ?? []) + [pages])
     }
 
     private func changeInsert(_ next: Int) {

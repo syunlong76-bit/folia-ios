@@ -63,9 +63,11 @@ if len(sys.argv)>1: atlas.save(sys.argv[1])
 # Safe-area dimensions, excluding system insets. Check portrait and landscape separately.
 for width,height in [(320,548),(375,647),(393,759),(430,838),(568,300),(724,369),(780,380),(768,976),(1024,728)]:
     wide=width>height
-    for bar in (100,240):
-        assert (width-bar)/2 >= 24
-        assert bar-50-44 == (146 if bar==240 else 6)
+    for bar in (44,156):
+        x=width-12-bar
+        assert x>=24 and x+bar==width-12
+        assert bar-44 == (112 if bar==156 else 0)
+        if bar==156: assert 8+96+8==bar-44
     top=54
     body=height-top
     rack=width*(.43 if wide else 1)
@@ -77,10 +79,12 @@ for width,height in [(320,548),(375,647),(393,759),(430,838),(568,300),(724,369)
     assert stage+top <= height
     assert top+(0 if wide else stage)<height
     for print_height in sizes:
-        rendered=width*print_height/900
-        scroll=max(0,rendered-height)
-        assert isclose(rendered/width,print_height/900)
-        assert rendered-scroll<=height+1e-6
+        for screen_w,screen_h in [(width,height),(width+118,height+21) if wide else (width,height+93)]:
+            scale=max(screen_w/900,screen_h/print_height)
+            art_w,art_h=900*scale,print_height*scale
+            assert art_w>=screen_w-1e-6 and art_h>=screen_h-1e-6
+            assert isclose(art_h/art_w,print_height/900)
+            assert isclose(art_h-max(0,art_h-screen_h),screen_h)
     for cd in (False, True):
         closed=min(rack*(.51 if cd else .59),stage*(.78 if cd else .58),310)
         tilt=radians(7 if cd else 0)
