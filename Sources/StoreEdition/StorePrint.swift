@@ -16,7 +16,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
     private var art: UIImage
     func updateArt(_ image: UIImage) {
         art = image
-        if isViewLoaded { view.backgroundColor = StoreSleeve.tone(art); extractPortrait(); paint() }
+        if isViewLoaded { extractPortrait(); paint() }
     }
     private static let eason: [String:UIImage] = {
         guard let url = Bundle.main.url(forResource:"StorePrintEason",withExtension:"plist",subdirectory:"ThemeArt"),
@@ -120,14 +120,10 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         overrideUserInterfaceStyle = .dark
-        view.backgroundColor = StoreSleeve.tone(art)
         preview.addSubview(charm)
         extractPortrait()
         loadRelated()
         preview.contentMode = .scaleAspectFit
-        preview.layer.shadowOpacity = 0.16
-        preview.layer.shadowRadius = 5
-        preview.layer.shadowOffset = CGSize(width: 0, height: 3)
         preview.isUserInteractionEnabled = true
         preview.isAccessibilityElement = true
         let swipe = UIPanGestureRecognizer(target:self,action:#selector(pan))
@@ -205,11 +201,9 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             tools.frame = CGRect(x: r.midX-w/2, y: r.maxY-44, width: w, height: 44)
             closeRow.frame = CGRect(x: r.maxX-44, y: r.minY, width: 44, height: 44)
         }
-        let safe = view.safeAreaLayoutGuide.layoutFrame
-        let fitted = side ? r.insetBy(dx:62,dy:0) : r.insetBy(dx:0,dy:52)
-        let area = ratio == 3 ? fitted : safe
+        let area = view.safeAreaLayoutGuide.layoutFrame
         guard area.width > 0, area.height > 0 else { return }
-        let height = ratio == 3 ? area.height : area.width * heights[ratio] / 900
+        let height = area.width * heights[ratio] / 900
         let size = CGSize(width:area.width,height:height)
         let fraction = viewport.contentOffset.y / max(1,viewport.contentSize.height)
         let resized = viewport.bounds.size != area.size || preview.bounds.size != size
@@ -412,9 +406,9 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             }
             let papers: [UInt32] = [0x195749, 0x26745c, 0xf5efdf, 0xeadfc2, 0x102e57, 0xf2ead8, 0xefbb58, 0xf7f2e8, 0x201e1b, 0xeee8d5, 0xe6e3d4, 0xf4b9cb, 0x101e29, 0xddc8a4, 0x2821b3, 0xe4d4ab, 0x622c23, 0x192f30, 0xe9dfca, 0x25493a]
             let page = CGRect(x: 0, y: 0, width: 900, height: h)
-            let radius: CGFloat = page.width * AlbumBinding.radius
-            UIBezierPath(roundedRect: page, cornerRadius: radius).addClip()
-            fill(page, tone(papers[index]))
+            let paper = tone(papers[index])
+            if interactive { view.backgroundColor = paper }
+            fill(page, paper)
             // Route extra height to photography, track leading and editorial copy separately.
             // Keep the two outside margins fixed and share these anchors with the live charm.
             let zoom: CGFloat = 900 / 600
@@ -619,7 +613,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 turn(b,angle)
                 defer { c.restoreGState() }
                 if index == 15 && size == 104 { fill(b,tone(0x191815)) }
-                let fit = min(1,w/max(1,measured.width))
+                let fit = min(1,w/max(1,measured.width),b.height/max(1,measured.height))
                 // Reflow long display titles inside the existing design slot.
                 if fit < 0.65 && size >= 40 {
                     let style = NSMutableParagraphStyle()
@@ -641,7 +635,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     }
                 }
                 c.translateBy(x:x,y:b.midY)
-                c.scaleBy(x:fit,y:max(0.68,fit))
+                c.scaleBy(x:fit,y:fit)
                 line.draw(at:CGPoint(x:0,y: -measured.height/2),withAttributes:attrs)
             }
             // Measure both paragraphs together so short credits leave more room for the introduction.
@@ -1267,7 +1261,6 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             } else {
                 object.draw(in: box)
             }
-            AlbumBinding.draw(in: c, size: page.size)
         }
     }
 }
