@@ -59,6 +59,63 @@ struct SleeveNotes {
     var related: [(String, URL?)] = []
 }
 
+// Stretch only the straight middle of the binding, even for a long track list.
+private enum SleeveBinding {
+    static let texture: CGImage? = {
+        let size = CGSize(width:900,height:90)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size:size,format:format).image {
+            AlbumBinding.draw(in:$0.cgContext,size:size)
+        }.cgImage
+    }()
+
+    static func attach(to host: UIView) -> CALayer {
+        let edge = CALayer()
+        edge.contents = texture
+        edge.contentsCenter = CGRect(x:0,y:0.4,width:1,height:0.2)
+        edge.zPosition = 1
+        edge.masksToBounds = true
+        edge.cornerCurve = .continuous
+        host.layer.addSublayer(edge)
+        return edge
+    }
+
+    static func fit(_ edge: CALayer, _ rect: CGRect) {
+        guard edge.frame != rect else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        edge.frame = rect
+        edge.contentsScale = 900/max(1,rect.width)
+        edge.cornerRadius = rect.width * AlbumBinding.radius
+        CATransaction.commit()
+    }
+}
+
+private final class SleeveTable: UITableView {
+    private lazy var binding = SleeveBinding.attach(to:self)
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        SleeveBinding.fit(binding,CGRect(x:0,y:0,width:bounds.width,height:contentSize.height))
+    }
+}
+
+private final class SleeveInsert: UITextView {
+    private lazy var binding = SleeveBinding.attach(to:self)
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        SleeveBinding.fit(binding,bounds)
+    }
+}
+
+private final class SleeveArt: UIImageView {
+    private lazy var binding = SleeveBinding.attach(to:self)
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        SleeveBinding.fit(binding,bounds)
+    }
+}
+
 private final class SleeveSheetHost: UIView {
     var uncovered: CGFloat = 0
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -108,12 +165,12 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     private var albums: [(String,URL?)] = []
     private var selected: Int?
     private let wings = UIView()
-    private let neighbors = [UIImageView(), UIImageView()]
+    private let neighbors: [UIImageView] = [SleeveArt(), SleeveArt()]
     private var switching = false
     private var travel: CGFloat = 0
     private var switchAlbum: ((Int) -> Void)?
     private(set) var revision = 0
-    private let inside = UIImageView()
+    private let inside: UIImageView = SleeveArt()
     private let vinyl: Bool
     private var stage = CGRect.zero
     private var didOpen = false
@@ -140,7 +197,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         }
         return UIColor(red:CGFloat(pixel[0])/600,green:CGFloat(pixel[1])/600,blue:CGFloat(pixel[2])/600,alpha:1)
     }
-    private let jacket = UIImageView()
+    private let jacket: UIImageView = SleeveArt()
     private let disc = SleeveRecord(frame:.zero)
     private let medium = UISegmentedControl(items:["LP","CD"])
     private var cd: Bool { medium.selectedSegmentIndex == 1 }
@@ -153,14 +210,14 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
     private var chromeHidden = false
     private var landscapeStage = false
     private var toolbar: [UIView] { [glass,formats,medium,inserts,poster,more,close] }
-    private let insert = UITextView()
+    private let insert: UITextView = SleeveInsert()
     private var paperColor = UIColor.white
     private var entryDirection: CGFloat = 0
     private var pulling = false
     private var activeInsert = 0
     private var coverHeight: CGFloat = 0
     private var overlay = CGFloat.zero
-    private let page = UITableView()
+    private let page: UITableView = SleeveTable()
     private let needle = UIView()
     private let pivot = UIView()
     var actions: UIMenu?
@@ -415,10 +472,8 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         pageVisual.center = CGPoint(x:paper.midX,y:paper.midY)
         page.bounds.size = paper.size
         page.center = CGPoint(x:paper.width/2,y:paper.height/2)
-        if vinyl {
-            page.layer.cornerCurve = .continuous
-            page.layer.cornerRadius = width*0.065
-        }
+        page.layer.cornerCurve = .continuous
+        page.layer.cornerRadius = width * AlbumBinding.radius
         if !tracks.isEmpty && (paperWidth != width || sheetWidth != paper.width) {
             paperInset = 0
             sheetWidth = paper.width
@@ -608,7 +663,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             let sideSize = max(1,extent(sign*distance+travel))
             side.bounds.size = CGSize(width:sideSize,height:sideSize)
             side.center = CGPoint(x:edge + travel,y:stage.height/2)
-            side.layer.cornerRadius = sideSize*0.065
+            side.layer.cornerRadius = sideSize * AlbumBinding.radius
             side.transform = CGAffineTransform(rotationAngle:cd ? 7 * .pi/180 : 0)
         }
         let p = pull*(1-fraction)*(1-blend)
@@ -616,9 +671,9 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
                              y:stage.midY - (cd ? 0 : s*0.3264*p))
         for item in [inside,jacket] {
             item.bounds.size = CGSize(width:s,height:s)
-            item.layer.cornerRadius = s*0.065
+            item.layer.cornerRadius = s * AlbumBinding.radius
         }
-        insert.layer.cornerRadius = s*0.065
+        insert.layer.cornerRadius = s * AlbumBinding.radius
         jacket.layer.position = CGPoint(x:center.x-s/2,y:center.y) // Left hinge
         inside.center = center
         insert.bounds.size = inside.bounds.size
@@ -815,7 +870,7 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
         }
         head.frame = CGRect(x:0,y:0,width:w,height:y)
         head.backgroundColor = paperColor
-        head.layer.cornerRadius = vinyl ? w*0.065 : 0
+        head.layer.cornerRadius = w * AlbumBinding.radius
         head.layer.maskedCorners = [.layerMinXMinYCorner,.layerMaxXMinYCorner]
         head.layer.cornerCurve = .continuous
         head.clipsToBounds = true

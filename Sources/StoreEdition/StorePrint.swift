@@ -412,7 +412,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             }
             let papers: [UInt32] = [0x195749, 0x26745c, 0xf5efdf, 0xeadfc2, 0x102e57, 0xf2ead8, 0xefbb58, 0xf7f2e8, 0x201e1b, 0xeee8d5, 0xe6e3d4, 0xf4b9cb, 0x101e29, 0xddc8a4, 0x2821b3, 0xe4d4ab, 0x622c23, 0x192f30, 0xe9dfca, 0x25493a]
             let page = CGRect(x: 0, y: 0, width: 900, height: h)
-            let radius: CGFloat = page.width * 0.065
+            let radius: CGFloat = page.width * AlbumBinding.radius
             UIBezierPath(roundedRect: page, cornerRadius: radius).addClip()
             fill(page, tone(papers[index]))
             // Route extra height to photography, track leading and editorial copy separately.
@@ -1267,7 +1267,30 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             } else {
                 object.draw(in: box)
             }
+            AlbumBinding.draw(in: c, size: page.size)
         }
+    }
+}
+
+// Siam: narrow reflected ridge, recessed hinge and a softer fore-edge.
+// Distances are fractions of sheet width, independent of the print format.
+enum AlbumBinding {
+    static let radius: CGFloat = 0.018
+
+    static func draw(in context: CGContext, size: CGSize) {
+        let w = size.width, h = size.height
+        func roll(_ stops: [(CGFloat, CGFloat)], from start: CGPoint, to end: CGPoint) {
+            let colors = stops.map { UIColor(white: $0.1 > 0 ? 1 : 0, alpha: abs($0.1)).cgColor }
+            let positions = stops.map { $0.0 }
+            guard let ramp = CGGradient(colorsSpace: CGColorSpaceCreateDeviceGray(),
+                                        colors: colors as CFArray, locations: positions) else { return }
+            context.drawLinearGradient(ramp, start: start, end: end, options: [])
+        }
+        roll([(0,-0.22),(0.23,-0.09),(0.30,0),(0.42,0.24),(0.50,0),
+              (0.70,-0.10),(1,0)], from: .zero, to: CGPoint(x:w*0.042,y:0))
+        roll([(0,-0.14),(0.35,-0.065),(1,0)], from: CGPoint(x:w,y:0), to: CGPoint(x:w*0.977,y:0))
+        roll([(0,0.16),(1,0)], from: .zero, to: CGPoint(x:0,y:w*0.009))
+        roll([(0,-0.12),(1,0)], from: CGPoint(x:0,y:h), to: CGPoint(x:0,y:h-w*0.014))
     }
 }
 
