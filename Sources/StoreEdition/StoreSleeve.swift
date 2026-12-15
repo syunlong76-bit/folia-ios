@@ -3,6 +3,13 @@ import UIKit
 import Combine
 
 extension String {
+    var albumParagraphs: String {
+        albumText.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+    }
+
     var albumText: String {
         guard contains("&") || contains("<") else { return self }
         var value = replacingOccurrences(of:"<br\\s*/?>|</p>",with:"\n",options:.regularExpression)
@@ -671,8 +678,9 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             }
             if !bold && size >= 16 {
                 let style = NSMutableParagraphStyle()
-                style.lineSpacing = 7
-                l.attributedText = NSAttributedString(string:text.albumText,attributes:[.paragraphStyle:style])
+                style.lineSpacing = 5
+                style.paragraphSpacing = 10
+                l.attributedText = NSAttributedString(string:text.albumParagraphs,attributes:[.paragraphStyle:style])
             }
             l.frame.size.height = ceil(l.sizeThatFits(CGSize(width:width,height:CGFloat.greatestFiniteMagnitude)).height)
             y = l.frame.maxY+12
@@ -760,7 +768,11 @@ final class StoreSleeve: UIViewController, UITableViewDataSource, UITableViewDel
             line(head,title,min(36,w*0.085),true)
             line(head,meta,13)
         }
-        line(head,notes.copy,16)
+        if !notes.copy.albumParagraphs.isEmpty {
+            y += 6
+            line(head,"专辑介绍",17,true)
+            line(head,notes.copy,16)
+        }
         section(head,2,"曲目")
         head.frame = CGRect(x:0,y:0,width:w,height:y)
         head.backgroundColor = paperColor

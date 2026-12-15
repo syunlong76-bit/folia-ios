@@ -1,5 +1,6 @@
 #if STORE_EDITION
 import UIKit
+import Photos
 import CoreImage
 import Vision
 
@@ -149,27 +150,25 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             row.spacing = 6
             row.distribution = .fillEqually
             view.addSubview(row)
+            let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+            glass.isUserInteractionEnabled = false
+            glass.layer.borderWidth = 0.5
+            glass.layer.borderColor = UIColor.white.withAlphaComponent(0.22).cgColor
+            glass.clipsToBounds = true
+            row.insertSubview(glass, at: 0)
         }
         func button(_ row: UIStackView, _ symbol: String?, _ title: String, _ action: @escaping (StorePrint, UIButton) -> Void) {
-            let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
-            glass.layer.cornerRadius = 22
-            glass.clipsToBounds = true
-            glass.layer.borderWidth = 0.6
-            glass.layer.borderColor = UIColor.white.withAlphaComponent(0.24).cgColor
-            row.addArrangedSubview(glass)
             let b = UIButton(type: .system)
+            row.addArrangedSubview(b)
             b.tintColor = .white
             if let symbol {
-                b.setImage(UIImage(systemName: symbol), for: .normal)
+                b.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: row === closeRow ? 12 : 15, weight: .semibold)), for: .normal)
             } else {
                 b.setTitle(title, for: .normal)
-                b.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+                b.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
                 ratioButtons.append(b)
             }
             b.accessibilityLabel = title
-            b.frame = glass.contentView.bounds
-            b.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            glass.contentView.addSubview(b)
             b.addAction(UIAction { [weak self, weak b] _ in
                 if let self, let b { action(self, b) }
             }, for: .touchUpInside)
@@ -182,7 +181,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 vc.paint()
             }
         }
-        button(tools, "arrow.down.to.line", "保存") { vc,_ in vc.export(nil) }
+        button(tools, "arrow.down.to.line", "保存到相册") { vc,b in vc.export(nil, saveButton: b) }
         button(tools, "square.and.arrow.up", "分享") { vc,b in vc.export(b) }
         paint()
     }
@@ -191,28 +190,36 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         let r = view.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 10, dy: 10)
         let side = r.width > r.height && r.height >= 264 && r.width - r.height * 0.75 >= 128
         tools.axis = side ? .vertical : .horizontal
-        let extent = min(294, r.height)
-        tools.spacing = side ? (extent-264)/5 : min(6,max(0,(r.width-264)/5))
+        let extent = min(274, r.height)
+        tools.spacing = side ? (extent-264)/5 : 2
         if side {
-            tools.frame = CGRect(x: r.maxX-54, y: r.midY-extent/2, width: 54, height: extent)
+            tools.frame = CGRect(x: r.maxX-44, y: r.midY-extent/2, width: 44, height: extent)
             closeRow.frame = CGRect(x: r.minX, y: r.minY, width: 44, height: 44)
         } else {
-            let w = min(r.width, 330)
+            let w = min(r.width, 274)
             tools.frame = CGRect(x: r.midX-w/2, y: r.maxY-44, width: w, height: 44)
             closeRow.frame = CGRect(x: r.maxX-44, y: r.minY, width: 44, height: 44)
         }
-        let area = view.bounds
+        for row in [tools, closeRow] {
+            guard let glass = row.subviews.first(where: { $0 is UIVisualEffectView }) else { continue }
+            let vertical = row.axis == .vertical
+            let inset: CGFloat = row === closeRow ? 7 : 4
+            glass.frame = row.bounds.insetBy(dx: vertical || row === closeRow ? inset : 0, dy: vertical ? 0 : inset)
+            glass.layer.cornerRadius = min(glass.bounds.width, glass.bounds.height)/2
+        }
+        let area = view.safeAreaLayoutGuide.layoutFrame
         guard area.width > 0, area.height > 0 else { return }
-        // Fill the display without stretching the artwork or changing the export.
-        let scale = max(area.width/900,area.height/heights[ratio])
-        let height = heights[ratio] * scale
-        let size = CGSize(width:900*scale,height:height)
+        let height = area.width * heights[ratio] / 900
+        let size = CGSize(width:area.width,height:height)
+        preview.layer.cornerCurve = .continuous
+        preview.layer.cornerRadius = min(24, area.width * 0.055)
+        preview.clipsToBounds = true
         let fraction = viewport.contentOffset.y / max(1,viewport.contentSize.height)
         let resized = viewport.bounds.size != area.size || preview.bounds.size != size
         viewport.frame = area
         preview.bounds = CGRect(origin:.zero,size:size)
         preview.center = CGPoint(x:area.width/2,y:max(height,area.height)/2)
-        viewport.contentSize = CGSize(width:area.width,height:height)
+        viewport.contentSize = size
         if resized {
             viewport.contentOffset.y = min(max(0,height-area.height),max(0,fraction*height))
         }
@@ -233,7 +240,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         alert.addAction(UIAlertAction(title: "好", style: .default))
         present(alert, animated: true)
     }
-    private func export(_ source: UIButton?) {
+    private func export(_ source: UIButton?, saveButton: UIButton? = nil) {
         let height: CGFloat = heights[ratio]
         guard let data = render(height:height,scale:2).pngData() else { exportFailure(); return }
         let controller: UIViewController
@@ -242,10 +249,32 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             controller.popoverPresentationController?.sourceView = source
             controller.popoverPresentationController?.sourceRect = source.bounds
         } else {
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Virelai-\(UUID().uuidString).png")
-            do { try data.write(to: url, options: .atomic) }
-            catch { exportFailure(); return }
-            controller = UIDocumentPickerViewController(forExporting: [url], asCopy: false)
+            saveButton?.isEnabled = false
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
+                guard status == .authorized || status == .limited else {
+                    DispatchQueue.main.async {
+                        saveButton?.isEnabled = true
+                        self?.exportFailure()
+                    }
+                    return
+                }
+                PHPhotoLibrary.shared().performChanges {
+                    PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+                } completionHandler: { success, _ in
+                    DispatchQueue.main.async {
+                        saveButton?.isEnabled = true
+                        guard success else { self?.exportFailure(); return }
+                        let config = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+                        saveButton?.setImage(UIImage(systemName: "checkmark", withConfiguration: config), for: .normal)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            saveButton?.setImage(UIImage(systemName: "arrow.down.to.line", withConfiguration: config), for: .normal)
+                        }
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        UIAccessibility.post(notification: .announcement, argument: "已保存到相册")
+                    }
+                }
+            }
+            return
         }
         present(controller, animated: true)
     }
@@ -303,9 +332,15 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                        options: [.allowUserInteraction,.beginFromCurrentState]) { self.preview.transform = .identity }
     }
 
+    private let ratioChip = UIGraphicsImageRenderer(size: CGSize(width: 44, height: 44)).image { _ in
+        UIColor.white.setFill()
+        UIBezierPath(roundedRect: CGRect(x: 4, y: 8, width: 36, height: 28), cornerRadius: 14).fill()
+    }
+
     private func paint() {
         for (i, button) in ratioButtons.enumerated() {
-            button.backgroundColor = UIColor.white.withAlphaComponent(i == ratio ? 0.24 : 0.04)
+            button.setTitleColor(i == ratio ? .black : .white, for: .normal)
+            button.setBackgroundImage(i == ratio ? ratioChip : nil, for: .normal)
             button.accessibilityTraits = i == ratio ? [.button, .selected] : .button
         }
         preview.image = render(height: heights[ratio], scale: 1, interactive: true)
@@ -389,7 +424,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             fields.filter { !$0.isEmpty && $0 != "—" }.joined(separator: "   ·   ")
         }
         let meta = join([artist, key ? "2013.07.22" : notes.year, notes.genre, "\(tracks.count) TRACKS", duration])
-        let copy = notes.descriptions(tracks).album.components(separatedBy: .newlines).joined(separator: " ")
+        let copy = notes.descriptions(tracks).album.albumParagraphs
         let credits = join([notes.composers.joined(separator: "、"), notes.label])
         let rights = notes.rights.isEmpty ? artist : notes.rights
         preview.accessibilityLabel = names[index] + " " + albumDetails(title: title, artist: artist)
@@ -409,7 +444,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             let papers: [UInt32] = [0x195749, 0x26745c, 0xf5efdf, 0xeadfc2, 0x102e57, 0xf2ead8, 0xefbb58, 0xf7f2e8, 0x201e1b, 0xeee8d5, 0xe6e3d4, 0xf4b9cb, 0x101e29, 0xddc8a4, 0x2821b3, 0xe4d4ab, 0x622c23, 0x192f30, 0xe9dfca, 0x25493a]
             let page = CGRect(x: 0, y: 0, width: 900, height: h)
             let paper = tone(papers[index])
-            if interactive { view.backgroundColor = paper }
+            if interactive { view.backgroundColor = UIColor(white:0.065,alpha:1) }
             fill(page, paper)
             // Route extra height to photography, track leading and editorial copy separately.
             // Keep the two outside margins fixed and share these anchors with the live charm.
@@ -643,17 +678,19 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             // Measure both paragraphs together so short credits leave more room for the introduction.
             func albumText(_ box: CGRect, _ ink: UInt32, _ size: CGFloat, _ creditSize: CGFloat, serif: Bool) {
                 let style = NSMutableParagraphStyle()
-                style.lineBreakMode = .byCharWrapping
+                style.lineBreakMode = .byWordWrapping
+                style.lineSpacing = 2
+                style.paragraphSpacing = 4
                 let box = frame(box.minX,box.minY,box.width,box.height)
                 let boost = min(1.28,canvas/920)
                 let size = size*boost, creditSize = creditSize*boost
-                let heading = serif ? UIFont(name: "Georgia-Bold", size: size) : nil
+                let heading = serif ? UIFont(name: "Georgia", size: size) : nil
                 func paragraph(_ text: String, _ font: UIFont) -> NSAttributedString {
                     NSAttributedString(string: text, attributes: [
                         .font: font, .foregroundColor: tone(ink), .paragraphStyle: style
                     ])
                 }
-                let body = paragraph(copy, heading ?? .systemFont(ofSize: size, weight: .semibold))
+                let body = paragraph(copy, heading ?? .systemFont(ofSize: size))
                 let byline = paragraph(credits, .systemFont(ofSize: creditSize, weight: .semibold))
                 let gap: CGFloat = copy.isEmpty || credits.isEmpty ? 0 : 5
                 let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
@@ -668,16 +705,20 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     }
                     let top = height(body), bottom = height(byline)
                     let total = top + gap + bottom
-                    if total * factor <= box.height {
+                    if total * factor <= box.height || factor <= 0.85 {
+                        let available = floor(box.height / factor)
+                        let creditHeight = min(bottom, floor(available * (copy.isEmpty ? 1 : 0.35)))
+                        let bodyHeight = min(top, max(0, available - gap - creditHeight))
+                        let drawingOptions = options.union(.truncatesLastVisibleLine)
                         c.saveGState()
                         c.translateBy(x: box.minX, y: box.minY)
                         c.scaleBy(x: factor, y: factor)
-                        body.draw(with: CGRect(x: 0, y: 0, width: width, height: top), options: options, context: nil)
-                        byline.draw(with: CGRect(x: 0, y: top + gap, width: width, height: bottom), options: options, context: nil)
+                        body.draw(with: CGRect(x: 0, y: 0, width: width, height: bodyHeight), options: drawingOptions, context: nil)
+                        byline.draw(with: CGRect(x: 0, y: bodyHeight + gap, width: width, height: creditHeight), options: drawingOptions, context: nil)
                         c.restoreGState()
                         return
                     }
-                    factor *= min(0.95, sqrt(box.height / (total * factor)))
+                    factor = max(0.85, factor * min(0.95, sqrt(box.height / (total * factor))))
                 }
             }
             func list(_ x: CGFloat,_ y: CGFloat,_ w: CGFloat,_ height: CGFloat,_ columns: Int,_ color: UInt32) {

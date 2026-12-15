@@ -79,12 +79,12 @@ for width,height in [(320,548),(375,647),(393,759),(430,838),(568,300),(724,369)
     assert stage+top <= height
     assert top+(0 if wide else stage)<height
     for print_height in sizes:
-        for screen_w,screen_h in [(width,height),(width+118,height+21) if wide else (width,height+93)]:
-            scale=max(screen_w/900,screen_h/print_height)
-            art_w,art_h=900*scale,print_height*scale
-            assert art_w>=screen_w-1e-6 and art_h>=screen_h-1e-6
-            assert isclose(art_h/art_w,print_height/900)
-            assert isclose(art_h-max(0,art_h-screen_h),screen_h)
+        art_h=width*print_height/900
+        assert isclose(art_h/width,print_height/900)
+        assert isclose(max(height,art_h)-max(0,art_h-height),height)
+    assert width-20 >= 6*44+5*2
+    assert 'let height = area.width * heights[ratio] / 900' in source
+    assert 'PHAssetCreationRequest.forAsset()' in source
     for cd in (False, True):
         closed=min(rack*(.51 if cd else .59),stage*(.78 if cd else .58),310)
         tilt=radians(7 if cd else 0)
