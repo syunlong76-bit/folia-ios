@@ -6805,7 +6805,7 @@ final class WallPosterCell: UICollectionViewCell {
 
     func applyPressTransform(_ pressed: Bool) {
 #if STORE_EDITION
-        if albumHold.isEnabled && openAlbum != nil {
+        if albumHold.isEnabled && openAlbum != nil && UIAccessibility.isReduceMotionEnabled {
             contentView.transform = .identity
             return
         }

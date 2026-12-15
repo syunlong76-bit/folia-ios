@@ -733,6 +733,15 @@ private func storeLoadCover16(into imageView: StoreArtworkView,
 
 /// 网格/列表/拍立得共用 cell（mode 切排版）。
 final class StoreTrackCell16: UICollectionViewCell {
+    override var isHighlighted: Bool {
+        didSet {
+            let scale: CGFloat = isHighlighted && !UIAccessibility.isReduceMotionEnabled ? 0.945 : 1
+            UIView.animate(withDuration:0.32,delay:0,usingSpringWithDamping:0.87,initialSpringVelocity:0,
+                           options:[.allowUserInteraction,.beginFromCurrentState]) {
+                self.cover.transform = CGAffineTransform(scaleX:scale,y:scale)
+            }
+        }
+    }
     var sleeveOrigin: CGRect { cover.convert(cover.bounds,to:nil) }
     var onPlay: (() -> Void)?
     private let spine = CAGradientLayer()
@@ -895,6 +904,15 @@ final class StoreTrackCell16: UICollectionViewCell {
 
 /// 海报形态 cell：整页大封面＋歌名歌手（左右滑选歌，点按起播）。
 final class StorePosterCell16: UICollectionViewCell {
+    override var isHighlighted: Bool {
+        didSet {
+            let scale: CGFloat = isHighlighted && !UIAccessibility.isReduceMotionEnabled ? 0.945 : 1
+            UIView.animate(withDuration:0.32,delay:0,usingSpringWithDamping:0.87,initialSpringVelocity:0,
+                           options:[.allowUserInteraction,.beginFromCurrentState]) {
+                self.cover.transform = CGAffineTransform(scaleX:scale,y:scale)
+            }
+        }
+    }
     var sleeveOrigin: CGRect { cover.convert(cover.bounds,to:nil) }
     func containsCover(_ point: CGPoint) -> Bool { cover.convert(cover.bounds,to:self).contains(point) }
     var onDesign: (() -> Void)?

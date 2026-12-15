@@ -379,13 +379,61 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             let page = CGRect(x: 0, y: 0, width: 900, height: h)
             UIBezierPath(roundedRect: page, cornerRadius: 27).addClip()
             fill(page, tone(papers[index]))
-            // Preserve the 600 × 920 master and keep circular elements round on every export.
-            let zoom = min(1.5, h/920)
-            let dx = (900 - 600*zoom)/2, dy = (h - 920*zoom)/2
+            // Route extra height to photography, track leading and editorial copy separately.
+            // Keep the two outside margins fixed and share these anchors with the live charm.
+            let zoom: CGFloat = 900 / 600
+            let canvas = h / zoom
+            let regions: [(top: CGFloat, depth: CGFloat, artShare: CGFloat)] = [
+                (545, 131, 0.49), // 撕纸手账
+                (392, 273, 0.36), // 绿桌档案
+                (669, 118, 0.59), // 瑞士网格
+                (699, 118, 0.62), // 包豪斯
+                (602, 200, 0.51), // 爵士蓝调
+                (545, 235, 0.49), // 旧日报
+                (426, 252, 0.38), // 演出票根
+                (644, 147, 0.56), // 极简唱片
+                (660, 135, 0.6), // 胶片暗房
+                (587, 210, 0.5), // 日式文库
+                (625, 173, 0.53), // 目录索引
+                (674, 126, 0.61), // 波普丝印
+                (561, 232, 0.48), // 午夜频谱
+                (630, 163, 0.54), // 旅行邮戳
+                (435, 237, 0.4), // 现代主义
+                (625, 166, 0.55), // 构成主义
+                (569, 107, 0.52), // 拍立得墙
+                (603, 141, 0.54), // 艺术装帧
+                (552, 238, 0.47), // 录音磁带
+                (615, 172, 0.54), // 植物剪影
+            ]
+            let region = regions[index]
+            let delta = canvas - 920
+            let trackShare = min(0.44, 0.78 - region.artShare)
+            // The gold binding has a taller bottom border below its inset credits.
+            let bottom: CGFloat = index == 17 ? 866 : 896
+            func position(_ y: CGFloat) -> CGFloat {
+                let start = region.top, end = start + region.depth
+                let share: CGFloat
+                if y <= 24 { return y }
+                if y < start {
+                    share = region.artShare * (y - 24) / (start - 24)
+                } else if y < end {
+                    share = region.artShare + trackShare * (y - start) / region.depth
+                } else if y < bottom {
+                    share = region.artShare + trackShare + (1 - region.artShare - trackShare) * (y - end) / (bottom - end)
+                } else { return y + delta }
+                return y + delta * share
+            }
+            func frame(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ depth: CGFloat,
+                       rigid: Bool = false) -> CGRect {
+                let top = position(y), span = position(y + depth) - top
+                let factor = rigid ? min(1, span / depth) : 1
+                let height = rigid ? depth * factor : span
+                return CGRect(x:x + width*(1-factor)/2, y:top+(span-height)/2,
+                              width:width*factor, height:height)
+            }
             c.saveGState()
-            c.translateBy(x: dx, y: dy)
             c.scaleBy(x: zoom, y: zoom)
-            c.clip(to: CGRect(x: 0, y: 0, width: 600, height: 920))
+            c.clip(to: CGRect(x: 0, y: 0, width: 600, height: canvas))
             func turn(_ box: CGRect, _ angle: CGFloat) {
                 c.saveGState()
                 c.translateBy(x: box.midX, y: box.midY)
@@ -394,7 +442,8 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             }
             func shape(_ mode: Shape, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ height: CGFloat,
                        _ color: UInt32, _ angle: CGFloat, _ outline: Bool, _ opacity: CGFloat) {
-                let box = CGRect(x:x,y:y,width:w,height:height)
+                let box = frame(x,y,w,height,rigid:mode == .round)
+                let x = box.minX, y = box.minY, w = box.width, height = box.height
                 turn(box,angle)
                 defer { c.restoreGState() }
                 let radius: CGFloat = mode == .soft ? 16 : (mode == .round ? min(w,height)/2 : 0)
@@ -419,7 +468,9 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 else { tone(color,opacity).setFill(); p.fill() }
             }
             func disc(_ x: CGFloat,_ y: CGFloat,_ w: CGFloat) {
-                let center = CGPoint(x:x+w/2,y:y+w/2)
+                let bounds = frame(x,y,w,w,rigid:true)
+                let w = bounds.width
+                let center = CGPoint(x:bounds.midX,y:bounds.midY)
                 func circle(_ r: CGFloat) -> UIBezierPath {
                     UIBezierPath(ovalIn:CGRect(x:center.x-r,y:center.y-r,width:r*2,height:r*2))
                 }
@@ -438,7 +489,8 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 c.restoreGState()
             }
             func pattern(_ x: CGFloat,_ y: CGFloat,_ w: CGFloat,_ height: CGFloat) {
-                let b = CGRect(x:x,y:y,width:w,height:height)
+                let b = frame(x,y,w,height)
+                let y = b.minY, height = b.height
                 if index == 4 {
                     let colors = [tone(0x102e57,0),tone(0x102e57,0.15),tone(0x102e57)].map { $0.cgColor }
                     if let g = CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(),colors:colors as CFArray,locations:[0,0.45,1]) {
@@ -446,10 +498,10 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     }
                 } else if index == 18 {
                     fill(b,tone(0xefdfbb))
-                    fill(CGRect(x:x,y:y+70,width:w,height:85),tone(0xdd421a))
+                    fill(CGRect(x:x,y:position(298),width:w,height:position(383)-position(298)),tone(0xdd421a))
                 } else if index == 1 || index == 16 {
-                    for j in stride(from:0,to:920,by:index == 1 ? 50 : 12) {
-                        fill(CGRect(x:CGFloat(j),y:0,width:1,height:920),tone(0xffffff,0.15))
+                    for j in stride(from:0,to:Int(ceil(canvas)),by:index == 1 ? 50 : 12) {
+                        fill(CGRect(x:CGFloat(j),y:0,width:1,height:canvas),tone(0xffffff,0.15))
                         if index == 1 { fill(CGRect(x:0,y:CGFloat(j),width:600,height:1),tone(0xffffff,0.15)) }
                     }
                 } else {
@@ -487,7 +539,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     }
                 default: break
                 }
-                var b = CGRect(x:x,y:y,width:w,height:height)
+                var b = frame(x,y,w,height,rigid:circle || (w == height && (mode == .cover || w <= 80)))
                 turn(b,angle)
                 defer { c.restoreGState() }
                 if paper || mode == .cover {
@@ -514,6 +566,9 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     }
                     return
                 }
+                let slot = frame(x,y,w,size*1.1)
+                let size = min(size*1.18,slot.height/1.1)
+                let y = slot.midY-size*0.55
                 let font: UIFont
                 switch face {
                 case .mono: font = .monospacedSystemFont(ofSize:size,weight:.bold)
@@ -542,6 +597,9 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             func albumText(_ box: CGRect, _ ink: UInt32, _ size: CGFloat, _ creditSize: CGFloat, serif: Bool) {
                 let style = NSMutableParagraphStyle()
                 style.lineBreakMode = .byCharWrapping
+                let box = frame(box.minX,box.minY,box.width,box.height)
+                let boost = min(1.28,canvas/920)
+                let size = size*boost, creditSize = creditSize*boost
                 let heading = serif ? UIFont(name: "Georgia-Bold", size: size) : nil
                 func paragraph(_ text: String, _ font: UIFont) -> NSAttributedString {
                     NSAttributedString(string: text, attributes: [
@@ -576,7 +634,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 }
             }
             func list(_ x: CGFloat,_ y: CGFloat,_ w: CGFloat,_ height: CGFloat,_ columns: Int,_ color: UInt32) {
-                let cols = max(columns,min(3,(tracks.count+13)/14))
+                let cols = max(canvas > 1100 && tracks.count <= 12 ? 1 : columns,min(3,(tracks.count+13)/14))
                 let rows = max(1,(tracks.count+cols-1)/cols)
                 let step = height/CGFloat(rows), width = w/CGFloat(cols)
                 let size = min(21,step*0.68,width/12)
@@ -587,7 +645,7 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                     let text = String(format:"%02d  ",j+1)+item.title.albumText
                     type(text,left,baseline,right-left-size*3.25,size,color,.bold,0)
                     type(time(item.duration),right-size*3,baseline,size*3,size,color,.mono,0)
-                    fill(CGRect(x:left,y:top+step,width:right-left,height:0.7),tone(color,0.72))
+                    fill(CGRect(x:left,y:position(top+step),width:right-left,height:0.7),tone(color,0.72))
                 }
             }
             switch index {
@@ -1084,9 +1142,9 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
                 ("star",96,322,87)
             ]
             let (kind, x, y, width) = layouts[index]
-            let side = width * zoom
+            let side = min(width,position(y+width)-position(y)) * zoom
             let shift: CGFloat = kind == "ticket" ? 0.28 : (kind == "tape" ? 0.365 : 0)
-            let box = CGRect(x:dx+x*zoom, y:dy+y*zoom-side*shift, width:side, height:side)
+            let box = CGRect(x:x*zoom, y:position(y)*zoom-side*shift, width:side, height:side)
             let objectFormat = UIGraphicsImageRendererFormat()
             objectFormat.scale = 2
             let object = UIGraphicsImageRenderer(size: box.size, format: objectFormat).image { ctx in
