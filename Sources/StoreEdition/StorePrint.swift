@@ -124,6 +124,9 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
         extractPortrait()
         loadRelated()
         preview.contentMode = .scaleAspectFit
+        preview.layer.shadowOpacity = 0.16
+        preview.layer.shadowRadius = 5
+        preview.layer.shadowOffset = CGSize(width: 0, height: 3)
         preview.isUserInteractionEnabled = true
         preview.isAccessibilityElement = true
         let swipe = UIPanGestureRecognizer(target:self,action:#selector(pan))
@@ -195,7 +198,12 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             closeRow.frame = CGRect(x: r.maxX-44, y: r.minY, width: 44, height: 44)
         }
         // A drag can still be transforming the image during rotation.
-        preview.bounds = CGRect(origin: .zero, size: side ? r.size : r.insetBy(dx: 0, dy: 54).size)
+        var available = side ? r.size : r.insetBy(dx: 0, dy: 54).size
+        if view.bounds.height > view.bounds.width {
+            // 393 pt portrait reference: 35 pt on each side. Aspect fit caps tall prints.
+            available.width = min(available.width, view.bounds.width * 323 / 393)
+        }
+        preview.bounds = CGRect(origin: .zero, size: available)
         preview.center = CGPoint(x: r.midX, y: r.midY)
         layoutCharm()
     }
@@ -377,7 +385,8 @@ final class StorePrint: UIViewController, UIGestureRecognizerDelegate {
             }
             let papers: [UInt32] = [0x195749, 0x26745c, 0xf5efdf, 0xeadfc2, 0x102e57, 0xf2ead8, 0xefbb58, 0xf7f2e8, 0x201e1b, 0xeee8d5, 0xe6e3d4, 0xf4b9cb, 0x101e29, 0xddc8a4, 0x2821b3, 0xe4d4ab, 0x622c23, 0x192f30, 0xe9dfca, 0x25493a]
             let page = CGRect(x: 0, y: 0, width: 900, height: h)
-            UIBezierPath(roundedRect: page, cornerRadius: 27).addClip()
+            let radius: CGFloat = interactive ? page.width * 8 / 323 : 27
+            UIBezierPath(roundedRect: page, cornerRadius: radius).addClip()
             fill(page, tone(papers[index]))
             // Route extra height to photography, track leading and editorial copy separately.
             // Keep the two outside margins fixed and share these anchors with the live charm.
